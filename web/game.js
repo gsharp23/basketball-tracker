@@ -846,6 +846,8 @@ function syncCourtButtons() {
 
 // The one way a game is processed: the video (once) and the court files go to the Drive folder, and Colab,
 // once its notebook is running, does the rest. A game already on Colab sends only the court files.
+// The server refuses a game whose court is not marked; "Send anyway", once the coach has said yes to the
+// question, is the one place that asks it to send regardless ({anyway: true}).
 async function sendToColab(button) {
   const marked = summary && summary.court && summary.court.ready;
   const words = marked
@@ -853,7 +855,7 @@ async function sendToColab(button) {
     : 'The court is not marked yet. Colab would do the long steps and then wait for the court. Send anyway? (Cancel, and do steps 1 and 2 below first, to get the whole game in one go.)';
   if (!window.confirm(words + '\n\nThen open Colab (Open Colab button) and press Run all. A full game takes 3 to 4 hours there.')) return;
   button.disabled = true;
-  const reply = await tryToast(function () { return postJSON('/api/drive/send/' + enc(current.name)); });
+  const reply = await tryToast(function () { return postJSON('/api/drive/send/' + enc(current.name), marked ? {} : { anyway: true }); });
   button.disabled = false;
   if (reply) { toast(reply.message || 'Sent.', 'good'); await reload(); watchProcessing(); }
 }

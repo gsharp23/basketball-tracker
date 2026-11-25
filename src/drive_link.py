@@ -1,7 +1,8 @@
 """The link between this laptop and Google Colab: a Google Drive folder that Google Drive for desktop keeps on this computer.
 
     python src/drive_link.py                    is Drive connected, what is in the folder, every game on Colab
-    python src/drive_link.py --send test        copy clips/test.mp4 (and its court files) into the inbox, with progress
+    python src/drive_link.py --send test        copy clips/test.mp4 (and its court files) into the inbox, with progress;
+                                                refused while the court is not set up, unless --anyway is given too
     python src/drive_link.py --status test      one game's status, in the words the pages show
     python src/drive_link.py --import test      bring a finished game's results back now
     python src/drive_link.py --poll             one pass of what the dashboard does every minute
@@ -255,6 +256,15 @@ def court_marked(video):
     return not court_mapper.setup_missing(video)
 
 
+def require_court(stem, video):
+    """A Problem in plain words when the court of this game is not set up (the same check as the rows' court_marked
+    and Process a game's step 2: court_mapper.setup_missing). Nothing happens when the court is ready."""
+    todo = court_mapper.setup_todo(video)
+    if todo:
+        raise Problem(f"{stem} was not sent to Colab: its court is not set up yet. {' '.join(todo)} "
+                      "Set up the court first (the Court steps on the game's page), then send the game.")
+
+
 def send_court_files(stem, video, inbox):
     """Copy the court set-up into inbox/<stem>/ (only what changed). True when the court is marked and was sent."""
     if not court_marked(video):
@@ -303,17 +313,21 @@ def send_plan(stem, root):
     return video, todo
 
 
-def send_game(stem, background=True):
+def send_game(stem, background=True, anyway=False):
     """Send a game to Colab through the Drive folder. Returns {"message", "copying", "files", "court_sent"}.
 
     The video is copied into inbox/ by a thread (status(stem) shows how far it is and the time
     left), the player model goes with the first game, then the court files when the court is
     marked, and the game is marked processed_on "colab". A video that is in the inbox already is
     not copied again: only the court files are sent, which is how a "needs_court" game is finished.
-    Raises Problem with plain words when it cannot (not connected, running here, no room...).
+    A game whose court is not set up is refused (require_court), so Colab gets the whole game in
+    one go; anyway=True sends it regardless, and Colab does the long steps, then waits for the court.
+    Raises Problem with plain words when it cannot (court not set up, not connected, running here, no room...).
     background=False does the copy in this thread (the command line).
     """
     stem = safe_stem(stem)
+    if not anyway:
+        require_court(stem, video_for(stem))
     root = require_connected()
     video, todo = send_plan(stem, root)
     if dash_common.is_running(video):
@@ -736,6 +750,7 @@ def summary():
 def parse_args():
     parser = argparse.ArgumentParser(description="The Google Drive link to Colab: send a game, see its status, bring results back.")
     parser.add_argument("--send", metavar="GAME", help="copy clips/<GAME>.mp4 and its court files into the Drive inbox")
+    parser.add_argument("--anyway", action="store_true", help="with --send: send the game even though its court is not set up")
     parser.add_argument("--status", metavar="GAME", help="one game's status, in the words the pages show")
     parser.add_argument("--import", dest="bring", metavar="GAME", help="bring a finished game's results back now")
     parser.add_argument("--poll", action="store_true", help="one pass of what the dashboard does every minute")
@@ -762,7 +777,7 @@ def run(args):
     global OVERRIDE_ROOT
     OVERRIDE_ROOT = args.drive_root
     if args.send:
-        reply = send_game(args.send, background=False)
+        reply = send_game(args.send, background=False, anyway=args.anyway)
         print(reply["message"])
     elif args.status:
         reply = status(args.status)
