@@ -362,7 +362,7 @@ def open_page(video, setup, hoops, view_to_court):
         enlarged.select(on_enlarged, end_box, outputs)
         undo_button.click(on_undo, end_box, outputs)
         clear_button.click(on_clear, end_box, outputs)
-        save_button.click(on_save, None, outputs)
+        click_tools.close_tab_after(save_button.click(on_save, None, outputs), done, gr)
 
     click_tools.run_page(demo, done, temp_dir)
     return session["saved"]

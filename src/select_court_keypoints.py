@@ -454,7 +454,7 @@ def open_page(video, setup, landmarks):
         enlarged.select(on_enlarged, landmark_box, outputs)
         undo_button.click(on_undo, None, outputs)
         remove_button.click(on_remove, landmark_box, outputs)
-        save_button.click(on_save, None, outputs)
+        click_tools.close_tab_after(save_button.click(on_save, None, outputs), done, gr)
         measure_button.click(on_measure, None, outputs)
         use_button.click(on_use_measured, None, outputs)
         gym_button.click(on_save_gym, gym_name, outputs)
