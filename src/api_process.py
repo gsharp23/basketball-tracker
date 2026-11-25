@@ -6,7 +6,10 @@
                                        (the detector work to continue), "season", "colab_url"
     GET /api/process/games             the Games library: "groups" [{"id", "name", "current", "games": [ROW...]}],
                                        "games_total", "seasons_total", "clips_folder", "clips_warnings" (same-name
-                                       videos in a season folder that are left out, plain sentences), "colab_url"
+                                       videos in a season folder that are left out, plain sentences), "colab_url",
+                                       "new_videos" (the downloaded videos not added as a game yet, newest first: each
+                                       {"stem", "video", "folder", "added", "added_words", "length_words", "size_words",
+                                       "opponent_guess", "date_guess"}, the guesses read from the file's name)
     GET /api/process/game/{stem}       Process a game: one game's five steps (STEPS below), "current", "status_line",
                                        "block" ({"text", "ok"}), "game" (ROW), "colab_url"
 
@@ -333,6 +336,37 @@ def game_rows():
     return groups, rows
 
 
+def is_new_video(row):
+    """A video in the clips folder that nobody has added as a game yet: no opponent, no season, not a test clip.
+    That is how a downloaded file (the nightly download, or one saved by hand) looks until "Add this game"."""
+    return not row.get("opponent") and row.get("season_id") == library.UNASSIGNED and not row.get("test_clip")
+
+
+def new_videos(rows):
+    """The "New videos downloaded" card of the Games screen: the rows of is_new_video, newest file first, each with
+    the opponent and date the file's name says (library.guess_from_name; blank when the name does not say)."""
+    found = []
+    for row in rows:
+        if not is_new_video(row):
+            continue
+        try:
+            stamp = config.video_path(row["video"]).stat().st_mtime
+        except OSError:
+            stamp = 0
+        added = datetime.datetime.fromtimestamp(stamp).strftime("%Y-%m-%d %H:%M:%S") if stamp else ""
+        parts = Path(row["video"]).parts          # "clips/2025-2026/x.mp4" -> the season folder it sits in, or ""
+        guess = library.guess_from_name(row["stem"])
+        found.append({"stem": row["stem"], "video": row["video"], "folder": parts[-2] if len(parts) > 2 else "",
+                      "added": added, "added_words": ago_words(added) if added else "",
+                      "length_words": row.get("length_words") or fmt_length(row.get("seconds")),
+                      "size_words": row.get("size_words") or "", "_stamp": stamp,
+                      "opponent_guess": guess["opponent"], "date_guess": guess["date"]})
+    found.sort(key=lambda item: (item["_stamp"], item["stem"]), reverse=True)
+    for item in found:
+        del item["_stamp"]
+    return found
+
+
 @router.get("/games")
 def games():
     try:
@@ -354,6 +388,7 @@ def games():
         listed.append({"id": "test_clips", "name": "Test clips", "current": False, "games": by_season["test_clips"]})
     return {"groups": listed, "games_total": len(rows), "seasons_total": len(groups["seasons"]),
             "clips_folder": groups["clips_folder"], "clips_warnings": groups["clips_warnings"],
+            "new_videos": new_videos(rows),
             "colab_url": drive_link.PROCESS_NOTEBOOK_URL, "busy": groups["busy"]}
 
 

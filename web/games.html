@@ -40,9 +40,9 @@
       <button class="btn btn-light btn-sm" id="add-close" type="button">Close</button>
     </div>
     <ol class="steps-list">
-      <li>Copy the game video into the clips folder: <code id="clips-folder">...</code> (paste that into the address bar of Windows Explorer). A season folder inside it, like <code>2025-2026</code>, is fine too.</li>
-      <li>Press <button class="btn btn-light btn-sm" id="add-refresh" type="button">Refresh</button> and the video appears in the list below.</li>
-      <li>Choose it, name the opponent, say home or away and the date, and save. The final score can be typed now or after the game is watched.</li>
+      <li>The nightly download already puts the game videos in this folder: <code id="clips-folder">...</code>. A video you downloaded by hand goes there too (paste that into the address bar of Windows Explorer; a season folder inside it, like <code>2025-2026</code>, is fine). Then press <button class="btn btn-light btn-sm" id="add-refresh" type="button">Refresh</button> and the video appears in the list below.</li>
+      <li>Choose it, name the opponent, say home or away and the date, and save. A file named like <code>Crossroads-Christian_2026-11-17.mp4</code> fills the opponent and the date in for you. The final score can be typed now or after the game is watched.</li>
+      <li>Saving a new game opens its page at the next step: mark the court. Then Send to Colab.</li>
     </ol>
     <form id="assign-form" class="stack" style="gap: 14px">
       <div class="form-grid">
@@ -71,6 +71,11 @@
   <div class="callout callout-red" id="colab-note" hidden></div>
   <!-- a video in a season folder (clips\2025-2026) with the same name as one in the clips folder itself: left out -->
   <div class="callout" id="clips-note" hidden></div>
+
+  <!-- "New videos downloaded": the videos in the clips folder (the nightly download, or one saved by hand) that are
+       not added as a game yet, newest first; "Add this game" opens the panel above with the video chosen and the
+       opponent and date read from the file's name. Hidden when there is none. Drawn by games.js. -->
+  <section class="card" id="new-videos" hidden></section>
 
   <!-- one card per season, then the games in no season -->
   <div class="stack" id="season-groups" style="gap: 22px">

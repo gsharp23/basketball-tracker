@@ -1,7 +1,8 @@
 /* The Games library of Processing & training: every game video, grouped by season, with where each one is in
    the five steps and what to do next. Data: GET /api/process/games. A game whose court is marked and is waiting
    to go gets the one "Send to Colab" button (sendGameToColab in app.js, the same as the game page's); "Continue"
-   opens Process a game with the game picked; "+ Add a game" and Edit use the shared panel in game_rows.js. */
+   opens Process a game with the game picked; "+ Add a game" and Edit use the shared panel in game_rows.js.
+   Above the seasons, "New videos downloaded" lists the videos that are not added as a game yet (reply.new_videos). */
 
 let reply = null;
 let filter = 'all';
@@ -61,7 +62,42 @@ function groupCard(group, rows) {
     rows.length ? el('div', { class: 'table-wrap' }, table) : el('div', { class: 'hint' }, 'No games here yet.')]);
 }
 
+// "New videos downloaded": the videos in the clips folder that are not added as a game yet (reply.new_videos,
+// newest first). "Add this game" opens the one Add a game panel with the video chosen; the opponent and date the
+// file's name says (Crossroads-Christian_2026-11-17.mp4) are filled in by the panel (GameRows.nameGuesses).
+function newVideoLine(item) {
+  const name = item.video.replace(/^clips\//, '');
+  const guess = item.opponent_guess
+    ? el('span', {}, 'vs ' + item.opponent_guess + (item.date_guess ? ' · ' + fmtDate(item.date_guess) : ''))
+    : el('span', { class: 'muted' }, 'The name does not say the opponent and date: type them.');
+  return el('tr', { id: 'new-' + item.stem }, [
+    el('td', {}, [el('div', {}, name), item.added_words ? el('div', { class: 'small muted' }, 'downloaded ' + item.added_words) : null]),
+    el('td', {}, guess),
+    el('td', { class: 'muted' }, item.length_words + ' · ' + item.size_words),
+    el('td', {}, el('div', { class: 'actions' },
+      el('button', { class: 'btn btn-yellow btn-sm', type: 'button', onclick: function () { openAddPanel(item.stem); } }, 'Add this game')))]);
+}
+
+function showNewVideos() {
+  const card = byId('new-videos');
+  const items = reply.new_videos || [];
+  GameRows.nameGuesses = {};
+  items.forEach(function (item) { GameRows.nameGuesses[item.stem] = { opponent: item.opponent_guess, date: item.date_guess }; });
+  card.hidden = !items.length;
+  if (!items.length) { card.replaceChildren(); return; }
+  const table = el('table', { class: 'table', style: 'width: 100%' }, [
+    el('thead', {}, el('tr', {}, [el('th', {}, 'Video file'), el('th', {}, 'What the name says'), el('th', {}, 'Video'), el('th', {}, '')])),
+    el('tbody', {}, items.map(newVideoLine))]);
+  card.replaceChildren(
+    el('div', { class: 'card-head' }, [
+      el('h2', { class: 'card-title' }, 'New videos downloaded'),
+      el('span', { class: 'card-note' }, plural(items.length, 'video') + ' not added as a game yet')]),
+    el('div', { class: 'note' }, 'These are in the clips folder (the nightly download, or one you saved there) but have no game yet. Press "Add this game", check the opponent and date, save, and the game page takes you to the court step.'),
+    el('div', { class: 'table-wrap' }, table));
+}
+
 function showGroups() {
+  showNewVideos();
   const holder = byId('season-groups');
   holder.replaceChildren();
   let shown = 0;
@@ -71,7 +107,7 @@ function showGroups() {
     if (rows.length || (filter === 'all' && !searchText)) holder.appendChild(groupCard(group, rows));
   });
   if (!reply.games_total) {
-    holder.appendChild(el('div', { class: 'callout callout-grey' }, 'No game video yet. Press "+ Add a game" to see where to copy one.'));
+    holder.appendChild(el('div', { class: 'callout callout-grey' }, 'No game video yet. The nightly download puts them in the clips folder; press "+ Add a game" to see where that is.'));
   } else if (!shown) {
     holder.appendChild(el('div', { class: 'hint' }, filter === 'mine' ? 'Nothing needs you right now.' : filter === 'done' ? 'No game has results yet.' : 'No game matches "' + searchText + '".'));
   }

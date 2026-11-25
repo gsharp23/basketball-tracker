@@ -13,6 +13,8 @@ const GameRows = {
   defaultSeason: 'unassigned',      // the season a game is put in unless the coach picks another
   clipsFolder: '',                  // the clips folder as Windows names it, shown in the panel
   allGames: null,                   // GET /api/games, for the panel's list
+  nameGuesses: {},                  // stem -> {opponent, date} read from a downloaded file's name (Crossroads-Christian_2026-11-17.mp4);
+                                    //   the Games page fills it from GET /api/process/games' new_videos
   homeChoice: null,                 // the Home / Away segment: true, false or null
   watchers: {},                     // stem -> stop function of a running game's poll
   importSeen: {},                   // stem -> the import time the page has already shown (see followColab)
@@ -253,14 +255,22 @@ function setHome(value) {
   }
 }
 
+// A video nobody has added as a game yet: no opponent and no season (the "New videos downloaded" card's rule).
+function isNewGame(stem) {
+  const game = GameRows.allGames && GameRows.allGames.games.find(function (row) { return row.name === stem; });
+  return !!game && !game.info.opponent && game.season_id === 'unassigned' && !game.info.test_clip;
+}
+
 function fillFormFrom(stem) {
   const game = GameRows.allGames.games.find(function (row) { return row.name === stem; });
   if (!game) return;
   const info = game.info;
+  // A downloaded file named <Opponent-Name>_<YYYY-MM-DD> says who and when: used while the coach has typed nothing.
+  const guess = GameRows.nameGuesses[stem] || {};
   byId('assign-season').value = info.season_id || GameRows.defaultSeason;
-  byId('assign-opponent').value = info.opponent || '';
-  byId('assign-date').value = info.date_is_guess ? '' : (info.date || '');
-  byId('assign-date').placeholder = info.date_is_guess ? info.date : '';
+  byId('assign-opponent').value = info.opponent || guess.opponent || '';
+  byId('assign-date').value = info.date_is_guess ? (guess.date || '') : (info.date || '');
+  byId('assign-date').placeholder = info.date_is_guess && !guess.date ? info.date : '';
   byId('assign-us').value = info.score_us === null ? '' : info.score_us;
   byId('assign-them').value = info.score_them === null ? '' : info.score_them;
   byId('assign-test').checked = !!info.test_clip;
@@ -304,6 +314,7 @@ async function saveAssignment(event) {
   const stem = byId('assign-game').value;
   if (!stem) { toast('There is no video to add yet: copy one into the clips folder and press Refresh.', 'bad'); return; }
   const button = byId('assign-save');
+  const newGame = isNewGame(stem) && !byId('assign-test').checked;   // decided before the save: afterwards the game has its opponent
   button.disabled = true;
   const saved = await tryToast(function () {
     return putJSON('/api/games/' + encodeURIComponent(stem) + '/info', {
@@ -320,8 +331,11 @@ async function saveAssignment(event) {
   button.disabled = false;
   if (!saved) return;
   const where = byId('assign-season').value;
-  toast('Saved: ' + stem + (saved.opponent ? ' vs ' + saved.opponent : '') + (where === 'unassigned' ? ' (in no season)' : ''), 'good');
   if (GameRows.afterSave) { GameRows.afterSave(where, stem, saved); return; }
+  // A game added just now goes straight to its next step: the game page's checklist, at "Mark the court" (the
+  // court card). An edit of a game that was already added stays here.
+  if (newGame) { location.href = withParams('game.html', { game: stem }) + '#court'; return; }
+  toast('Saved: ' + stem + (saved.opponent ? ' vs ' + saved.opponent : '') + (where === 'unassigned' ? ' (in no season)' : ''), 'good');
   byId('add-panel').hidden = true;
   await GameRows.reload();
 }
