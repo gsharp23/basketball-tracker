@@ -15,6 +15,9 @@ let filter = '';           // '' | 'made' | 'presses': the timeline filter that 
 let playlist = null;       // {items: [{start, end}], at, words} while clips play one after another
 let lastRow = -1;          // the table row drawn last, so a frame is not redrawn for nothing
 let stopWatching = null, stopPageWatch = null, wasRunning = false, courtOpened = false;
+let courtReady = false;    // GET /api/game/<stem>/court says the court is marked (the Send to Colab question depends on it)
+let checklist = null;      // GET /api/process/game/<stem>: the five steps and where the game is (see the checklist below)
+let checklistTimer = null;
 
 const OUR_DOT = '#141a24', SELECTED_DOT = '#d81e27', NO_TEAM_DOT = '#8a919c', THEIR_DOT = '#1d5fbf';
 const TRAIL_SECONDS = 3;        // how much of the selected player's path is drawn behind him
@@ -52,6 +55,7 @@ async function setup() {
   loadPositions();
   watchProcessing();
   loadCourt();
+  loadChecklist();
   startPlaylistFromUrl();
 }
 
@@ -790,10 +794,9 @@ function showProcessing(info, status) {
   const which = running ? words.running : (words[status] || ['chip-grey', '']);
   byId('processing-chip').className = 'chip ' + which[0];
   byId('processing-chip').textContent = which[1];
+  if (!running) showChecklistChip();        // a game on Colab says so, not "Not started"
   byId('processing-progress').hidden = !running;
   byId('process-stop').hidden = !running;
-  byId('process-start').hidden = running;
-  byId('process-colab-link').hidden = running;
   const text = byId('processing-text');
   if (running) {
     const step = progress.step ? (STEP_WORDS[progress.step] || progress.step) : 'Starting up';
@@ -805,7 +808,7 @@ function showProcessing(info, status) {
       (percent === null ? '' : ' · ' + percent + '%') + (progress.detail ? ' · ' + progress.detail : '');
     text.textContent = 'The results appear here when every step is done. You can close this page; the processing goes on while the black Hoops Tracker window is open.';
   } else if (progress.ended === 'court' || status === 'needs the court marked') {
-    text.textContent = 'The players, teams and jersey numbers are done. Mark the court below, then press "Send to Colab": the court files go up and Colab finishes the positions and stats.';
+    text.textContent = 'The players, teams and jersey numbers are done. Mark the court below, then press "Send to Colab" in the checklist: the court files go up and Colab finishes the positions and stats.';
   } else if (progress.ended === 'stopped' || status === 'stopped part-way') {
     text.textContent = 'Stopped part-way. What was finished is kept: "Send to Colab" picks it up from there.';
   } else if (summary.game.roster_changed) {
@@ -818,8 +821,8 @@ function showProcessing(info, status) {
     byId('processing-log').hidden = false;
   } else {
     text.textContent = status === 'not started'
-      ? 'Colab finds the players, sorts them into teams, reads the jersey numbers, maps the court and works out the stats: 3 to 4 hours for a full game. Mark the court below first, then press "Send to Colab".'
-      : 'Press "Send to Colab" to run the steps that are not done yet.';
+      ? 'Colab finds the players, sorts them into teams, reads the jersey numbers, maps the court and works out the stats: 3 to 4 hours for a full game. The checklist says what to do next.'
+      : 'Press "Send to Colab" in the checklist to run the steps that are not done yet.';
   }
   const flags = byId('processing-flags');
   flags.hidden = !(info.flagged && info.flagged.length);
@@ -836,28 +839,95 @@ function showProcessing(info, status) {
 
 let courtHint = '';
 
-// The court panel's buttons: "Process this game" only when the processing card above does not offer it already;
-// "Run on Colab" for a game that is on Colab (its court files go there and Colab finishes the positions and stats).
+// The court panel's own "Send to Colab" shows only when the processing card above (and its checklist) is hidden,
+// that is for a finished game whose court was redone: its court files go to Colab and it redoes the positions and stats.
 function syncCourtButtons() {
   const above = !byId('processing').hidden;
   byId('court-colab').hidden = above;
-  byId('court-hint').textContent = above ? 'Then press "Send to Colab" in the card above.' : courtHint;
+  byId('court-hint').textContent = above ? 'Then press "Send to Colab" in the checklist above.' : courtHint;
 }
 
 // The one way a game is processed: the video (once) and the court files go to the Drive folder, and Colab,
 // once its notebook is running, does the rest. A game already on Colab sends only the court files.
-// The server refuses a game whose court is not marked; "Send anyway", once the coach has said yes to the
-// question, is the one place that asks it to send regardless ({anyway: true}).
+// The shared sendGameToColab (app.js) asks the question and posts; the server refuses a game whose court is not
+// marked, and this page (where the court is marked) is the one that may offer "Send anyway" ({anyway: true}).
 async function sendToColab(button) {
-  const marked = summary && summary.court && summary.court.ready;
-  const words = marked
-    ? 'Send this game to Google Drive for Colab? The court is marked, so Colab runs every step and the stats come back by themselves.'
-    : 'The court is not marked yet. Colab would do the long steps and then wait for the court. Send anyway? (Cancel, and do steps 1 and 2 below first, to get the whole game in one go.)';
-  if (!window.confirm(words + '\n\nThen open Colab (Open Colab button) and press Run all. A full game takes 3 to 4 hours there.')) return;
+  const title = summary && summary.opponent ? 'vs ' + summary.opponent.name : current.name;
   button.disabled = true;
-  const reply = await tryToast(function () { return postJSON('/api/drive/send/' + enc(current.name), marked ? {} : { anyway: true }); });
+  const reply = await sendGameToColab({ stem: current.name, title: title, court_marked: courtReady }, { allowAnyway: true });
   button.disabled = false;
-  if (reply) { toast(reply.message || 'Sent.', 'good'); await reload(); watchProcessing(); }
+  if (reply) { await reload(); watchProcessing(); loadChecklist(); }
+}
+
+/* ================================ the checklist: the five steps of getting the game processed ================================ */
+
+// The words of the checklist, by step number. The server's steps (api_process.steps_of, shared with Process a
+// game) are to-do rows ("Mark the court"); here each row says what the state is once it is done.
+const CHECKLIST_WORDS = { 1: 'Video found', 2: 'Court marked', 3: 'Sent to Colab', 4: 'Colab running', 5: 'Results back' };
+
+// Read the five steps and draw them. While the copy to Drive or Colab is going, the list reads itself again
+// (every 3 seconds during the copy, every 30 seconds while Colab works), as Process a game does.
+async function loadChecklist() {
+  clearTimeout(checklistTimer);
+  const holder = byId('checklist');
+  try {
+    checklist = await api('/api/process/game/' + enc(current.name));
+  } catch (problem) {
+    holder.replaceChildren(el('div', { class: 'small text-orange' }, problem.message));
+    return;
+  }
+  holder.replaceChildren.apply(holder, checklist.steps.map(function (step) { return checklistRow(step, checklist.current); }));
+  showChecklistChip();
+  const copying = checklist.steps[2].state === 'busy';
+  const busy = copying || checklist.steps.some(function (step) { return step.state === 'waiting'; });
+  if (busy) checklistTimer = setTimeout(function () { loadChecklist().catch(function () {}); }, copying ? 3000 : 30000);
+}
+
+// The card's chip for a game that is not running on this laptop: where it is ("Step 5 of 5 · Colab is working · 57%"),
+// red when Colab has gone quiet or has failed. Before the checklist is read the laptop's words stay.
+function showChecklistChip() {
+  if (!checklist || summary.game.status === 'finished') return;
+  const drive = checklist.game.drive || {};
+  const trouble = drive.stale || drive.state === 'failed' || drive.state === 'copy failed';
+  const chip = byId('processing-chip');
+  chip.textContent = checklist.where;
+  chip.className = 'chip ' + (trouble ? 'chip-red' : checklist.current >= 4 ? 'chip-blue' : 'chip-grey');
+}
+
+// One row: the circle (green when done, red for the next step, grey for later), the words, the status on the
+// right with the one button when this is the next step. An orange line carries the step's warning (Colab quiet
+// for a while, the copy failed) or why it is locked.
+function checklistRow(step, currentNumber) {
+  const done = step.state === 'done', next = step.number === currentNumber;
+  const circle = el('div', { class: 'step-number' + (done ? ' done' : next ? ' next' : ' later') }, done ? '✓' : String(step.number));
+  const text = el('div', { class: 'step-text' }, [
+    el('div', { class: 'step-title' }, CHECKLIST_WORDS[step.number] || step.title),
+    step.explanation ? el('div', { class: 'small muted' }, step.explanation) : null,
+    step.note ? el('div', { class: 'small text-orange' }, step.note) : null,
+    !done && next && step.state === 'locked' ? el('div', { class: 'small text-orange' }, step.locked_reason || 'Locked.') : null]);
+  const side = el('div', { class: 'step-side' });
+  if (done) {
+    side.appendChild(el('span', { class: 'text-green' }, 'Done'));
+    if (step.done_link) side.appendChild(el('a', { class: 'small', href: step.done_link.href, target: step.done_link.href.indexOf('http') === 0 ? '_blank' : null, rel: 'noopener' }, step.done_link.words));
+  } else if (step.state === 'busy') {
+    side.appendChild(el('span', { class: 'muted strong' }, step.button || 'Working...'));
+  } else if (step.state === 'waiting') {
+    side.appendChild(el('span', { class: 'muted strong' }, 'Working'));
+  } else if (next && step.state === 'live') {
+    side.appendChild(checklistButton(step));
+  } else {
+    side.appendChild(el('span', { class: 'small muted' }, next ? 'Next' : 'Later'));
+  }
+  return el('div', { class: 'court-step' }, [circle, text, side]);
+}
+
+// The one button of the next step: "Mark the court" (the court card below), "Send to Colab" (the shared action),
+// "Open Colab" (the notebook, in a new tab; Run all is pressed there).
+function checklistButton(step) {
+  const action = step.action || {};
+  if (action.kind === 'colab') return el('a', { class: 'btn btn-red btn-sm', href: action.href, target: '_blank', rel: 'noopener' }, step.button);
+  if (action.kind === 'link') return el('a', { class: 'btn btn-red btn-sm', href: action.href, onclick: function () { courtOpened = true; loadCourt(); } }, step.button);
+  return el('button', { class: 'btn btn-red btn-sm', type: 'button', onclick: function () { sendToColab(this); } }, step.button);
 }
 
 async function startProcessing(button) {
@@ -889,6 +959,7 @@ async function loadCourt() {
     byId('court-chip').textContent = problem.message;
     return;
   }
+  courtReady = !!court.ready;
   const chip = byId('court-chip');
   chip.className = 'chip ' + (court.ready ? (court.stand_in_court ? 'chip-red' : 'chip-green') : 'chip-grey');
   chip.textContent = court.ready ? (court.stand_in_court ? 'Stand-in clicks' : 'Marked') : 'Not marked yet';
@@ -966,6 +1037,7 @@ function watchClickPage(kind, tab) {
       else if (/without saving|cancelled/i.test(last)) toast('The page was closed without saving. Nothing was changed.', '');
       else toast('The page closed: ' + (last || 'see the step'), 'bad');
       loadCourt();
+      loadChecklist().catch(function () {});
       reload().then(watchProcessing).catch(function () {});
     }
   }, 1500);
@@ -985,7 +1057,6 @@ byId('our-team').addEventListener('change', chooseOurTeam);
 byId('our-team-cancel').addEventListener('click', closeForms);
 byId('opponent-form').addEventListener('submit', saveOpponent);
 byId('opponent-cancel').addEventListener('click', closeForms);
-byId('process-start').addEventListener('click', function () { sendToColab(this); });
 byId('court-colab').addEventListener('click', function () { sendToColab(this); });
 byId('process-stop').addEventListener('click', function () { stopProcessing(this); });
 byId('log-toggle').addEventListener('click', function () {

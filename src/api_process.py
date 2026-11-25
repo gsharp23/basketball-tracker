@@ -5,7 +5,8 @@
     GET /api/process/overview          the Dashboard: "tiles", "chart", "process" (the game to continue), "improve"
                                        (the detector work to continue), "season", "colab_url"
     GET /api/process/games             the Games library: "groups" [{"id", "name", "current", "games": [ROW...]}],
-                                       "games_total", "seasons_total", "clips_folder", "colab_url"
+                                       "games_total", "seasons_total", "clips_folder", "clips_warnings" (same-name
+                                       videos in a season folder that are left out, plain sentences), "colab_url"
     GET /api/process/game/{stem}       Process a game: one game's five steps (STEPS below), "current", "status_line",
                                        "block" ({"text", "ok"}), "game" (ROW), "colab_url"
 
@@ -179,14 +180,14 @@ def steps_of(row, drive):
         step3["state"] = "done"
         step3["explanation"] = f"In Drive since {drive_link.short_time(drive.get('sent')) or 'earlier'}." if drive.get("sent") else explanation
         if state == "failed":
-            step3.update(state="live", button="Send to Colab again",
+            step3.update(state="live", button="Send to Colab",
                          action={"kind": "post", "path": f"/api/drive/send/{stem}"},
                          note=f"Colab stopped with an error: {drive.get('message') or ''}".strip())
     elif copying:
         line = (drive.get("progress") or {}).get("line") or ""
         step3.update(state="busy", button=f"Copying to Drive · {line}" if line else "Copying to Drive...")
     elif state == "needs_court":
-        step3.update(state="live" if court_done else "locked", button="Send the court files",
+        step3.update(state="live" if court_done else "locked", button="Send to Colab",
                      action={"kind": "post", "path": f"/api/drive/send/{stem}"},
                      explanation="Colab did the long steps and is waiting for the court. Sends only the court files; Colab finishes the positions and stats next time it runs.",
                      locked_reason=None if court_done else "Locked until the court is marked.")
@@ -352,7 +353,8 @@ def games():
     if by_season.get("test_clips"):
         listed.append({"id": "test_clips", "name": "Test clips", "current": False, "games": by_season["test_clips"]})
     return {"groups": listed, "games_total": len(rows), "seasons_total": len(groups["seasons"]),
-            "clips_folder": groups["clips_folder"], "colab_url": drive_link.PROCESS_NOTEBOOK_URL, "busy": groups["busy"]}
+            "clips_folder": groups["clips_folder"], "clips_warnings": groups["clips_warnings"],
+            "colab_url": drive_link.PROCESS_NOTEBOOK_URL, "busy": groups["busy"]}
 
 
 @router.get("/game/{stem}")
@@ -369,7 +371,9 @@ def game(stem: str):
     steps = steps_of(row, drive)
     facts = video_facts(row)
     line = status_line(steps, drive)
-    return {"game": dict(row, title=game_title(row), length_words=facts["length_words"], size_words=facts["size_words"]),
+    # "drive" as the Games library's rows have it: the game page's checklist turns its chip red when Colab has gone quiet.
+    return {"game": dict(row, title=game_title(row), length_words=facts["length_words"], size_words=facts["size_words"],
+                         drive={key: drive.get(key) for key in ("state", "sent", "stale", "connected", "imported", "finished")}),
             "steps": steps, "current": current_step(steps), "status_line": line["text"], "block": line["block"],
             "colab_url": drive_link.PROCESS_NOTEBOOK_URL, "where": where_words(row, steps, drive)}
 
@@ -425,7 +429,7 @@ def process_card(rows):
     todo = [row for row in rows if not row["done"] and not row["test_clip"]]
     if not todo:
         return {"title": "Every game is processed", "status": "Nothing waiting.", "block": {"ok": True, "text": "Nothing is blocking you."},
-                "button": "Add a game video", "href": "games.html#add", "small": "A new video starts at step 1.", "stem": None}
+                "button": "Add a game", "href": "games.html#add", "small": "A new video starts at step 1.", "stem": None}
     # The furthest along first; among equals the newest video.
     todo.sort(key=lambda row: (-row["step"], row.get("date") or "", row["stem"]), reverse=False)
     todo.sort(key=lambda row: -row["step"])

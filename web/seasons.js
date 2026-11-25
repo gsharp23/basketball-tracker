@@ -136,7 +136,7 @@ function showRecent() {
   if (!rows.length) {
     note.textContent = library.games_total
       ? 'No game matches "' + searchText + '".'
-      : 'No games yet. Copy a video into the clips folder, then open a season and press "Add a game".';
+      : 'No games yet. Press "Add a game" on the Games screen (Processing & training): it says where to copy the video.';
   }
 }
 

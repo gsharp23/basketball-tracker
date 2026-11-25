@@ -1,4 +1,4 @@
-"""The Google Drive routes: "Run on Colab" and bringing the results back (used by season.html, games.html, settings.html).
+"""The Google Drive routes: "Send to Colab" and bringing the results back (used by games.html, game.html, process.html, settings.html).
 
     GET  /api/drive                  drive_link.summary(): connected, folder, what is in the inbox and outbox, the model
                                      in Drive, Colab's last log line, the last import, every game on Colab with its status

@@ -442,7 +442,7 @@ def colab_status(saved, known, in_inbox):
         if imported:
             reply.update(words="Colab needs the court · mark the court here, then send again",
                          message="Detection, teams and jersey numbers are back. Mark the court on the game page and press "
-                                 "Run on Colab again: the court files go to Colab and it finishes the positions and stats.")
+                                 "Send to Colab again: the court files go to Colab and it finishes the positions and stats.")
         else:
             reply.update(words="Colab needs the court · bringing back what is done",
                          message=f"Colab did the long steps by {finished} and waits for the court. What is done is "
@@ -490,7 +490,7 @@ def status(stem):
         return dict(base, **copying_status(job))
     if job and job["error"]:
         return dict(base, state="copy failed", words="Copy to Drive failed",
-                    message=job["error"] + " Press Run on Colab to try again.")
+                    message=job["error"] + " Press Send to Colab to try again.")
 
     saved = read_status(root, stem)
     if saved.get("state"):
@@ -504,7 +504,7 @@ def status(stem):
     if known.get("sent"):
         return dict(base, state="not sent", words="Not in the Drive inbox",
                     message=f"The video was sent {short_time(known['sent'])} but is not in the Drive inbox any more, and "
-                            "Colab has not reported on it. Press Run on Colab to send it again.")
+                            "Colab has not reported on it. Press Send to Colab to send it again.")
     return dict(base, state="not sent", words="Not sent to Drive", message="This game has not been sent to Colab.")
 
 
@@ -629,7 +629,7 @@ def import_results(stem):
         message = f"{copied} file(s) brought back from Colab; {stem} is processed."
     else:
         message = (f"{copied} file(s) brought back from Colab. {stem} still needs the court: mark it on the game page, "
-                   "then press Run on Colab again.")
+                   "then press Send to Colab again.")
     if kept:
         message += f" Kept {len(kept)} newer file(s) of this laptop's own: " + ", ".join(kept[:5]) + ("..." if len(kept) > 5 else "") + "."
     if deleted:
@@ -645,7 +645,7 @@ def games_on_colab():
     for path in dash_common.video_files():
         if library.game_info(path.stem)["processed_on"] != "colab":
             continue
-        stages = dash_common.stage_statuses(f"clips/{path.name}")
+        stages = dash_common.stage_statuses(dash_common.clip_name(path))
         if all(state == "done" for state in stages.values()):
             continue
         found.append(path.stem)
