@@ -30,7 +30,8 @@
     <div class="head-side">
       <select id="season-pick" class="input season-pick" aria-label="Choose a season"></select>
       <button class="btn btn-outline" id="make-current" type="button" hidden>Make this the current season</button>
-      <button class="btn btn-red" id="add-fixture" type="button">Add a game</button>
+      <!-- A game is added in one place, the Games page's "Add a game" (Processing & training); this links there. -->
+      <a class="btn btn-red" id="add-fixture" href="games.html#add">Add a game</a>
       <button class="btn btn-outline" id="open-roster" type="button">Roster</button>
       <button class="btn btn-outline" id="open-export" type="button">Export for the web</button>
     </div>
@@ -50,7 +51,7 @@
     </div>
   </section>
 
-  <!-- "Add a game": a game on the schedule, with or without a video yet -->
+  <!-- Edit on a schedule row, and "put it on the schedule" for a future game with no video yet -->
   <section class="card" id="fixture-panel" hidden>
     <div class="card-head middle">
       <h2 class="card-title" id="fixture-title">Add a game to the schedule</h2>
@@ -85,41 +86,6 @@
   </section>
 
   <div class="callout" id="provisional-note" hidden>A game in this season had its court marked with stand-in clicks, so every number worked out from positions (the shot map, distances) is provisional until the court is marked by you.</div>
-
-  <!-- "Edit" on a video that is on no scheduled game: put the video in a season with its opponent, date and score -->
-  <section class="card" id="add-panel" hidden>
-    <div class="card-head middle">
-      <h2 class="card-title">A video's game</h2>
-      <button class="btn btn-light btn-sm" id="add-close" type="button">Close</button>
-    </div>
-    <ol class="steps-list">
-      <li>Copy the game video into the clips folder: <code id="clips-folder">...</code> (paste that into the address bar of Windows Explorer).</li>
-      <li>Press <button class="btn btn-light btn-sm" id="add-refresh" type="button">Refresh</button> and the video appears in the list below.</li>
-      <li>Choose it, name the opponent, say home or away and the date, and save. The final score can be typed now or after the game is watched.</li>
-    </ol>
-    <form id="assign-form" class="stack" style="gap: 14px">
-      <div class="form-grid">
-        <div class="field"><label for="assign-game">Game (the video file)</label><select id="assign-game"></select></div>
-        <div class="field"><label for="assign-season">Season</label><select id="assign-season"></select></div>
-        <div class="field"><label for="assign-opponent">Opponent</label><input id="assign-opponent" type="text" list="team-names" maxlength="60" placeholder="Who the game was against"><datalist id="team-names"></datalist></div>
-        <div class="field"><label for="assign-date">Date</label><input id="assign-date" type="date"></div>
-        <div class="field"><label>Home or away</label>
-          <div class="segment" id="assign-home"><button type="button" data-home="true">Home</button><button type="button" data-home="false">Away</button></div>
-        </div>
-        <div class="field"><label for="assign-us">Final score (us – them)</label>
-          <div class="score-row"><input id="assign-us" class="input" type="text" inputmode="numeric" placeholder="Us"><span>–</span><input id="assign-them" class="input" type="text" inputmode="numeric" placeholder="Them"></div>
-        </div>
-        <div class="field"><label for="assign-squad">Squad</label>
-          <select id="assign-squad" class="input"><option value="">Not set</option><option value="black">Black</option><option value="red">Red</option></select>
-        </div>
-        <label class="check check-box" style="align-self: end"><input type="checkbox" id="assign-test">This is a test clip (never in the stats)</label>
-      </div>
-      <div class="row">
-        <button class="btn btn-red" type="submit" id="assign-save">Save the game</button>
-        <span class="hint">A new opponent name makes a team on the Teams screen. Which jersey colour is us is chosen on the game's own page.</span>
-      </div>
-    </form>
-  </section>
 
   <!-- the season's roster -->
   <section class="card" id="roster-panel" hidden>
@@ -184,7 +150,7 @@
         </table>
       </div>
       <div class="hint" id="games-note" hidden></div>
-      <div class="hint">Stats come from the games with a video. Videos are processed on the <a href="games.html">Games</a> screen; link one to its game with Edit.</div>
+      <div class="hint">Stats come from the games with a video. A game is added, and its video processed, on the <a href="games.html">Games</a> screen; Edit changes a row here or links a video to it. A future game with no video yet can be <a href="#" id="add-fixture-only">put on the schedule</a>.</div>
     </section>
     <section class="card col-side">
       <h2 class="card-title">Leaders</h2>

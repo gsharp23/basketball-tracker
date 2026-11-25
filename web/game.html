@@ -47,6 +47,13 @@
 .table tr.pick { cursor: pointer; }
 .court-step { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-start; padding: 16px 0; border-top: 1px solid var(--line); }
 .court-step:first-child { border-top: 0; padding-top: 0; }
+/* The checklist (the five steps of getting the game processed) reuses the court steps' look, tighter. */
+.checklist .court-step { padding: 10px 0; align-items: center; }
+.checklist .step-number { width: 30px; height: 30px; font-size: 14px; }
+.checklist .step-number.next { background: var(--red); }
+.checklist .step-number.later { background: #d8dadf; color: #6b6f78; }
+.checklist .step-title { font-size: 16px; }
+.checklist .step-side { align-items: flex-end; text-align: right; }
 .step-number { width: 36px; height: 36px; border-radius: 50%; background: var(--ink); color: #ffffff; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none; }
 .step-number.done { background: var(--green); }
 .step-text { flex: 1 1 320px; display: flex; flex-direction: column; gap: 6px; }
@@ -198,7 +205,8 @@
     </section>
   </div>
 
-  <!-- Processing: shown while the game is running, or until it is finished. -->
+  <!-- Processing: shown while the game is running, or until it is finished. The checklist inside it is the one
+       place on this page that says what to do next; "Send to Colab" here and in the court card below are the same action. -->
   <section class="card" id="processing" hidden>
     <div class="card-head middle">
       <h2 class="card-title-small">Processing this game</h2>
@@ -210,10 +218,11 @@
       <div class="small muted" id="processing-detail"></div>
     </div>
     <div class="note" id="processing-text"></div>
+    <!-- The checklist: Video found · Court marked · Sent to Colab · Colab running · Results back, each with its
+         status; the one button sits on the next step. The same five steps as Process a game (GET /api/process/game/<stem>). -->
+    <div class="checklist" id="checklist"><div class="hint">Reading the steps...</div></div>
     <div class="callout" id="processing-flags" hidden></div>
     <div class="row">
-      <button class="btn btn-red" id="process-start" type="button">Send to Colab</button>
-      <a class="btn btn-outline" id="process-colab-link" href="https://colab.research.google.com/github/gsharp23/basketball-tracker/blob/main/colab/process_games.ipynb" target="_blank" rel="noopener">Open Colab ↗</a>
       <button class="btn btn-light" id="process-stop" type="button" hidden>Stop</button>
       <button class="btn btn-link" id="log-toggle" type="button">Details</button>
     </div>

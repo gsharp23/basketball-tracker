@@ -1,11 +1,13 @@
 /* Process a game: one game's five steps, top to bottom, with one live button at a time.
-   Data: GET /api/process/games (the dropdown) and GET /api/process/game/<stem> (the steps). "Send to Colab" posts
-   to /api/drive/send/<stem> and the page polls while the copy runs. */
+   Data: GET /api/process/games (the dropdown) and GET /api/process/game/<stem> (the steps). "Send to Colab" is
+   the shared sendGameToColab (app.js): the same question and call as the Games list and the game page; the page
+   polls while the copy runs. */
 
 renderSidebar('process');
 
 let games = [];
 let stem = urlParam('game') || remembered('process_game') || '';
+let shown = null;         // the last answer of GET /api/process/game/<stem> (its "game" row names the title and the court)
 let timer = null;
 
 function stepRow(step, current) {
@@ -37,7 +39,17 @@ function actionButton(step) {
   const action = step.action || {};
   if (action.kind === 'link') return el('a', { class: 'btn btn-yellow', href: action.href }, step.button);
   if (action.kind === 'colab') return el('a', { class: 'btn btn-yellow', href: action.href, target: '_blank', rel: 'noopener' }, step.button);
+  // The one post a step makes is "Send to Colab" (POST /api/drive/send/<stem>): the shared action.
+  if (/^\/api\/drive\/send\//.test(action.path || '')) return el('button', { class: 'btn btn-yellow', type: 'button', onclick: function () { sendToColab(this); } }, step.button);
   return el('button', { class: 'btn btn-yellow', type: 'button', onclick: function () { post(action.path, this); } }, step.button);
+}
+
+async function sendToColab(button) {
+  const game = (shown && shown.game) || {};
+  button.disabled = true;
+  const reply = await sendGameToColab({ stem: stem, title: game.title || stem, court_marked: !!game.court_marked });
+  button.disabled = false;
+  if (reply) await load();
 }
 
 async function post(path, button) {
@@ -49,6 +61,7 @@ async function post(path, button) {
 }
 
 function showGame(data) {
+  shown = data;
   byId('status-step').textContent = data.status_line;
   const block = byId('status-block');
   block.textContent = data.block.text;
@@ -79,7 +92,7 @@ async function fillPicker() {
 }
 
 async function load() {
-  if (!stem) { byId('status-step').textContent = 'Add a game video first (Games tab).'; return; }
+  if (!stem) { byId('status-step').replaceChildren('No game yet. ', el('a', { href: 'games.html#add' }, 'Add a game'), ' first.'); return; }
   remember('process_game', stem);
   const data = await api('/api/process/game/' + encodeURIComponent(stem));
   showGame(data);

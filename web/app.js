@@ -83,6 +83,43 @@ function showDriveCard(message, retry, cancel) {
 
 function hideDriveCard() { if (driveCard) { driveCard.remove(); driveCard = null; } }
 
+/* ---- "Send to Colab": the one action that sends a game to Colab, whichever page the button is on ---- */
+
+// The Games list, the game page and Process a game all call this: the same question, the same call
+// (POST /api/drive/send/<stem>, which refuses a game whose court is not set up) and the same words.
+//   game     {stem, title ("vs Opponent D · 24 Jan 2026" or the video's name), court_marked}
+//   options  allowAnyway: the court is not marked but the coach may send regardless ({anyway: true}, the one way
+//            round the server's gate; the game page's court card offers it). onNotConnected(message): what the
+//            page does when Drive is not connected (the shared Drive card has already been shown).
+// Returns the server's reply, or null when the coach said no or the send failed (the problem is a toast).
+async function sendGameToColab(game, options) {
+  options = options || {};
+  const title = game.title || game.stem;
+  let question;
+  if (game.court_marked) {
+    question = 'Send ' + title + ' to Google Drive for Colab?\n\n' +
+      'The court is marked, so Colab runs every step and the stats come back by themselves.\n\n' +
+      'The video is copied into the Drive folder on this computer; Google Drive for desktop uploads it to your Google account. ' +
+      'Then open Colab and press Run all; a full game takes 3 to 4 hours there. The results come back the same way.';
+  } else if (options.allowAnyway) {
+    question = 'The court of ' + title + ' is not marked yet. Colab would do the long steps and then wait for the court. Send anyway?\n\n' +
+      '(Cancel, and mark the court first, to get the whole game in one go.)';
+  } else {
+    toast(title + ' was not sent: mark the court first.', 'bad');
+    return null;
+  }
+  if (!window.confirm(question)) return null;
+  try {
+    const reply = await postJSON('/api/drive/send/' + encodeURIComponent(game.stem), game.court_marked ? {} : { anyway: true });
+    toast((reply && reply.message) || 'Sent. Open Colab and press Run all.', 'good');
+    return reply || {};
+  } catch (problem) {
+    if (/not connected/i.test(problem.message) && options.onNotConnected) options.onNotConnected(problem.message);
+    toast(problem.message, 'bad');
+    return null;
+  }
+}
+
 function getJSON(path) { return api(path); }
 function putJSON(path, body) { return api(path, { method: 'PUT', body: body }); }
 function postJSON(path, body) { return api(path, { method: 'POST', body: body || {} }); }

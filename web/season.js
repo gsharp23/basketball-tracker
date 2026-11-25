@@ -1,9 +1,10 @@
 /* One season, the first screen of Game analysis: a dropdown to switch season, the five tiles, points by game,
    the season shot map, the schedule (every game of the season, with or without a video), the leaders,
-   "Add a game" (a game on the schedule, a video linked or not) and the roster.
+   Edit on a schedule row (and "put on the schedule" for a future game with no video yet) and the roster.
    Numbers come from GET /api/seasons/<id>/summary; writing goes through the shared routes
-   (POST/PUT/DELETE /api/seasons/<id>/schedule...). Processing a video (Run on Colab) is the Games screen's job;
-   the "A video's game" panel for a video on no scheduled game is shared with it: web/game_rows.js. */
+   (POST/PUT/DELETE /api/seasons/<id>/schedule...). Adding a game and processing its video (Send to Colab) is the
+   Games screen's job: the "Add a game" button at the top links there. The rows of a game being processed on this
+   laptop come from web/game_rows.js. */
 
 let season = null;        // the row of /api/seasons (id, name, current, roster...)
 let summary = null;       // GET /api/seasons/<id>/summary
@@ -226,7 +227,7 @@ function showGames() {
   note.hidden = rows.length > 0;
   if (!rows.length) {
     note.textContent = summary.schedule.length ? 'No game matches "' + searchText + '".'
-      : 'No games in this season yet. Press "Add a game" above.';
+      : 'No games in this season yet. Press "Add a game" above (it opens the Games screen).';
   }
   // A row being processed refreshes itself (game_rows.js); the page reloads when the run ends.
   summary.schedule.forEach(function (row) { if (row.running) watchRun(row); });
@@ -269,7 +270,7 @@ async function openFixturePanel(row) {
   editing = row || null;
   const panel = byId('fixture-panel');
   panel.hidden = false;
-  byId('fixture-title').textContent = row ? (row.fixture_id ? 'Edit this game' : 'Put this video on the schedule') : 'Add a game to the schedule';
+  byId('fixture-title').textContent = row ? (row.fixture_id ? 'Edit this game' : 'Put this video on the schedule') : 'Put a future game on the schedule (no video yet)';
   byId('fixture-date').value = row && !row.date_is_guess ? (row.date || '') : '';
   byId('fixture-time').value = row ? (row.time || '') : '';
   byId('fixture-opponent').value = row ? (row.opponent || '') : '';
@@ -426,20 +427,9 @@ async function start() {
   if (location.hash === '#roster') openRosterPanel();
 }
 
-// The shared rows and panel (game_rows.js): how this page reloads, and what happens after "Save the game".
+// The shared rows (game_rows.js): how this page reloads when a run on this laptop ends.
 GameRows.reload = loadSummary;
-GameRows.afterSave = function (where) {
-  if (where !== season.id) {
-    // The game went to another season: follow it there.
-    rememberSeason(where);
-    location.href = withParams('season.html', { season: where });
-    return;
-  }
-  byId('add-panel').hidden = true;
-  loadSummary().catch(function (problem) { toast(problem.message, 'bad'); });
-};
-wireAddPanel();
-byId('add-fixture').addEventListener('click', function () { openFixturePanel(null); });
+byId('add-fixture-only').addEventListener('click', function (event) { event.preventDefault(); openFixturePanel(null); });
 byId('fixture-close').addEventListener('click', closeFixturePanel);
 byId('fixture-form').addEventListener('submit', saveFixture);
 byId('fixture-delete').addEventListener('click', deleteFixture);

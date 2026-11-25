@@ -28,18 +28,19 @@
         <button type="button" data-filter="done">Has results</button>
       </div>
       <button class="btn btn-outline" id="refresh" type="button">Refresh</button>
-      <button class="btn btn-yellow" id="add-game" type="button">+ Add a game video</button>
+      <button class="btn btn-yellow" id="add-game" type="button">+ Add a game</button>
     </div>
   </div>
 
-  <!-- "Add a game": the plain steps and the form that puts a video in a season (shared with the Season page) -->
+  <!-- "Add a game": the one place a game is added. The plain steps and the form that puts a video in a season;
+       every other screen links here (games.html#add, or ?game=<stem>#edit for one game). The code is game_rows.js. -->
   <section class="card" id="add-panel" hidden>
     <div class="card-head middle">
       <h2 class="card-title">Add a game</h2>
       <button class="btn btn-light btn-sm" id="add-close" type="button">Close</button>
     </div>
     <ol class="steps-list">
-      <li>Copy the game video into the clips folder: <code id="clips-folder">...</code> (paste that into the address bar of Windows Explorer).</li>
+      <li>Copy the game video into the clips folder: <code id="clips-folder">...</code> (paste that into the address bar of Windows Explorer). A season folder inside it, like <code>2025-2026</code>, is fine too.</li>
       <li>Press <button class="btn btn-light btn-sm" id="add-refresh" type="button">Refresh</button> and the video appears in the list below.</li>
       <li>Choose it, name the opponent, say home or away and the date, and save. The final score can be typed now or after the game is watched.</li>
     </ol>
@@ -68,12 +69,14 @@
   </section>
 
   <div class="callout callout-red" id="colab-note" hidden></div>
+  <!-- a video in a season folder (clips\2025-2026) with the same name as one in the clips folder itself: left out -->
+  <div class="callout" id="clips-note" hidden></div>
 
   <!-- one card per season, then the games in no season -->
   <div class="stack" id="season-groups" style="gap: 22px">
     <div class="hint">Reading the games...</div>
   </div>
-  <div class="small muted">Continue opens Process a game with that game already picked. Edit is the game's name, date and video file; a game that is processing cannot be edited.</div>
+  <div class="small muted">Send to Colab appears once the court is marked; Steps opens Process a game with that game already picked. Edit is the game's name, date and video file; a game that is processing cannot be edited.</div>
   </main>
 </div>
 <script src="app.js"></script>

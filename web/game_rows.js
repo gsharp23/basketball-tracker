@@ -1,7 +1,8 @@
 /* What the Season page and the Games page share: one game as a table row (date, opponent, result, status,
-   the action to offer), "Run on Colab" (through the Google Drive folder), "Redo the stats" (the one job still
-   run on this laptop: seconds, after a roster change), and the "Add a game" panel that puts a video in a
-   season with its opponent, date and score.
+   the action to offer), "Send to Colab" (the shared sendGameToColab in app.js, through the Google Drive folder),
+   "Redo the stats" (the one job still run on this laptop: seconds, after a roster change), and the "Add a game"
+   panel that puts a video in a season with its opponent, date and score. The panel lives on the Games page only
+   (games.html#add is the one place a game is added); a page without the panel links there instead.
    The rows come from the seasons module (GET /api/seasons/<id>/summary or /api/seasons/games): each row is
    library.game_row() plus status_words, chip, action, progress_words and estimate.
    The page sets GameRows.reload (how it re-reads its data) and GameRows.clipsFolder before using the panel. */
@@ -38,6 +39,8 @@ function gameLink(row, words, anchor) {
 }
 
 function editLink(row) {
+  // A page without the panel (the Season page) sends the coach to the Games page's, with this game picked.
+  if (!byId('add-panel')) return el('a', { href: withParams('games.html', { game: row.stem }) + '#edit', class: 'small' }, 'Edit');
   return el('a', { href: '#', class: 'small', onclick: function (event) { event.preventDefault(); openAddPanel(row.stem); } }, 'Edit');
 }
 
@@ -45,7 +48,7 @@ function editLink(row) {
 //   finished            Open
 //   running (a job)     Progress
 //   roster changed      Redo the stats (seconds, on this laptop: only the stats are older than the roster), Open
-//   anything else       Set up the court (until the court is marked) · Run on Colab · Open (when some results exist)
+//   anything else       Set up the court (until the court is marked) · Send to Colab · Open (when some results exist)
 function actionsFor(row) {
   const parts = [];
   if (row.action === 'open') parts.push(gameLink(row, 'Open'));
@@ -68,14 +71,14 @@ function courtMissingWords(row) {
   return (row.court_missing || []).join(' ') || 'The court is not set up yet.';
 }
 
-// "Run on Colab" sends only when the court is set up. Until then the button is greyed and, pressed, says what is
+// "Send to Colab" sends only when the court is set up. Until then the button is greyed and, pressed, says what is
 // missing and offers the court set-up instead of sending (the server refuses such a send as well).
 function colabButton(row) {
   if (row.court_marked) {
-    return el('button', { class: 'btn btn-red btn-sm', type: 'button', onclick: function () { runOnColab(row, this); } }, 'Run on Colab');
+    return el('button', { class: 'btn btn-red btn-sm', type: 'button', onclick: function () { runOnColab(row, this); } }, 'Send to Colab');
   }
   return el('button', { class: 'btn btn-outline btn-sm', type: 'button', title: 'Not ready: ' + courtMissingWords(row),
-                        onclick: function () { courtNotReady(row, this); } }, 'Run on Colab');
+                        onclick: function () { courtNotReady(row, this); } }, 'Send to Colab');
 }
 
 // The court is not set up: in place of the button, the words for what is missing and the "Set up the court" link.
@@ -169,7 +172,7 @@ async function runHere(row, button) {
   watchRun(row);
 }
 
-/* ---- "Run on Colab": through the Google Drive folder (the Drive module's routes) ---- */
+/* ---- "Send to Colab": through the Google Drive folder (the Drive module's routes) ---- */
 
 // What the Drive module answers about a game (GET /api/drive/status/<stem>), with "not connected" picked out.
 async function colabStatus(stem) {
@@ -231,24 +234,14 @@ async function importNow(row, button) {
   await GameRows.reload();
 }
 
-// Only reached when the row says the court is set up (colabButton); the server checks the court again and
-// refuses with plain words if it is not, which the catch below shows.
+// Only reached when the row says the court is set up (colabButton); the shared sendGameToColab (app.js) asks the
+// question and posts, and the server checks the court again and refuses with plain words if it is not.
 async function runOnColab(row, button) {
-  const question = 'Send ' + gameTitle(row) + ' to Google Drive for Colab?\n\n' +
-    'The court is marked, so Colab runs every step and the stats come back by themselves.\n\n' +
-    'The video is copied into the Drive folder on this computer; Google Drive for desktop uploads it to your Google account. ' +
-    'Then open Colab (the button at the top) and press Run all; a full game takes 3 to 4 hours there. The results come back the same way.';
-  if (!window.confirm(question)) return;
   button.disabled = true;
-  try {
-    const reply = await postJSON('/api/drive/send/' + encodeURIComponent(row.stem));
-    toast((reply && reply.message) || 'Sent. The row shows what Drive and Colab say.', 'good');
-    await GameRows.reload();
-  } catch (problem) {
-    if (/not connected/i.test(problem.message)) showNotConnected(problem.message);
-    toast(problem.message, 'bad');
-  }
+  const reply = await sendGameToColab({ stem: row.stem, title: gameTitle(row), court_marked: row.court_marked },
+                                      { onNotConnected: showNotConnected });
   button.disabled = false;
+  if (reply) await GameRows.reload();
 }
 
 /* ---- "Add a game": put a video in a season, name the opponent, the date, the score ---- */
