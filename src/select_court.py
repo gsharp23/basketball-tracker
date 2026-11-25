@@ -339,9 +339,9 @@ def open_page(video, frames, court, info):
         preset.input(choose_preset, preset, [length, width])
         gym_box.input(choose_gym, gym_box, [length, width])
         add_button.click(add_picture, [add_time, ticked], [gallery, ticked, message])
-        click_tools.close_tab_after(save_button.click(save_and_close, [length, width, ticked, gym_box], message), done, gr)
+        shown = click_tools.close_tab_after(save_button.click(save_and_close, [length, width, ticked, gym_box], message), done, gr)
 
-    click_tools.run_page(demo, done, temp_dir)
+    click_tools.run_page(demo, done, shown, temp_dir)
     return answers
 
 
