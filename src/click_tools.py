@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 
 import cv2
@@ -107,31 +108,67 @@ def load_gradio(temp_dir):
     return gradio
 
 
-# After "Save and close" has saved, the page says so and closes its own tab BEFORE the server goes
-# away. Without this the browser shows Gradio's "Connection to the server was lost. Attempting
-# reconnection..." the moment the page is shut down, which looks like a failure although nothing
-# failed. The dashboard opens these pages with a script, so the page is allowed to close its tab.
-CLOSE_TAB_JS = """
+# After "Save and close" has saved, the page says "Saved" and closes its own tab BEFORE the server goes
+# away. Without this the browser shows Gradio's red "Connection to the server was lost. Attempting
+# reconnection..." the moment the page is shut down, which looks like a failure although nothing failed.
+#
+# The steps chained onto the Save click (close_tab_after), in order:
+#   1. server   saved = was the save accepted? (the page sets done_event only on a successful save)
+#   2. browser  if saved: replace the whole page with "Saved" (SHOW_SAVED_JS)
+#   3. server   if saved: set shown_event, so run_page knows "Saved" is on the screen
+#   4. browser  if saved: close the tab (CLOSE_TAB_JS)
+# run_page shuts the server down only after step 3 (or a timeout if the browser has gone away),
+# then a moment for step 4. So the browser never sees the server vanish from under a live page.
+#
+# Step 2 replaces the body, which detaches Gradio's own elements from the page. Gradio puts its
+# toasts, including "Connection lost", inside those elements, so once the server stops the toast
+# goes into a detached tree and is never seen. That matters when the tab cannot close itself:
+# the browser allows window.close() only in a tab that a script opened (the dashboard opens the
+# page that way, see startClickPage in web/game.js). A page opened by hand stays on "Saved".
+# Step 2 also disarms setInterval: on losing the server, Gradio starts a timer that polls the
+# address and RELOADS the page when a server answers again. Left armed, a tab that stayed on
+# "Saved" would turn into the next click page the dashboard starts on the same port.
+SHOW_SAVED_JS = """
 (saved) => {
   if (!saved) return;
   document.body.innerHTML = '<div style="font: 20px Arial, sans-serif; color: #111; background: #fff; min-height: 100vh; padding: 60px 20px; text-align: center">'
     + '<h1 style="font-size: 32px; margin: 0 0 12px">Saved</h1>'
     + '<p>Back to Hoops Tracker. This tab closes by itself; if it stays open, close it.</p></div>';
-  setTimeout(() => window.close(), 600);
+  window.setInterval = () => 0;
 }
 """
+CLOSE_TAB_JS = """
+(saved) => { if (saved) window.close(); }
+"""
+
+SHOWN_TIMEOUT = 10.0    # seconds run_page waits for the browser to report that "Saved" is on the screen
+CLOSE_GRACE = 1.0       # then: seconds for the browser to close the tab before the server goes away
 
 
 def close_tab_after(save_event, done_event, gr):
     """Chain onto the "Save and close" click: when the save went through (done_event is set) the
     browser shows "Saved" and closes the tab; a refused save leaves the page as it is.
-    Call inside the page's `with gr.Blocks()` block."""
+    Call inside the page's `with gr.Blocks()` block. Returns the event that is set once the browser
+    has shown "Saved"; give it to run_page."""
+    shown_event = threading.Event()
     saved = gr.Checkbox(value=False, visible=False)
-    save_event.then(lambda: done_event.is_set(), None, saved).then(None, saved, None, js=CLOSE_TAB_JS)
+
+    def report_shown(is_saved):
+        if is_saved:
+            shown_event.set()
+
+    (save_event
+     .then(lambda: done_event.is_set(), None, saved)
+     .then(None, saved, None, js=SHOW_SAVED_JS)
+     .then(report_shown, saved, None)
+     .then(None, saved, None, js=CLOSE_TAB_JS))
+    return shown_event
 
 
-def run_page(demo, done_event, temp_dir):
-    """Show a page on this computer only, wait for "Save and close", then shut it down."""
+def run_page(demo, done_event, shown_event, temp_dir):
+    """Show a page on this computer only, wait for "Save and close", then shut it down.
+
+    done_event: set by the page when a save went through. shown_event: from close_tab_after."""
     try:
         # Plain system fonts: the default theme would make the browser fetch fonts from Google.
         gradio = load_gradio(temp_dir)
@@ -142,7 +179,10 @@ def run_page(demo, done_event, temp_dir):
         print(f"Open this address in your web browser:   {demo.local_url}")
         print("When you are done, press \"Save and close\" on the page.  (Ctrl+C here cancels.)", flush=True)
         done_event.wait()
-        time.sleep(2.0)         # let the browser show "Saved" and close its tab before the page goes away
+        # Wait until the browser has shown "Saved" (the timeout covers a browser that has gone away),
+        # then give it a moment to close its tab, and only then take the server away.
+        shown_event.wait(SHOWN_TIMEOUT)
+        time.sleep(CLOSE_GRACE)
     except KeyboardInterrupt:
         print("\nCancelled.")
     finally:
