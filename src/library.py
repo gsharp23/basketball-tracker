@@ -560,6 +560,26 @@ def check_date(text):
         raise Problem("The date should look like 2026-01-24.")
 
 
+# A downloaded video is named <Opponent-Name>_<YYYY-MM-DD> (Opponent-A_2026-11-17.mp4): the opponent
+# with hyphens for spaces, an underscore, the day of the game.
+DOWNLOAD_NAME = re.compile(r"^(?P<opponent>[^_]+)_(?P<date>\d{4}-\d{2}-\d{2})$")
+
+
+def guess_from_name(stem):
+    """What a downloaded video's name says: "Opponent-A_2026-11-17" -> {"opponent": "Opponent A",
+    "date": "2026-11-17"}. Both are "" when the name is not <Opponent-Name>_<YYYY-MM-DD> (or the date is not a real
+    day), so the Add a game panel leaves the fields blank for the coach to type."""
+    match = DOWNLOAD_NAME.match(str(stem or "").strip())
+    if not match:
+        return {"opponent": "", "date": ""}
+    try:
+        date = datetime.date.fromisoformat(match.group("date")).isoformat()
+    except ValueError:
+        return {"opponent": "", "date": ""}
+    opponent = " ".join(part for part in match.group("opponent").replace("-", " ").split() if part)
+    return {"opponent": opponent, "date": date} if opponent else {"opponent": "", "date": ""}
+
+
 def check_score(value, what):
     if value is None or str(value).strip() == "":
         return None

@@ -18,6 +18,33 @@ about four places to add a game, two differently named Colab buttons, and no war
 Not touched: the game page's own small forms (Name the opponent, Set final score, our team's colour) edit one
 game; they do not add one.
 
+## From download to Colab
+
+Guy's real flow is a download, not a camera link: he downloads each game video himself, or the nightly job
+downloads it from the camera's cloud, straight into `E:\hoops-videos`. That folder **is** the dashboard's clips
+folder (`clips` is a link to it), so nothing is copied. The files are named `<Opponent-Name>_<YYYY-MM-DD>.mp4`
+(`Opponent-A_2026-11-17.mp4`), sometimes inside a season folder (`E:\hoops-videos\2026-2027\...`; videos
+one folder down are listed like the others). Then:
+
+1. **Download** · the file lands in `E:\hoops-videos` (or a season folder in it). Nothing to do in the app.
+2. **It appears under "New videos downloaded"** · the card at the top of the Games screen lists every video in the
+   clips folder that is not added as a game yet (no opponent, no season, not a test clip), newest first, with what
+   the name says: "vs Opponent A · 17 Nov 2026". A name that is not `<Opponent-Name>_<YYYY-MM-DD>` is listed
+   too, with "The name does not say the opponent and date: type them." (Server: `new_videos` on
+   `GET /api/process/games`; the name is read by `library.guess_from_name`, hyphens to spaces for the opponent.)
+3. **Add this game** · opens the one Add a game panel with that video chosen and the opponent and date filled in
+   from the name (blank when the name does not say). Check them, pick the season, home or away, save.
+4. **Mark the court** · saving a new game opens the game page at the court card: the checklist shows step 2 as
+   next. Click the court lines on a few pictures (about ten minutes). Editing a game that was already added stays
+   on the Games screen as before.
+5. **Send to Colab** · the checklist's step 3 button once the court is marked (the same button on the game's row).
+6. **Run all in Colab** · step 4's "Open Colab"; press Run all there.
+7. **Results back** · the app checks Drive every minute and pulls the stats in; the game shows up under Game analysis.
+
+The Add panel's step 1 now says the nightly download already puts videos in this folder and a video downloaded by
+hand goes there too (a season folder inside it is fine), then Refresh. Nothing camera-specific was written: the app
+only reads the folder.
+
 ## Which button sends to Colab
 
 | Before | After |
@@ -59,6 +86,9 @@ turns red ("Step 5 of 5 · Colab is working · 40% · no word for a while"), and
   `web/process.js`, `web/season.html`, `web/season.js`, `web/seasons.js`, `web/upload.html`, `web/squad.html`
 - `src/api_process.py` (the labels, `drive` on the single-game reply), `src/drive_link.py` and `src/api_drive.py` (words only)
 - `tests/test_workflow_checklist.py`, this file
+- The download follow-up: `web/games.html`, `web/games.js` (the "New videos downloaded" card), `web/game_rows.js`
+  (the name's guesses in the panel, the jump to the court step), `src/library.py` (`guess_from_name`),
+  `src/api_process.py` (`new_videos`), `tests/test_new_videos.py`
 
 Nothing was removed on the server: every endpoint the pages used still exists. The shot-tagging screen
 (`web/tag.html`, `web/tag.js`) is untouched.
