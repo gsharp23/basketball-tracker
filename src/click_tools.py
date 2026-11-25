@@ -107,6 +107,29 @@ def load_gradio(temp_dir):
     return gradio
 
 
+# After "Save and close" has saved, the page says so and closes its own tab BEFORE the server goes
+# away. Without this the browser shows Gradio's "Connection to the server was lost. Attempting
+# reconnection..." the moment the page is shut down, which looks like a failure although nothing
+# failed. The dashboard opens these pages with a script, so the page is allowed to close its tab.
+CLOSE_TAB_JS = """
+(saved) => {
+  if (!saved) return;
+  document.body.innerHTML = '<div style="font: 20px Arial, sans-serif; color: #111; background: #fff; min-height: 100vh; padding: 60px 20px; text-align: center">'
+    + '<h1 style="font-size: 32px; margin: 0 0 12px">Saved</h1>'
+    + '<p>Back to Hoops Tracker. This tab closes by itself; if it stays open, close it.</p></div>';
+  setTimeout(() => window.close(), 600);
+}
+"""
+
+
+def close_tab_after(save_event, done_event, gr):
+    """Chain onto the "Save and close" click: when the save went through (done_event is set) the
+    browser shows "Saved" and closes the tab; a refused save leaves the page as it is.
+    Call inside the page's `with gr.Blocks()` block."""
+    saved = gr.Checkbox(value=False, visible=False)
+    save_event.then(lambda: done_event.is_set(), None, saved).then(None, saved, None, js=CLOSE_TAB_JS)
+
+
 def run_page(demo, done_event, temp_dir):
     """Show a page on this computer only, wait for "Save and close", then shut it down."""
     try:
@@ -119,7 +142,7 @@ def run_page(demo, done_event, temp_dir):
         print(f"Open this address in your web browser:   {demo.local_url}")
         print("When you are done, press \"Save and close\" on the page.  (Ctrl+C here cancels.)", flush=True)
         done_event.wait()
-        time.sleep(1.0)         # let the "saved" message reach the browser before the page goes away
+        time.sleep(2.0)         # let the browser show "Saved" and close its tab before the page goes away
     except KeyboardInterrupt:
         print("\nCancelled.")
     finally:
