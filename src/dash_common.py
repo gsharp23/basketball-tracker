@@ -13,7 +13,8 @@ What is in here
     brand_colours(logo)         the logo's main colours, for theming
     text_on(colour)             white or black, whichever reads on that colour
 
-    video_files(), list_games() the videos in clips/, and the status of each stage for each
+    video_files(), list_games() the videos in clips/ (and one folder down), and the status of each stage for each
+    clips_warnings(), clip_name(path)   same-name videos left out; a path as "clips/..." names it
     video_seconds(path)         how long a video is
     stand_in_court(video)       was this game's court marked with stand-in clicks, not by the coach?
     chosen_game(), remember_game(video)       the game the coach is working on
@@ -205,29 +206,89 @@ def text_on(colour):
 # ---------------------------------------------------------------- the games
 
 def is_clip_video(video):
-    """True when `video` names a video file inside the clips folder itself ("clips/test.mp4").
+    """True when `video` names a video file in the clips folder ("clips/test.mp4"), or one folder
+    down in it ("clips/2025-2026/test.mp4", a season folder).
 
     The real path of the folder is resolved, so "clips/../something" does not pass. The file
     itself may be a link to a video kept elsewhere on the laptop (clips/game1.mp4 -> the
     Downloads folder). Every API that takes a video from the browser checks with this before
-    touching the file or its data folder.
+    touching the file or its data folder. A video in a season folder that has the same name as
+    one in the clips folder itself does not pass: the game id is the file name, and the one in
+    the clips folder is the game (see video_files).
     """
     if not video or not isinstance(video, str):
         return False
     path = config.video_path(video)
     try:
-        return (path.suffix.lower() in VIDEO_TYPES and path.is_file()
-                and path.parent.resolve() == config.CLIPS_DIR.resolve())
+        if path.suffix.lower() not in VIDEO_TYPES or not path.is_file():
+            return False
+        clips = config.CLIPS_DIR.resolve()
+        if path.parent.resolve() == clips:
+            return True
+        if path.parent.parent.resolve() != clips or path.parent.name.startswith((".", "_")):
+            return False
+        return not any(top.stem == path.stem for top in _videos_in(config.CLIPS_DIR))
     except OSError:
         return False
 
 
-def video_files():
-    """The video files in clips/, in name order (an empty list if the folder cannot be reached)."""
-    if not config.CLIPS_DIR.is_dir():
+def _videos_in(folder):
+    """The video files directly in one folder, in name order (empty if it cannot be read)."""
+    try:
+        return sorted((path for path in folder.iterdir() if path.suffix.lower() in VIDEO_TYPES and path.is_file()),
+                      key=lambda path: path.name.lower())
+    except OSError:
         return []
-    return sorted((path for path in config.CLIPS_DIR.iterdir()
-                   if path.suffix.lower() in VIDEO_TYPES and path.is_file()), key=lambda path: path.name.lower())
+
+
+def _scan_videos():
+    """(the video files, the warnings): the clips folder and one level of folders inside it.
+
+    A game is known by its file name without the extension (data/<stem>, outputs/<stem>), so two
+    files with the same stem would be one game. The one in the clips folder itself is kept and the
+    one in a season folder is left out, with a plain warning saying so. Folders whose name starts
+    with "." or "_" are not looked into.
+    """
+    if not config.CLIPS_DIR.is_dir():
+        return [], []
+    found = _videos_in(config.CLIPS_DIR)
+    kept = {path.stem: path for path in found}
+    warnings = []
+    try:
+        folders = sorted((path for path in config.CLIPS_DIR.iterdir()
+                          if path.is_dir() and not path.name.startswith((".", "_"))), key=lambda path: path.name.lower())
+    except OSError:
+        folders = []
+    for folder in folders:
+        for path in _videos_in(folder):
+            other = kept.get(path.stem)
+            if other is None:
+                kept[path.stem] = path
+                found.append(path)
+            else:
+                warnings.append(f"{clip_name(path)} is not listed: {clip_name(other)} has the same name, and a game "
+                                f"is known by its file name. Rename one of them to see both.")
+    return sorted(found, key=lambda path: path.name.lower()), warnings
+
+
+def video_files():
+    """The video files in the clips folder and one level of folders inside it (clips/2025-2026/game1.mp4),
+    in name order; an empty list if the folder cannot be reached. See _scan_videos for same-name files."""
+    return _scan_videos()[0]
+
+
+def clips_warnings():
+    """Plain sentences about videos in the clips folder that are not listed (a same-name file in a season folder)."""
+    return _scan_videos()[1]
+
+
+def clip_name(path):
+    """The video as the dashboard and main.py --video name it: "clips/game1.mp4", or "clips/2025-2026/game1.mp4"
+    for a video one folder down."""
+    try:
+        return "clips/" + Path(path).relative_to(config.CLIPS_DIR).as_posix()
+    except ValueError:
+        return f"clips/{Path(path).name}"
 
 
 _lengths = None     # "<file> <time> <size>" -> seconds of video; kept in data/_dashboard/video_lengths.json
@@ -344,7 +405,7 @@ def list_games():
     games = []
     busy = running_videos()
     for path in video_files():
-        video = f"clips/{path.name}"
+        video = clip_name(path)
         game = {"video": video, "name": path.stem, "seconds": video_seconds(path),
                 "running": path.stem in busy, "stages": None}
         has_folder = (config.DATA_DIR / path.stem).is_dir()
@@ -719,7 +780,7 @@ def job_info(name, last=40):
         stem = name[len("run_"):]
         video = f"clips/{stem}.mp4"
         matching = [path for path in video_files() if path.stem == stem]
-        video = f"clips/{matching[0].name}" if matching else video
+        video = clip_name(matching[0]) if matching else video
         lines = run_lines(video)
         running = job_running(name) or is_running(video)
         starting = job_running(name) and not is_running(video) and not lines

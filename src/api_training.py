@@ -202,7 +202,7 @@ def games():
         game = path.stem
         records = td.records_of(labels, game)
         counts = td.status_counts(records)
-        rows.append({"game": game, "video": f"clips/{path.name}", "words": game_words(game),
+        rows.append({"game": game, "video": dash_common.clip_name(path), "words": game_words(game),
                      "seconds": dash_common.video_seconds(path),
                      "processed": (config.DATA_DIR / game / "tracks.json").is_file(),
                      "counts": counts, "conditions": td.condition_counts(records), "assisted": td.assisted_count(records),

@@ -542,10 +542,11 @@ def play_label(side, value):
 # ---------------------------------------------------------------- games and their info
 
 def video_of(stem):
-    """"test" -> "clips/test.mp4", or None when no such video is in the clips folder."""
+    """"test" -> "clips/test.mp4" (or "clips/2025-2026/test.mp4" for a video in a season folder), or None
+    when no such video is in the clips folder."""
     for path in dash_common.video_files():
         if path.stem == stem:
-            return f"clips/{path.name}"
+            return dash_common.clip_name(path)
     return None
 
 

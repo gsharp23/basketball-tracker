@@ -74,9 +74,9 @@ def teams_reply(stem, who):
 def watch_reply(stem, video):
     """The video the coach watches: the game video when the browser can play it, else the tracked one."""
     watched, kind = shots.watch_video(video)
-    folder = "clips" if kind == "game" else "outputs"
-    path = watched.name if kind == "game" else f"{stem}/{watched.name}"
-    return {"url": f"/files/{folder}/{path}", "kind": kind}
+    # The game video is served as named ("clips/2025-2026/game1.mp4" when it is in a season folder).
+    url = f"/files/{video}" if kind == "game" else f"/files/outputs/{stem}/{watched.name}"
+    return {"url": url, "kind": kind}
 
 
 @router.get("/{stem}/setup")

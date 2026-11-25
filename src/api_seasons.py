@@ -165,6 +165,7 @@ def all_games():
     test_clips += [row for row in unassigned if library.game_info(row["stem"])["test_clip"]]
     unassigned = [row for row in unassigned if not library.game_info(row["stem"])["test_clip"]]
     return {"seasons": groups, "unassigned": unassigned, "test_clips": test_clips, "clips_folder": main.windows_path(config.CLIPS_DIR),
+            "clips_warnings": dash_common.clips_warnings(),            # same-name videos in a season folder, left out
             "busy": dash_common.what_is_running(), "run_where": dash_common.load_settings()["run_where"],
             "colab_url": drive_link.PROCESS_NOTEBOOK_URL,
             "games_total": sum(len(group["games"]) for group in groups) + len(unassigned)}

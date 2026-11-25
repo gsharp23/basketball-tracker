@@ -95,8 +95,10 @@ def check_everything():
         results.append(check("Data folders", True, f"All five folders can be reached, in {storage['folder']}."))
 
     videos = dash_common.video_files()
-    results.append(check("Videos", bool(videos), f"{len(videos)} video file(s) in the clips folder."
+    results.append(check("Videos", bool(videos), f"{len(videos)} video file(s) in the clips folder (season folders inside it count)."
                          if videos else "No videos in the clips folder yet."))
+    for words in dash_common.clips_warnings():
+        results.append(check("Videos", False, words))
 
     models = [("Player finder", config.PLAYER_MODEL), ("Small general model", config.YOLOV8N_MODEL),
               ("Ball finder (optional)", config.MODELS_DIR / "ball_detector_model.pt")]
