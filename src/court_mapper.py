@@ -393,17 +393,27 @@ def court_size(video):
     return court_model.Court(config.COURT_LENGTH_FT, config.COURT_WIDTH_FT)
 
 
-def setup_missing(video):
-    """Plain sentences naming the court set-up steps still to do (an empty list when ready)."""
-    todo = []
+# The court set-up a game needs before it is processed: each file, what it means when it is missing, and the
+# command that makes it. The one list behind every "is the court marked?" check (the pipeline, the dashboard's
+# rows and Process a game, and the Drive link's send to Colab). The hoops are optional, so they are not here.
+SETUP_STEPS = [("court_setup.json", "The reference pictures of the court have not been chosen.", "select_court.py"),
+               ("court_calibration.json", "The court landmarks have not been clicked.", "select_court_keypoints.py")]
+
+
+def setup_steps_missing(video):
+    """The SETUP_STEPS whose file is not in the game's data folder (an empty list when the court is ready)."""
     folder = config.data_dir(video)
-    if not (folder / "court_setup.json").exists():
-        todo.append(f"The reference pictures of the court have not been chosen. "
-                    f"Run:  python src/select_court.py --video {video}")
-    if not (folder / "court_calibration.json").exists():
-        todo.append(f"The court landmarks have not been clicked. "
-                    f"Run:  python src/select_court_keypoints.py --video {video}")
-    return todo
+    return [step for step in SETUP_STEPS if not (folder / step[0]).exists()]
+
+
+def setup_todo(video):
+    """The court set-up steps still to do, one plain sentence each, for the pages (an empty list when ready)."""
+    return [sentence for _, sentence, _ in setup_steps_missing(video)]
+
+
+def setup_missing(video):
+    """Plain sentences naming the court set-up steps still to do, with the command for each (an empty list when ready)."""
+    return [f"{sentence} Run:  python src/{script} --video {video}" for _, sentence, script in setup_steps_missing(video)]
 
 
 # ---------------------------------------------------------------- pixels <-> feet

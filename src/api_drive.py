@@ -5,8 +5,9 @@
     POST /api/drive/check            look at the folder again (the same answer as GET; nothing is cached, so the
                                      button is a plain re-read)
     POST /api/drive/send/{stem}      copy the game into the inbox (a thread; GET status shows how far and the time left)
-                                     -> {"message", "copying", "files", "court_sent"}; 409 "not connected" when Drive is
-                                     not connected, 400 with plain words otherwise
+                                     -> {"message", "copying", "files", "court_sent"}; 400 with plain words while the
+                                     game's court is not set up (the body {"anyway": true} sends it regardless);
+                                     409 "not connected" when Drive is not connected, 400 with plain words otherwise
     GET  /api/drive/status/{stem}    drive_link.status(): {"connected", "state", "words", "message", "progress"
                                      {"how_far", "left", "stage_words"...}, "can_import", ...}; when Drive is not
                                      connected it answers 200 with "connected": false and the reason
@@ -45,9 +46,12 @@ def check():
 
 
 @router.post("/send/{stem}")
-def send(stem: str):
+def send(stem: str, body: dict = None):
+    """Send a game to Colab. The court has to be set up first; {"anyway": true} is the one way round that
+    (Process a game's "Send anyway", after the coach said yes to the question)."""
+    anyway = isinstance(body, dict) and bool(body.get("anyway"))
     try:
-        return drive_link.send_game(stem)
+        return drive_link.send_game(stem, anyway=anyway)
     except library.Problem as error:
         raise problem(error)
     except (OSError, SystemExit) as error:

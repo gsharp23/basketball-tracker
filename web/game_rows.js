@@ -41,11 +41,11 @@ function editLink(row) {
   return el('a', { href: '#', class: 'small', onclick: function (event) { event.preventDefault(); openAddPanel(row.stem); } }, 'Edit');
 }
 
-// What a row offers. Processing happens on Colab: the laptop marks the court first, then sends the game.
+// What a row offers. Processing happens on Colab: the laptop sets up the court first, then sends the game.
 //   finished            Open
 //   running (a job)     Progress
 //   roster changed      Redo the stats (seconds, on this laptop: only the stats are older than the roster), Open
-//   anything else       Mark court (until the court is marked) · Run on Colab · Open (when some results exist)
+//   anything else       Set up the court (until the court is marked) · Run on Colab · Open (when some results exist)
 function actionsFor(row) {
   const parts = [];
   if (row.action === 'open') parts.push(gameLink(row, 'Open'));
@@ -54,7 +54,7 @@ function actionsFor(row) {
     parts.push(el('button', { class: 'btn btn-red btn-sm', type: 'button', onclick: function () { runHere(row, this); } }, 'Redo the stats'));
     parts.push(gameLink(row, 'Open'));
   } else {
-    if (!row.court_marked) parts.push(gameLink(row, 'Mark court', '#court'));
+    if (!row.court_marked) parts.push(gameLink(row, 'Set up the court', '#court'));
     parts.push(colabButton(row));
     if (row.action === 'carry on' || row.action === 'mark court') parts.push(gameLink(row, 'Open'));
   }
@@ -62,9 +62,29 @@ function actionsFor(row) {
   return el('div', { class: 'actions' }, parts);
 }
 
+// What the court still needs, in one line: "The reference pictures of the court have not been chosen. The court
+// landmarks have not been clicked." (the row's court_missing, from the same check the server refuses the send with).
+function courtMissingWords(row) {
+  return (row.court_missing || []).join(' ') || 'The court is not set up yet.';
+}
+
+// "Run on Colab" sends only when the court is set up. Until then the button is greyed and, pressed, says what is
+// missing and offers the court set-up instead of sending (the server refuses such a send as well).
 function colabButton(row) {
-  return el('button', { class: 'btn ' + (row.court_marked ? 'btn-red' : 'btn-outline') + ' btn-sm', type: 'button',
-                        onclick: function () { runOnColab(row, this); } }, 'Run on Colab');
+  if (row.court_marked) {
+    return el('button', { class: 'btn btn-red btn-sm', type: 'button', onclick: function () { runOnColab(row, this); } }, 'Run on Colab');
+  }
+  return el('button', { class: 'btn btn-outline btn-sm', type: 'button', title: 'Not ready: ' + courtMissingWords(row),
+                        onclick: function () { courtNotReady(row, this); } }, 'Run on Colab');
+}
+
+// The court is not set up: in place of the button, the words for what is missing and the "Set up the court" link.
+function courtNotReady(row, button) {
+  const note = el('span', { class: 'small text-orange' }, [
+    'Not sent: ' + courtMissingWords(row) + ' ',
+    gameLink(row, 'Set up the court', '#court'), ' first.']);
+  button.replaceWith(note);
+  toast(gameTitle(row) + ' was not sent: set up the court first.', 'bad');
 }
 
 // chip = true draws the words as a coloured chip (the Games page); the Season page shows plain words.
@@ -211,11 +231,11 @@ async function importNow(row, button) {
   await GameRows.reload();
 }
 
+// Only reached when the row says the court is set up (colabButton); the server checks the court again and
+// refuses with plain words if it is not, which the catch below shows.
 async function runOnColab(row, button) {
-  const court = row.court_marked
-    ? 'The court is marked, so Colab runs every step and the stats come back by themselves.'
-    : 'THE COURT IS NOT MARKED YET: Colab will do the long steps and then wait for it. Press Cancel and Mark court first to get the whole game in one go.';
-  const question = 'Send ' + gameTitle(row) + ' to Google Drive for Colab?\n\n' + court + '\n\n' +
+  const question = 'Send ' + gameTitle(row) + ' to Google Drive for Colab?\n\n' +
+    'The court is marked, so Colab runs every step and the stats come back by themselves.\n\n' +
     'The video is copied into the Drive folder on this computer; Google Drive for desktop uploads it to your Google account. ' +
     'Then open Colab (the button at the top) and press Run all; a full game takes 3 to 4 hours there. The results come back the same way.';
   if (!window.confirm(question)) return;
