@@ -107,7 +107,9 @@ def connection():
                     "message": f"Google Drive is there, but this computer's Linux side lost its link to the {letter}: drive "
                                "(Google Drive for desktop restarted). In the Ubuntu terminal run:  "
                                f"sudo umount -l {mount_point} && sudo mount -t drvfs {letter}: {mount_point}  "
-                               "(it asks for your password), then press the button again."}
+                               "(it asks for your password), or in Windows PowerShell, with no password:  "
+                               f'wsl.exe -d Ubuntu -u root -e sh -c "umount -l {mount_point}; mount -t drvfs {letter}: {mount_point}"  '
+                               "then press the button again. See docs/drive_mount.md."}
         return {"connected": False, "folder": str(root), "windows_path": windows,
                 "message": f"Google Drive is not connected: the folder {windows} cannot be found. "
                            "Is Google Drive for desktop running?"}
