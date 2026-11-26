@@ -11,7 +11,7 @@ const MIN_DRAW = 4;               // a drawn box smaller than this (picture pixe
 const INSET_ZOOM = 3;             // the zoom inset shows the picture 3x bigger than on screen
 
 const page = {
-  mode: 'hard', game: urlParam('game') || '',
+  mode: 'hard', game: urlParam('game') || '', check: urlParam('check') ? '1' : '',
   queue: [], pos: 0, counts: { pictures: 0, checked: 0, unchecked: 0, skipped: 0 },
   classes: Object.keys(CLASS_COLOURS), cls: 'Ball', assist: true, detector: null,
   current: null,                  // the answer of GET /api/training/frame/<game>/<frame>
@@ -29,12 +29,13 @@ function H() { return page.current.record.size[1]; }
 /* ---- the queue ---- */
 
 async function loadQueue() {
-  const reply = await api(withParams('/api/training/queue', { mode: page.mode, game: page.game }));
+  const reply = await api(withParams('/api/training/queue', { mode: page.mode, game: page.game, check: page.check }));
   page.queue = reply.queue;
   page.pos = 0;
   page.counts = reply.counts;
   page.classes = reply.classes;
   page.detector = reply.detector;
+  if (reply.check) showCheckBanner(reply);
   byId('shots-words').textContent = 'Every shot tagged in game analysis is already a labelled 3-second clip. '
     + num(reply.shots_tagged) + ' clip' + (reply.shots_tagged === 1 ? '' : 's') + ' so far.';
   if (!page.classes.includes(page.cls)) page.cls = page.classes[0];
@@ -515,3 +516,18 @@ async function start() {
 }
 
 tryToast(start);
+
+/* Check detections (pipeline step 4): opened from the Game page with ?game=<stem>&check=1. The queue keeps to the
+   game's ~40 pictures in the check; a line on top says how far it is and leads back to the Game page and its score. */
+function showCheckBanner(reply) {
+  let banner = byId('check-banner');
+  if (!banner) {
+    banner = el('div', { id: 'check-banner', class: 'callout', style: 'display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 10px' });
+    const main = document.querySelector('main') || document.body;
+    main.insertBefore(banner, main.firstChild);
+  }
+  const counts = reply.counts || {};
+  banner.replaceChildren(
+    el('span', {}, [el('b', {}, 'Check detections · '), num(counts.checked) + ' of ' + num(counts.pictures || reply.check_target) + ' pictures confirmed for this game']),
+    el('a', { class: 'btn btn-red btn-sm', href: withParams('game.html', { game: page.game }) + '#detections' }, 'Back to the game and its score'));
+}

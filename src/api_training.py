@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException
 
 import config
 import dash_common
+import detection_check
 import library
 import main as pipeline      # only for windows_path()
 import training_data as td
@@ -281,7 +282,7 @@ def pictures(game: str = ""):
 # ---------------------------------------------------------------- the Annotate screen
 
 @router.get("/queue")
-def queue(mode: str = "hard", game: str = ""):
+def queue(mode: str = "hard", game: str = "", check: str = ""):
     if mode not in QUEUE_MODES:
         raise HTTPException(400, "The queue is \"hard\" (hard pictures first), \"order\" or \"unsure\".")
     labels = plainly(td.load_labels)
@@ -289,9 +290,17 @@ def queue(mode: str = "hard", game: str = ""):
     counts = td.status_counts(td.records_of(labels, game or None))
     keys = [{"key": key, "game": record["game"], "frame": record["frame"], "reason": record["queue_reason"]}
             for key, record in td.queue(labels, mode, game or None)]
+    in_check = None
+    if check and game:
+        # Check detections: only this game's pictures in its check (detection_check.py), and the counts are theirs
+        found = detection_check.refresh(game, labels)
+        in_check = set(found["frames"]) if found else set()
+        keys = [key for key in keys if key["frame"] in in_check]
+        counts = td.status_counts([r for r in td.records_of(labels, game) if r["frame"] in in_check])
     job = job_state()
     return {"mode": mode, "game": game, "queue": keys, "counts": counts, "classes": project["classes"],
-            "detector": model_in_use(), "shots_tagged": shots_tagged(), "job_running": bool(job["running"] or job["starting"])}
+            "detector": model_in_use(), "shots_tagged": shots_tagged(), "job_running": bool(job["running"] or job["starting"]),
+            "check": bool(in_check is not None), "check_target": detection_check.TARGET}
 
 
 @router.get("/frame/{game}/{frame}")
@@ -321,6 +330,7 @@ def answer(game: str, frame: int, body: dict):
         # read, change and write under the labels lock: the Upload job may be saving the same file (see training_data)
         with plainly(td.labels_lock):
             labels = plainly(td.load_labels)
+            detection_check.before_answer(game, frame, labels["frames"].get(td.frame_key(game, frame)))
             record = plainly(lambda: td.set_answer(labels, game, frame, status, body.get("boxes")))
             td.save_labels(labels)
     except OSError as problem:
