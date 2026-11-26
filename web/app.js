@@ -303,7 +303,7 @@ const SIDEBAR_TABS = [['home', 'Home', 'home.html', 'home'], ['games', 'Games', 
 // Which tab a screen lights: the option screens of Training, the stats screens, the old names.
 const SIDEBAR_ALIASES = { dashboard: 'home', process: 'home', improve: 'training', overview: 'training', upload: 'training',
                           annotate: 'training', dataset: 'training', train: 'training', models: 'training', versions: 'training',
-                          seasons: 'stats', season: 'stats', teams: 'stats', players: 'stats', '': 'settings' };
+                          camera: 'games', seasons: 'stats', season: 'stats', teams: 'stats', players: 'stats', '': 'settings' };
 // Screens that keep the slim top bar instead of the sidebar: the Tag screen needs the whole width for its frame.
 const KEEP_TOP_BAR = /(^|\/)tag\.html$/;
 

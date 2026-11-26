@@ -42,7 +42,7 @@ function nextCell(game) {
   const parts = [el('span', { class: 'nxt' }, ['Next: ', el('b', {}, game.done ? 'Stats' : next.label)])];
   if (game.done) {
     parts.push(el('span', { class: 'row', style: 'gap: 6px; justify-content: flex-end' }, [
-      el('a', { class: 'btn btn-outline btn-sm', href: 'tag.html?game=' + encodeURIComponent(game.stem) }, 'Review'),
+      el('a', { class: 'btn btn-outline btn-sm', href: 'camera.html?game=' + encodeURIComponent(game.stem) }, 'Review'),
       el('a', { class: 'btn btn-outline btn-sm', href: next.url }, 'Stats')]));
   } else if (game.current === 1 && game.video.scheduled) {
     parts.push(el('span', { class: 'small muted' }, 'Not played yet'));
