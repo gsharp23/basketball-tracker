@@ -159,8 +159,9 @@ function drawStrip() {
     return el('span', {}, [label + ' ', el('b', {}, made + '/' + list.length), ' ' + pctWords(list.length ? made / list.length : null)]);
   }
   const pts = rows.reduce(function (sum, r) { return sum + (r.made ? (r.kind === 'free throw' ? 1 : r.worth) : 0); }, 0);
-  byId('st-strip').replaceChildren(el('span', {}, ['PTS ', el('b', {}, String(pts))]), line('FG', fg), line('3PT', threes), line('FT', fts),
-    st.player ? el('span', {}, ['Showing ', el('b', {}, '#' + st.player)]) : null);
+  const parts = [el('span', {}, ['PTS ', el('b', {}, String(pts))]), line('FG', fg), line('3PT', threes), line('FT', fts)];
+  if (st.player) parts.push(el('span', {}, ['Showing ', el('b', {}, '#' + st.player)]));
+  byId('st-strip').replaceChildren.apply(byId('st-strip'), parts);
 }
 
 /* ---- the clip ---- */

@@ -44,6 +44,8 @@ async function start() {
   showPeriods();
   video.src = cam.setup.watch.url;
   await reload();
+  // Show the first shot to review straight away, before the video has loaded (the seek waits for it).
+  if (!cam.current && cam.shots.length) { cam.current = firstPending() || cam.shots[0]; drawList(); drawCard(); }
   const t = parseFloat(urlParam('t'));
   const wanted = Number(urlParam('shot'));
   video.addEventListener('loadedmetadata', function () {
