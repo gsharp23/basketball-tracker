@@ -63,7 +63,7 @@ def is_future(text):
 
 def step_url(key, stem):
     return {"downloads": "games.html", "court": f"game.html?game={stem}#court", "colab": f"game.html?game={stem}",
-            "detections": f"annotate.html?game={stem}", "reviewed": f"tag.html?game={stem}", "stats": f"game.html?game={stem}"}[key]
+            "detections": f"game.html?game={stem}#detections", "reviewed": f"tag.html?game={stem}", "stats": f"game.html?game={stem}"}[key]
 
 
 def flags(stem):
@@ -136,7 +136,9 @@ def steps_of(row, video, drive):
             if sent and state != "done":
                 button = "Open the game"
         elif key == "detections" and state == "done":
-            detail = "Boxes confirmed"
+            checked = dash_common.read_json(config.DATA_DIR / stem / DETECTIONS_FLAG, {})
+            map50 = checked.get("map50") if isinstance(checked, dict) else None
+            detail = "Boxes confirmed" + (f" · mAP50 {map50:.2f}" if isinstance(map50, (int, float)) else "")
         elif key == "reviewed" and state == "done":
             detail = "Shots reviewed"
         elif key == "stats" and state == "done":

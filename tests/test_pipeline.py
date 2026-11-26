@@ -75,7 +75,7 @@ def test_results_back_then_the_flags_in_order(scratch, quiet_jobs, monkeypatch):
     game = pipeline.game_pipeline(STEM)
     # stats.json is there, but the strip reads in order: detections first.
     assert states(game) == ["done", "done", "done", "current", "todo", "todo"]
-    assert game["status_label"] == "Needs detection check" and game["next"]["url"] == f"annotate.html?game={STEM}"
+    assert game["status_label"] == "Needs detection check" and game["next"]["url"] == f"game.html?game={STEM}#detections"
     (config.DATA_DIR / STEM / pipeline.DETECTIONS_FLAG).write_text("{}", encoding="utf-8")
     game = pipeline.game_pipeline(STEM)
     assert states(game) == ["done", "done", "done", "done", "current", "todo"]

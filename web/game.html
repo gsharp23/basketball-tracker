@@ -61,6 +61,13 @@
 .step-side { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .check-picture { border-radius: 8px; border: 1px solid var(--line); margin-top: 8px; }
 .progress-row { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+#pipeline-card, #detections { margin-bottom: 16px; }
+.det-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 20px; align-items: start; }
+.det-left { display: flex; flex-direction: column; gap: 10px; }
+.det-big { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.det-map { font-family: var(--font-condensed); font-weight: 800; font-size: 44px; line-height: 1; color: var(--ink); }
+.det-table td, .det-table th { padding: 6px 8px; }
+@media (max-width: 900px) { .det-body { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body class="area-analysis">
@@ -104,6 +111,37 @@
       <a href="tag.html" id="link-tag" class="btn btn-red">Tag shots and plays</a>
     </div>
   </div>
+
+  <!-- Phase 2: the game's six steps (pipeline.py) and step 4, Check detections (game_pipeline.js). -->
+  <section class="card" id="pipeline-card">
+    <div class="card-head middle">
+      <h2 class="card-title-small">Pipeline</h2>
+      <span class="card-note" id="pipeline-where">Reading the steps...</span>
+    </div>
+    <ol class="pipe-strip" id="game-strip"></ol>
+  </section>
+
+  <section class="card" id="detections">
+    <div class="card-head middle">
+      <h2 class="card-title-small">Step 4 · Check detections</h2>
+      <span class="chip chip-grey" id="det-chip">Not started</span>
+    </div>
+    <div class="det-body">
+      <div class="det-left">
+        <div class="note" id="det-words">Confirm or fix the model's boxes (ball, referees, players, hoop) on about 40 pictures of this game. Your fixes also train the next detector.</div>
+        <div class="progress"><span id="det-bar" style="width: 0%"></span></div>
+        <div class="small muted" id="det-progress"></div>
+        <div class="row" id="det-buttons"></div>
+      </div>
+      <div class="det-score" id="det-score" hidden>
+        <div class="det-big"><span class="tile-label">Detection score · mAP50</span><span class="det-map" id="det-map">–</span>
+          <span class="small muted" id="det-pr"></span></div>
+        <table class="table det-table"><thead><tr><th>Class</th><th>mAP50</th><th>Precision</th><th>Recall</th><th>Boxes</th></tr></thead>
+          <tbody id="det-classes"></tbody></table>
+        <div class="small muted" id="det-note"></div>
+      </div>
+    </div>
+  </section>
 
   <div class="two-col stretch">
     <!-- The video with the possession timeline under it. -->
@@ -260,5 +298,6 @@
 
 <script src="app.js"></script>
 <script src="game.js"></script>
+<script src="game_pipeline.js"></script>
 </body>
 </html>
