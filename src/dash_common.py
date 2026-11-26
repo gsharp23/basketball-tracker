@@ -73,6 +73,8 @@ DEFAULT_SETTINGS = {
     "drive_folder_path": "",            # that folder on this computer, where Google Drive for desktop keeps it
                                         # (for example /mnt/g/My Drive/Hoops Tracker); "" = not connected
     "drive_delete_after": True,
+    "drive_season_folders": "auto",     # send games and datasets into "<season> season" folders in Drive: auto = once the
+                                        # Colab notebook has said it knows them (layout.json), on, or off (the old layout only)
     "detector_model": "player_detector.pt",   # the model file in models/ the pipeline finds players with
     "download_script": "",              # the command that fetches a game's video (downloader.py); "" = wait for the nightly download
 }
@@ -485,6 +487,9 @@ def save_settings(changes):
         raise ValueError("\"Run new games on\" must be the laptop or Colab.")
     settings["make_videos"] = bool(settings["make_videos"])
     settings["drive_delete_after"] = bool(settings["drive_delete_after"])
+    settings["drive_season_folders"] = str(settings["drive_season_folders"] or "auto").strip().lower()
+    if settings["drive_season_folders"] not in ("auto", "on", "off"):
+        raise ValueError("\"Season folders in Drive\" must be auto, on or off.")
     settings["drive_folder"] = str(settings["drive_folder"]).strip() or DEFAULT_SETTINGS["drive_folder"]
     settings["drive_folder_path"] = check_drive_folder(settings["drive_folder_path"])["path"]
     settings["detector_model"] = check_model_name(settings["detector_model"])

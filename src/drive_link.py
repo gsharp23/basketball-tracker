@@ -51,6 +51,7 @@ import colab_worker       # the folder layout the Colab side expects: COURT_FILE
 import config
 import court_mapper
 import dash_common
+import drive_layout
 import library
 import main
 
@@ -148,6 +149,101 @@ def make_folders(root):
 def read_status(root, stem):
     """Colab's status.json for a game, or {} when there is none yet (or it is damaged)."""
     return colab_worker.read_status(colab_worker.Drive(root), stem)
+
+
+# ---------------------------------------------------------------- the season folders
+#
+# The Drive folder holds the old top level (inbox/ outbox/ models/ training/) and one folder per season
+# ("2026-27 season/", each with the same subfolders). See drive_layout.py. drive_season_dir() is the one place that
+# names a season's folder; everything below asks it (or a root that came from it).
+
+def season_mode():
+    """The setting "drive_season_folders": auto (follow the notebook's layout.json), on or off."""
+    return str(dash_common.load_settings().get("drive_season_folders") or "auto")
+
+
+def drive_season_dir(season_id, create=True):
+    """The Drive folder of a season ("<Drive folder>/2026-27 season"), made with its subfolders when create is True.
+
+    None when Drive is not connected or there is no season id.
+    """
+    if not season_id:
+        return None
+    check = connection()
+    if not check["connected"]:
+        return None
+    return drive_layout.season_dir(Path(check["folder"]), season_id, create=create)
+
+
+def ensure_season_folders():
+    """Make the Drive folder of every season of the library that has none yet. Returns the folder names it made."""
+    check = connection()
+    if not check["connected"]:
+        return []
+    top, made = Path(check["folder"]), []
+    for season_id in library.load_seasons()["seasons"]:
+        folder = drive_layout.season_dir(top, season_id)
+        if not all((folder / name).is_dir() for name in drive_layout.SUBFOLDERS):
+            drive_layout.season_dir(top, season_id, create=True)
+            made.append(folder.name)
+    return made
+
+
+def game_season(stem):
+    """The season id of a game that is in a real season of the library, else None (not assigned: it stays at the top level)."""
+    try:
+        season_id = library.game_info(stem)["season_id"]
+        return season_id if season_id in library.load_seasons()["seasons"] else None
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def video_name_of(stem):
+    video = library.video_of(stem)
+    return config.video_path(video).name if video else f"{stem}.mp4"
+
+
+def roots_of(stem, top):
+    """Where a game may be in the Drive folder, best first: its own season folder, the old top level, the other seasons."""
+    own = game_season(stem)
+    roots = [drive_layout.season_dir(top, own)] if own else []
+    roots.append(top)
+    roots += drive_layout.season_dirs(top)
+    unique = []
+    for root in roots:
+        if root not in unique and (root == top or root.is_dir()):
+            unique.append(root)
+    return unique
+
+
+def existing_root(stem, top):
+    """The place that already has this game: results (outbox/<stem>/status.json) first, else its video in an inbox. None if nowhere."""
+    roots, name = roots_of(stem, top), video_name_of(stem)
+    for root in roots:
+        if (root / "outbox" / stem / "status.json").is_file():
+            return root
+    for root in roots:
+        if (root / "inbox" / name).exists() or (root / "inbox" / (name + ".part")).exists():
+            return root
+    return None
+
+
+def root_of(stem, top):
+    """The place to read a game from: where it already is, else the top level."""
+    return existing_root(stem, top) or top
+
+
+def send_root(stem, top):
+    """The place to send a game to. A game that is in Drive already stays where it is (a game waiting in the old
+    top-level inbox is not moved from under Colab). A new one goes into its season's folder (made if needed), unless
+    its season is not set, season folders are off, or the Colab notebook has not said yet that it reads them."""
+    there = existing_root(stem, top)
+    if there:
+        return there
+    own = game_season(stem)
+    if own and drive_layout.routing_on(top, "process", season_mode()):
+        return drive_layout.season_dir(top, own, create=True)
+    return top
 
 
 # ---------------------------------------------------------------- what this laptop remembers
@@ -329,8 +425,11 @@ def copy_with_progress(source, target, job):
     os.replace(part, target)
 
 
-def send_plan(stem, root):
-    """What a send would copy: [(source, target)] for the video (unless it is there already) and the model (once)."""
+def send_plan(stem, root, top=None):
+    """What a send would copy: [(source, target)] for the video (unless it is there already) and the model (once).
+
+    root is the place the game goes to; top is the Drive folder (the model lives there, shared by every season)."""
+    top = top or root
     video = video_for(stem)
     where = paths(root)
     source = config.video_path(video)
@@ -338,8 +437,8 @@ def send_plan(stem, root):
     if colab_worker.changed(source, where["inbox"] / source.name):
         todo.append((source, where["inbox"] / source.name))
     model = config.detector_path()
-    if not (where["models"] / MODEL_NAME).exists() and model.exists():
-        todo.append((model, where["models"] / MODEL_NAME))
+    if not any((place / "models" / MODEL_NAME).exists() for place in (top, root)) and model.exists():
+        todo.append((model, top / "models" / MODEL_NAME))
     return video, todo
 
 
@@ -358,8 +457,9 @@ def send_game(stem, background=True, anyway=False):
     stem = safe_stem(stem)
     if not anyway:
         require_court(stem, video_for(stem))
-    root = require_connected()
-    video, todo = send_plan(stem, root)
+    top = require_connected()
+    root = send_root(stem, top)
+    video, todo = send_plan(stem, root, top)
     if dash_common.is_running(video):
         raise Problem(f"{stem} is being processed on this laptop right now. Wait for it to finish, or stop it, "
                       "before sending it to Colab.")
@@ -375,6 +475,7 @@ def send_game(stem, background=True, anyway=False):
         raise Problem(f"Not enough room on the drive that holds the Drive folder: {fmt_bytes(total)} to copy, "
                       f"{fmt_bytes(free)} free.")
     where = make_folders(root)
+    (top / "models").mkdir(exist_ok=True)
     job = _sending[stem] = {"stem": stem, "total": total, "done": 0, "started": time.time(), "finished": None,
                             "error": "", "files": [target.name for _, target in todo], "court_sent": False}
 
@@ -412,13 +513,16 @@ def send_game(stem, background=True, anyway=False):
         message = f"{video_name} is in the Drive folder already."
     if MODEL_NAME in sizes:
         message += f" The player model ({fmt_bytes(sizes[MODEL_NAME])}) goes with it (only this once)."
+    if root != top:
+        message += f" It is in the \"{root.name}\" folder."
     if court_marked(video):
         message += (" The court files are sent too, so Colab can finish the positions and stats."
                     if "already" not in message else
                     " The court files were sent: Colab carries on with the positions and stats the next time it looks.")
     else:
         message += " The court is not marked yet: Colab does the long steps, then waits for the court."
-    return {"message": message, "copying": bool(todo), "files": job["files"], "court_sent": court_marked(video)}
+    return {"message": message, "copying": bool(todo), "files": job["files"], "court_sent": court_marked(video),
+            "folder": root.name if root != top else ""}
 
 
 # ---------------------------------------------------------------- the status of a game
@@ -530,7 +634,7 @@ def status(stem):
             "can_import": False, "in_inbox": False, "court_sent": False, "heartbeat": "", "error": None}
     if not check["connected"]:
         return dict(base, state="not connected", words="Drive not connected", message=check["message"])
-    root = Path(check["folder"])
+    root = root_of(stem, Path(check["folder"]))      # where the game is: its season's folder, or the old top level
     where = paths(root)
     known = load_record()["games"].get(stem, {})
     base.update(sent=known.get("sent"), court_sent=bool(known.get("court_sent")))
@@ -632,7 +736,7 @@ def import_results(stem):
     tries again. Raises Problem in plain words.
     """
     stem = safe_stem(stem)
-    root = require_connected()
+    root = root_of(stem, require_connected())
     video = video_for(stem)
     saved = read_status(root, stem)
     state = str(saved.get("state") or "")
@@ -714,10 +818,14 @@ def poll_once():
     check = connection()
     if not check["connected"]:
         return did
-    root = Path(check["folder"])
+    top = Path(check["folder"])
+    try:
+        ensure_season_folders()         # a season made on the Seasons screen gets its Drive folder within a minute
+    except (OSError, ValueError) as why:
+        did.append(f"The season folders in Drive could not be made: {why}")
     known = load_record()["games"]
     for stem in games_on_colab():
-        saved = read_status(root, stem)
+        saved = read_status(root_of(stem, top), stem)
         if saved.get("state") not in FINISHED_STATES:
             continue
         before = known.get(stem, {})
@@ -771,23 +879,31 @@ def summary():
     if not reply["connected"]:
         reply["games"] = [status(stem) for stem in sorted(stems)]
         return reply
-    where = paths(Path(reply["folder"]))
+    top = Path(reply["folder"])
+    where = paths(top)
+    seasons = drive_layout.season_dirs(top)
+    reply["season_folders"] = [folder.name for folder in seasons]
     try:
-        if where["inbox"].is_dir():
-            for path in sorted(where["inbox"].iterdir()):
-                name = path.name
-                copying = name.endswith(".part")
-                if path.is_file() and (copying or path.suffix.lower() in colab_worker.VIDEO_TYPES):
-                    reply["inbox"].append({"name": name[:-5] if copying else name, "bytes": path.stat().st_size, "copying": copying})
-        if where["outbox"].is_dir():
-            for path in sorted(where["outbox"].iterdir()):
-                if path.is_dir():
-                    saved = read_status(where["outbox"].parent, path.name)
-                    reply["outbox"].append({"stem": path.name, "state": saved.get("state") or "unknown",
-                                            "finished": saved.get("finished"), "updated": saved.get("updated")})
-        model = where["models"] / MODEL_NAME
-        if model.is_file():
-            reply["model"] = {"name": MODEL_NAME, "bytes": model.stat().st_size}
+        for root in [top] + seasons:                # the old top level first, then each season folder
+            here, tag = paths(root), ("" if root == top else root.name)
+            if here["inbox"].is_dir():
+                for path in sorted(here["inbox"].iterdir()):
+                    name = path.name
+                    copying = name.endswith(".part")
+                    if path.is_file() and (copying or path.suffix.lower() in colab_worker.VIDEO_TYPES):
+                        reply["inbox"].append({"name": name[:-5] if copying else name, "bytes": path.stat().st_size,
+                                               "copying": copying, "season": tag})
+            if here["outbox"].is_dir():
+                for path in sorted(here["outbox"].iterdir()):
+                    if path.is_dir():
+                        saved = read_status(root, path.name)
+                        reply["outbox"].append({"stem": path.name, "state": saved.get("state") or "unknown", "season": tag,
+                                                "finished": saved.get("finished"), "updated": saved.get("updated")})
+        for root in [top] + seasons:
+            model = root / "models" / MODEL_NAME
+            if model.is_file():
+                reply["model"] = {"name": MODEL_NAME, "bytes": model.stat().st_size}
+                break
         if where["log"].is_file():
             lines = [line for line in dash_common.tail(where["log"], 4000).splitlines() if line.strip()]
             reply["worker_log"] = {"updated": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(where["log"].stat().st_mtime)),

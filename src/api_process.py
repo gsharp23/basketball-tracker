@@ -597,7 +597,8 @@ def improve_steps():
     model_name = model["name"] if model else f"detector_v{number}.pt"
     drive = api_models.drive_status()
     colab = api_models.colab_status(drive)
-    request = dash_common.read_json(Path(drive["path"]) / "training" / "request.json", {}) if drive.get("connected") else {}
+    request_file = api_models.newest_in_drive(drive["path"], "training", "request.json") if drive.get("connected") else None
+    request = dash_common.read_json(request_file, {}) if request_file else {}
     request = request if isinstance(request, dict) else {}
     colab_for_this = request.get("dataset_version") == number
     waiting_in_drive = [row for row in api_models.waiting_in_drive(drive) if row["name"].startswith(f"detector_v{number}")] if drive.get("connected") else []
