@@ -99,15 +99,32 @@ def destination(stem):
     return config.CLIPS_DIR / f"{stem}.mp4"
 
 
-_index = (0.0, {})      # (when it was read, {stem: (video, size)}): the clips folder is on a slow drive, read once per look
+_index = (None, {})     # (what the folders looked like, {stem: (video, size)}): the clips folder is on a slow drive
 
 
-def video_index(max_age=2.0):
-    """{stem: ("clips/...", size)} for every video in the clips folder, kept for max_age seconds: a page that asks
-    about forty games (or the Home poll every 2 seconds) reads the folder once, not forty times."""
+def folders_signature():
+    """The clips folder and the folders one level down, each with its modification time: a file added, renamed or
+    removed changes its folder's time, so this says whether the index is still good. None when it cannot be read."""
+    try:
+        clips = config.CLIPS_DIR
+        parts = [(str(clips), clips.stat().st_mtime_ns)]
+        for path in sorted(clips.iterdir()):
+            if path.is_dir() and not path.name.startswith((".", "_")):
+                parts.append((str(path), path.stat().st_mtime_ns))
+        return tuple(parts)
+    except OSError:
+        return None
+
+
+def video_index():
+    """{stem: ("clips/...", size)} for every video in the clips folder, read again only when a folder changed: a page
+    that asks about forty games (or the Home poll every 2 seconds) reads the folder once, not forty times."""
     global _index
-    when, found = _index
-    if time.time() - when > max_age:
+    signature = folders_signature()
+    if signature is None:
+        return {}
+    seen, found = _index
+    if seen != signature:
         found = {}
         for path in dash_common.video_files():
             try:
@@ -115,13 +132,13 @@ def video_index(max_age=2.0):
             except OSError:
                 size = 0
             found[path.stem] = (dash_common.clip_name(path), size)
-        _index = (time.time(), found)
+        _index = (signature, found)
     return found
 
 
 def forget_index():
     global _index
-    _index = (0.0, {})
+    _index = (None, {})
 
 
 def video_size(stem):
@@ -228,14 +245,24 @@ def any_active(statuses=None):
 
 # ---------------------------------------------------------------- finishing: the file is there
 
+_finish_lock = threading.Lock()
+
+
 def finish(stem, record, size=None):
-    """The video is in the clips folder: the record says done, and the fixture (if any) takes the video."""
-    if size is None:
-        size = video_size(stem)[1]
-    record = dict(record, state="done", percent=100, bytes=size, error=None, finished=record.get("finished") or now_text())
-    write_record(stem, record)
-    link_fixture(record)
-    return record
+    """The video is in the clips folder: the record says done, and the fixture (if any) takes the video.
+
+    One at a time: the download thread and a page asking for the status can both see the file arrive at the same
+    moment, and two threads writing the game's files at once would garble them. The second one finds it done."""
+    with _finish_lock:
+        current = read_record(stem)
+        if current and current.get("state") == "done":
+            return current
+        if size is None:
+            size = video_size(stem)[1]
+        record = dict(record, state="done", percent=100, bytes=size, error=None, finished=record.get("finished") or now_text())
+        write_record(stem, record)
+        link_fixture(record)
+        return record
 
 
 def link_fixture(record):
