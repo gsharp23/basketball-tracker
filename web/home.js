@@ -95,6 +95,29 @@ function showColab(line) {
                          line.url ? el('a', { class: 'push', href: line.url, style: 'font-weight: 700' }, line.button + ' →') : null);
 }
 
+// New videos with no matching game on the schedule (the nightly file whose name did not match one):
+// one line each with "Add this game", which opens Settings > Add a game with the video chosen.
+function showNewVideos(items) {
+  const card = document.getElementById('new-videos');
+  card.hidden = !items.length;
+  if (!items.length) { card.replaceChildren(); return; }
+  const rows = items.map(function (item) {
+    const name = item.video.replace(/^clips\//, '');
+    const guess = item.opponent_guess
+      ? 'vs ' + item.opponent_guess + (item.date_guess ? ' · ' + item.date_guess : '')
+      : 'The name does not say the opponent and date';
+    return el('tr', { id: 'new-' + item.stem }, [
+      el('td', {}, name),
+      el('td', { class: 'muted' }, guess),
+      el('td', {}, el('a', { class: 'btn btn-red btn-sm', href: withParams('settings.html', { game: item.stem }) + '#add-game' }, 'Add this game'))]);
+  });
+  card.replaceChildren(
+    el('div', { class: 'card-head' }, [
+      el('h2', { class: 'card-title' }, 'New videos downloaded'),
+      el('span', { class: 'card-note' }, items.length + (items.length === 1 ? ' video' : ' videos') + ' with no game on the schedule')]),
+    el('div', { class: 'table-wrap' }, el('table', { class: 'table', style: 'width: 100%' }, el('tbody', {}, rows))));
+}
+
 async function load() {
   home = await api('/api/pipeline');
   const brand = await api('/api/branding').catch(function () { return {}; });
@@ -103,6 +126,7 @@ async function load() {
   showSummary(home.summary);
   showStrip(home.current_game);
   showNextUp(home.next_up, home.current_game);
+  showNewVideos(home.new_videos || []);
   showSchedule(home.games);
   showColab(home.colab);
   Sched.watchDownloads(home, function () { load().catch(function () {}); });
