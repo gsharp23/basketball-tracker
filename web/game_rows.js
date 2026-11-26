@@ -214,7 +214,13 @@ async function followColab(row, cell) {
   if (!document.body.contains(cell)) return;
   if (status.not_connected) showNotConnected(status.message);
   const state = String(status.state || '').toLowerCase();
-  cell.replaceChildren(colabChip(status, state), el('span', { class: 'small muted' }, status.message || status.words || 'Sent to Colab'));
+  // The words are orange when Colab's heartbeat has stopped ("Colab seems to have stopped during ... at 10:40") or
+  // Colab failed (the stage and the error the worker wrote down); grey otherwise.
+  const trouble = status.stale || state === 'failed';
+  cell.replaceChildren(colabChip(status, state), el('span', { class: 'small ' + (trouble ? 'text-orange' : 'muted') }, status.message || status.words || 'Sent to Colab'));
+  if (state === 'failed' && status.error && status.error.traceback) {
+    cell.appendChild(el('details', { class: 'small' }, [el('summary', { class: 'muted' }, 'What Colab printed'), el('pre', { class: 'log' }, status.error.traceback)]));
+  }
   if (status.can_import) {
     cell.appendChild(el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: function () { importNow(row, this); } }, 'Import now'));
   }

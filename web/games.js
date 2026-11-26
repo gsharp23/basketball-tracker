@@ -42,8 +42,17 @@ function actions(row) {
   return el('div', { class: 'actions' }, parts);
 }
 
+// The orange line under "Where it is": Colab's heartbeat has stopped ("Colab seems to have stopped during ... at
+// 10:40 - open Colab and press Run all again"), or Colab failed (the stage and the error the worker wrote down).
+function colabTrouble(row) {
+  const drive = row.drive || {};
+  if (drive.stale) return el('div', { class: 'small text-orange' }, drive.message || 'No word from Colab for a while');
+  if (drive.state === 'failed') return el('div', { class: 'small text-orange' }, drive.message || 'Colab stopped with an error.');
+  return null;
+}
+
 function gameRowLine(row) {
-  const where = el('td', {}, [row.where, row.drive && row.drive.stale ? el('div', { class: 'small text-orange' }, 'No word from Colab for a while') : null]);
+  const where = el('td', {}, [row.where, colabTrouble(row)]);
   return el('tr', { id: 'row-' + row.stem }, [
     el('td', {}, row.title),
     el('td', { class: row.date_is_guess ? 'muted' : null }, fmtDate(row.date)),

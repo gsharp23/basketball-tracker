@@ -63,6 +63,6 @@ def test_a_quiet_colab_is_said_on_step_4(scratch):
 def test_the_game_route_carries_the_drive_status(scratch):
     reply = api_process.game(STEM)
     assert reply["game"]["stem"] == STEM
-    assert set(reply["game"]["drive"]) == {"state", "sent", "stale", "connected", "imported", "finished"}
+    assert set(reply["game"]["drive"]) == {"state", "sent", "stale", "connected", "imported", "finished", "message", "error"}
     assert [s["number"] for s in reply["steps"]] == [1, 2, 3, 4, 5]
     assert reply["current"] == 2 and reply["where"] == "Step 2 of 5 · court not marked"

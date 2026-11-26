@@ -550,9 +550,14 @@ game. Download `colab/process_games.ipynb` once and keep it in Colab.
    button in the Court set-up panel): only the court files go, and the worker
    finishes the positions and stats the next time it looks. A game Colab
    failed on keeps its Run on Colab button (try again).
-5. If Colab goes quiet for 20 minutes while a game is "running", the row says
-   so: the notebook has stopped (the tab closed, or the free session ended);
-   press Run all again and it carries on where it stopped.
+5. The worker writes a heartbeat into `status.json` every 30 seconds while a
+   game runs (the stage, the frame, the time). If it goes quiet for 10 minutes
+   while a game is "running", the row says so ("Colab seems to have stopped
+   during sorting the players into teams at 10:40 - open Colab and press Run
+   all again"): the runtime dropped, the tab closed, or the free session ended;
+   Run all carries on where it stopped. A stage that fails is written down
+   with its error and traceback, and the row says which stage and what went
+   wrong.
 
 Without the dashboard: `python src/drive_link.py` says whether Drive is
 connected and what is in the folder; `--send test`, `--status test`,
