@@ -63,7 +63,7 @@ def is_future(text):
 
 def step_url(key, stem):
     return {"downloads": "games.html", "court": f"game.html?game={stem}#court", "colab": f"game.html?game={stem}",
-            "detections": f"game.html?game={stem}#detections", "reviewed": f"camera.html?game={stem}", "stats": f"game.html?game={stem}"}[key]
+            "detections": f"game.html?game={stem}#detections", "reviewed": f"camera.html?game={stem}", "stats": f"stats.html?game={stem}"}[key]
 
 
 def flags(stem):

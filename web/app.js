@@ -299,7 +299,7 @@ function brandBlock() {
 
 // [id, words, page, icon]. Games is a sub-item of Home (the full schedule, where downloads appear).
 const SIDEBAR_TABS = [['home', 'Home', 'home.html', 'home'], ['games', 'Games', 'games.html', null],
-                      ['stats', 'Stats', 'season.html', 'bars'], ['training', 'Training', 'improve.html', 'check-square']];
+                      ['stats', 'Stats', 'stats.html', 'bars'], ['training', 'Training', 'improve.html', 'check-square']];
 // Which tab a screen lights: the option screens of Training, the stats screens, the old names.
 const SIDEBAR_ALIASES = { dashboard: 'home', process: 'home', improve: 'training', overview: 'training', upload: 'training',
                           annotate: 'training', dataset: 'training', train: 'training', models: 'training', versions: 'training',
