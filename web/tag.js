@@ -55,6 +55,17 @@ async function start() {
       'The court of this game was marked with stand-in clicks, so distances and 2-or-3 are provisional: check them.';
   }
   video.src = state.setup.watch.url;
+  // Opened from Camera (camera.html: Fix, + Made, + Miss): start at that moment, open that shot's editor, and go
+  // back to Camera once the shot is saved. The screen itself stays as it is: full size, nothing added to it.
+  const wantT = parseFloat(urlParam('t'));
+  const wantShot = Number(urlParam('shot')) || null;
+  if (wantShot) state.openShot = wantShot;
+  if (urlParam('from') === 'camera') {
+    state.returnTo = withParams('camera.html', { game: state.game.name, shot: wantShot ? String(wantShot) : null });
+    byId('back-link').href = state.returnTo;
+    byId('back-link').textContent = '← Back to Camera';
+  }
+  if (!isNaN(wantT)) video.addEventListener('loadedmetadata', function () { seekTo(wantT); }, { once: true });
   showMode();
   showShooter();
   await Promise.all([loadShots(), loadPossessions()]);
@@ -401,6 +412,7 @@ async function saveShot(made) {
   showTeamChoice();
   showShooter();
   await loadShots();
+  if (state.returnTo) { location.href = withParams('camera.html', { game: state.game.name, shot: String(shot.id) }); return; }
   video.play().catch(function () {});           // on to the next shot
 }
 

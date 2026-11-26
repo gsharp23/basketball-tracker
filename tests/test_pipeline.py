@@ -79,7 +79,7 @@ def test_results_back_then_the_flags_in_order(scratch, quiet_jobs, monkeypatch):
     (config.DATA_DIR / STEM / pipeline.DETECTIONS_FLAG).write_text("{}", encoding="utf-8")
     game = pipeline.game_pipeline(STEM)
     assert states(game) == ["done", "done", "done", "done", "current", "todo"]
-    assert game["status_label"] == "Shots to review" and game["next"]["url"] == f"tag.html?game={STEM}"
+    assert game["status_label"] == "Shots to review" and game["next"]["url"] == f"camera.html?game={STEM}"
     (config.DATA_DIR / STEM / "shots.json").write_text(json.dumps({"shots": [], "reviewed": True}), encoding="utf-8")
     game = pipeline.game_pipeline(STEM)
     assert states(game) == ["done"] * 6 and game["done"] and game["status_label"] == "Stats ready" and game["current"] == 7
