@@ -63,10 +63,11 @@ def is_accepted(shot, accepted):
 def state(stem, shots):
     record = load(stem)
     pending = [shot["id"] for shot in shots if not is_accepted(shot, record["accepted"])]
-    done = read_json(folder(stem) / DONE, None) if (folder(stem) / DONE).is_file() else None
+    flag = folder(stem) / DONE
+    done = read_json(flag, {}) if flag.is_file() else None
     made = sum(1 for shot in shots if shot.get("made"))
     return {"accepted": [shot["id"] for shot in shots if is_accepted(shot, record["accepted"])], "pending": pending,
-            "done": done is not None, "done_at": (done or {}).get("reviewed") if isinstance(done, dict) else None,
+            "done": done is not None, "done_at": done.get("reviewed") if done else None,
             "counts": {"shots": len(shots), "made": made, "missed": len(shots) - made, "pending": len(pending)}}
 
 
