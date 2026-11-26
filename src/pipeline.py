@@ -310,6 +310,8 @@ def summary(games):
 
 def home():
     """Everything the Home page shows in one answer."""
+    if downloader.link_new_videos():         # a nightly file that matches a scheduled game joins it before we read
+        downloader.forget_index()
     groups, rows, games = all_games()
     game = current_game(games)
     return {"games": games, "current": game["stem"] or game["pending_stem"] if game else None, "current_game": game,
