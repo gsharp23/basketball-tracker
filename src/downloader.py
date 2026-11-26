@@ -260,8 +260,9 @@ def finish(stem, record, size=None):
         if size is None:
             size = video_size(stem)[1]
         record = dict(record, state="done", percent=100, bytes=size, error=None, finished=record.get("finished") or now_text())
-        write_record(stem, record)
+        # The fixture first, then the record: whoever sees "done" must also find the game linked.
         link_fixture(record)
+        write_record(stem, record)
         return record
 
 
