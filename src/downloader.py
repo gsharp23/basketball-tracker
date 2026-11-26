@@ -395,10 +395,86 @@ def fixture_taken(record):
     return bool(fixture and fixture.get("stem") and fixture["stem"] != record.get("stem"))
 
 
+# ---------------------------------------------------------------- the clips-folder watcher
+
+def name_key(text):
+    """"Opponent A School" / "opponent-a-school" / "Opponent-A" -> "opponentaschool"."""
+    return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
+
+
+def same_opponent(from_file, names):
+    """The file's opponent ("Opponent A") is the fixture's team when one name starts the other
+    (a file may drop "School" or "Academy"). Empty names never match."""
+    key = name_key(from_file)
+    if len(key) < 3:
+        return False
+    for name in names:
+        other = name_key(name)
+        if len(other) >= 3 and (key == other or key.startswith(other) or other.startswith(key)):
+            return True
+    return False
+
+
+def unclaimed_videos():
+    """Stems of the videos in the clips folder that are no game yet (no opponent typed, no season)."""
+    found = []
+    for path in dash_common.video_files():
+        stem = path.stem
+        info = library.game_info(stem)
+        if info.get("opponent") or info.get("opponent_id") or info.get("season_id") not in (None, "", library.UNASSIGNED):
+            continue
+        found.append(stem)
+    return found
+
+
+def link_new_videos():
+    """The nightly download's files land in the clips folder as <Opponent>_<YYYY-MM-DD>.mp4. A file whose name
+    matches a game on a season's schedule (same day, same opponent, no video yet) is linked to it at once
+    (library.update_fixture), which fills the game's info: the game is then at Mark the court with no button
+    pressed. A file that matches nothing stays a "new video" for the one-click add. Returns [(stem, season_id,
+    fixture_id)] linked."""
+    linked = []
+    try:
+        stems = unclaimed_videos()
+    except OSError:
+        return linked
+    if not stems:
+        return linked
+    try:
+        seasons = library.load_seasons()["seasons"]
+        teams = library.load_teams()["teams"]
+    except (library.Problem, OSError):
+        return linked
+    for stem in stems:
+        guess = library.guess_from_name(stem)
+        if not guess["date"]:
+            continue
+        for season_id, season in seasons.items():
+            fixture = next((row for row in season.get("schedule", []) if not row.get("stem") and row.get("date") == guess["date"]
+                            and same_opponent(guess["opponent"], [row.get("opponent_id"), teams.get(row.get("opponent_id"), {}).get("name"),
+                                                                  row.get("opponent")])), None)
+            if fixture is None:
+                continue
+            try:
+                library.update_fixture(season_id, fixture["id"], {"stem": stem})
+            except (library.Problem, OSError):
+                continue
+            fixture["stem"] = stem              # this pass must not give the fixture a second file
+            pending = expected_stem(teams.get(fixture.get("opponent_id"), {}).get("name") or guess["opponent"], guess["date"])
+            if pending != stem and read_record(pending):
+                forget(pending)                 # a download record waiting under the schedule's spelling
+            record = read_record(stem)
+            if record and record.get("state") != "done":
+                finish(stem, record)
+            linked.append((stem, season_id, fixture["id"]))
+            break
+    return linked
+
+
 def sweep():
     """Look at every record that is not done: a video that turned up finishes it, a command set since starts it,
     an interrupted download is started again. Returns the stems touched."""
-    touched = []
+    touched = [stem for stem, _, _ in link_new_videos()]
     for stem, item in all_status().items():
         if item["state"] == "done" or running(stem):
             continue
