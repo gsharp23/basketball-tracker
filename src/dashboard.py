@@ -157,10 +157,14 @@ def missing_card_page():
     """One plain page saying which data folder cannot be reached and what to do."""
     folders = {"clips": config.CLIPS_DIR, "models": config.MODELS_DIR, "data": config.DATA_DIR,
                "outputs": config.OUTPUTS_DIR, "crops": config.CROPS_DIR}
-    missing = [name for name, folder in folders.items() if not folder.is_dir()]
+    missing = [name for name, folder in folders.items() if not dash_common.folder_reachable(folder)]
+    def link_target(folder):
+        try:
+            return os.readlink(folder) if folder.is_symlink() else "(not a link)"
+        except OSError:
+            return str(folder)
     links = "".join(f"<li><code>{html.escape(name)}</code> points to <code>{html.escape(str(where))}</code></li>"
-                    for name, where in ((name, os.readlink(folders[name]) if folders[name].is_symlink() else "(not a link)")
-                                        for name in missing))
+                    for name, where in ((name, link_target(folders[name])) for name in missing))
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hoops Tracker</title><link rel="stylesheet" href="/app.css"></head>
