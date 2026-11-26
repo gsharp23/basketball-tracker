@@ -1,0 +1,247 @@
+/* Court-first Stats (pipeline step 6). GET /api/stats/games for the game picker, GET /api/stats/<game> for the rest.
+   The court (about two-thirds of the width) carries the shot chart: made dots and missed crosses, or the zones by FG%;
+   filters by team, player (the roster beside the court), half and result. Clicking a shot plays its clip from 4 seconds
+   before to 2 after. Under it a slim box score; the play-by-play and the opponent's box score are tabs. */
+
+renderHeader('stats');
+
+const st = { data: null, team: 'us', player: '', half: '', result: '', view: 'shots', clipEnd: null };
+const SVG = 'http://www.w3.org/2000/svg';
+const BEFORE = 4, AFTER = 2;
+
+function enc(text) { return encodeURIComponent(text); }
+function pctWords(value) { return value === null || value === undefined ? '–' : Math.round(value * 100) + '%'; }
+function clock(seconds) { seconds = Math.max(0, seconds || 0); return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0'); }
+function kindOf(row) { return row.kind === 'free throw' ? 'FT' : (row.worth || 2) + 'PT'; }
+function periodWords(p) { return /^\d$/.test(p) ? 'Q' + p : p; }
+function rowWords(row) {
+  return (row.made ? 'Made ' : 'Missed ') + kindOf(row) + (row.zone && row.zone !== 'Free throws' ? ' ' + row.zone.toLowerCase() : '') +
+         ' · #' + (row.number || '?') + (row.name ? ' ' + row.name : '') + ' · ' + periodWords(row.period);
+}
+
+async function start() {
+  const list = await api('/api/stats/games');
+  const pick = byId('game-pick');
+  const wanted = urlParam('game') || (list.games.find(function (g) { return g.shots; }) || list.games[0] || {}).stem;
+  pick.replaceChildren.apply(pick, list.games.map(function (g) {
+    return el('option', { value: g.stem, selected: g.stem === wanted }, g.title + (g.shots ? ' · ' + g.shots + ' shots' : ''));
+  }));
+  pick.addEventListener('change', function () { load(this.value); });
+  if (!wanted) { empty('No game yet. Add one in Settings.'); return; }
+  await load(wanted);
+}
+
+function empty(text) {
+  byId('st-empty-text').textContent = text;
+  byId('st-empty').hidden = false;
+  byId('st-main').hidden = true;
+  byId('st-tables').hidden = true;
+}
+
+async function load(stem) {
+  history.replaceState(null, '', withParams('stats.html', { game: stem }));
+  try {
+    st.data = await api('/api/stats/' + enc(stem));
+  } catch (problem) {
+    empty(problem.message + ' Stats come from the shots tagged on Camera, after the game is processed.');
+    return;
+  }
+  byId('st-empty').hidden = true;
+  byId('st-main').hidden = false;
+  byId('st-tables').hidden = false;
+  st.player = '';
+  const d = st.data;
+  byId('st-line').textContent = 'Court-first · ' + d.title + (d.info.date ? ' · ' + d.info.date : '') + ' · from ' + d.shots.length + ' tagged shots';
+  const typed = d.score.typed_us !== null && d.score.typed_us !== undefined && d.score.typed_them !== null && d.score.typed_them !== undefined;
+  byId('st-score').replaceChildren(
+    el('div', { class: 'who' }, ['Warriors', el('span', { class: 'small muted' }, typed ? 'Final' : 'Tagged points')]),
+    el('span', { class: 'n' }, String(typed ? d.score.typed_us : d.score.us)), el('span', { class: 'n muted' }, '–'),
+    el('span', { class: 'n' }, String(typed ? d.score.typed_them : d.score.them)),
+    el('div', { class: 'who them' }, [d.info.opponent || 'Opponent', el('span', { class: 'small muted' }, d.info.date || '')]));
+  byId('clip-video').src = d.watch.url;
+  byId('clip-camera').href = 'camera.html?game=' + enc(d.stem);
+  drawAll();
+}
+
+function filtered() {
+  return st.data.shots.filter(function (row) {
+    return (st.team === 'us' ? row.us : !row.us) && (!st.player || row.number === st.player) && (!st.half || row.half === st.half) &&
+           (!st.result || (st.result === 'made') === row.made);
+  });
+}
+
+function drawAll() { drawCourt(); drawStrip(); drawRoster(); drawBox(); drawPbp(); drawOpp(); }
+
+/* ---- the court ---- */
+
+function drawCourt() {
+  const svg = byId('court');
+  const size = st.data.court;
+  const width = size.width_ft, half = size.length_ft / 2, scale = 480 / width;
+  const x = function (a) { return 10 + a * scale; }, y = function (b) { return 10 + b * scale; };
+  const bottom = y(half);
+  svg.setAttribute('viewBox', '0 0 500 ' + Math.round(bottom + 10));
+  svg.replaceChildren();
+  function shape(tag, attrs, text) {
+    const node = document.createElementNS(SVG, tag);
+    for (const name in attrs) node.setAttribute(name, attrs[name]);
+    if (text !== undefined) node.textContent = text;
+    svg.appendChild(node);
+    return node;
+  }
+  const ink = { fill: 'none', stroke: 'rgba(255,255,255,0.55)', 'stroke-width': 2 };
+  const line = function (tag, attrs) { return shape(tag, Object.assign({}, ink, attrs)); };
+  const hoopY = 5.25, lane = size.lane_ft || 12, ft = size.free_throw_ft || 19, three = size.three_point_ft || 19.75;
+  shape('rect', { x: 10, y: 10, width: 480, height: bottom - 10, fill: '#1b1712' });
+  line('rect', { x: 10, y: 10, width: 480, height: bottom - 10 });
+  line('rect', { x: x(width / 2 - lane / 2), y: 10, width: lane * scale, height: ft * scale });
+  line('circle', { cx: x(width / 2), cy: y(ft), r: 6 * scale });
+  const left = x(width / 2 - three), right = x(width / 2 + three), r = three * scale;
+  line('path', { d: 'M' + left + ' 10 L' + left + ' ' + y(hoopY) + ' A ' + r + ' ' + r + ' 0 0 0 ' + right + ' ' + y(hoopY) + ' L' + right + ' 10' });
+  line('line', { x1: x(width / 2 - 3), y1: y(4), x2: x(width / 2 + 3), y2: y(4), 'stroke-width': 3 });
+  line('circle', { cx: x(width / 2), cy: y(hoopY), r: 0.75 * scale + 2, stroke: '#ff7a1a' });
+  line('path', { d: 'M' + x(width / 2 - 6) + ' ' + bottom + ' A ' + 6 * scale + ' ' + 6 * scale + ' 0 0 1 ' + x(width / 2 + 6) + ' ' + bottom });
+  const rows = filtered();
+  const placed = rows.filter(function (row) { return row.kind !== 'free throw' && row.across !== null; });
+  if (st.view === 'zones') {
+    zonesOf(placed).forEach(function (zone) {
+      const p = zone.pct || 0;
+      const fill = p >= 0.5 ? '#22c55e' : p >= 0.33 ? '#f5c518' : '#d81e27';
+      shape('circle', { cx: x(zone.across), cy: y(zone.from_baseline), r: 22 + Math.min(zone.attempts, 10) * 2, fill: fill, opacity: 0.28 });
+      shape('text', { x: x(zone.across), y: y(zone.from_baseline) - 2, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 800, fill: '#fff', 'font-family': 'Barlow, sans-serif' }, pctWords(zone.pct));
+      shape('text', { x: x(zone.across), y: y(zone.from_baseline) + 15, 'text-anchor': 'middle', 'font-size': 11, fill: '#ddd', 'font-family': 'Barlow, sans-serif' }, zone.made + '/' + zone.attempts + ' ' + zone.zone.toLowerCase());
+    });
+  } else {
+    placed.filter(function (row) { return !row.made; }).forEach(function (row) {
+      const cx = x(row.across), cy = y(row.from_baseline);
+      const g = shape('g', { class: 'mark' });
+      g.appendChild(Object.assign(document.createElementNS(SVG, 'circle'), {}));
+      g.firstChild.setAttribute('cx', cx); g.firstChild.setAttribute('cy', cy); g.firstChild.setAttribute('r', 10); g.firstChild.setAttribute('fill', 'transparent');
+      const cross = document.createElementNS(SVG, 'path');
+      cross.setAttribute('d', 'M' + (cx - 6) + ' ' + (cy - 6) + 'l12 12m0-12l-12 12');
+      cross.setAttribute('stroke', '#a1a1aa'); cross.setAttribute('stroke-width', 2.5); cross.setAttribute('stroke-linecap', 'round');
+      g.appendChild(cross);
+      const title = document.createElementNS(SVG, 'title'); title.textContent = rowWords(row); g.appendChild(title);
+      g.addEventListener('click', function () { playClip(row); });
+    });
+    placed.filter(function (row) { return row.made; }).forEach(function (row) {
+      const dot = shape('circle', { class: 'mark', cx: x(row.across), cy: y(row.from_baseline), r: row.worth === 3 ? 8 : 7, fill: '#22c55e', stroke: '#fff', 'stroke-width': 1.5 });
+      const title = document.createElementNS(SVG, 'title'); title.textContent = rowWords(row); dot.appendChild(title);
+      dot.addEventListener('click', function () { playClip(row); });
+    });
+  }
+  if (!placed.length) {
+    shape('text', { x: 250, y: Math.round(bottom * 0.6), 'text-anchor': 'middle', 'font-size': 18, fill: '#8a8a93', 'font-weight': 600, 'font-family': 'Barlow, sans-serif' },
+          st.data.shots.length ? 'No shot matches these filters' : 'No shots tagged yet: review them on Camera');
+  }
+}
+
+function zonesOf(rows) {
+  const found = {};
+  rows.forEach(function (row) {
+    if (!row.zone) return;
+    const z = found[row.zone] = found[row.zone] || { zone: row.zone, made: 0, attempts: 0, a: 0, b: 0 };
+    z.attempts += 1; z.made += row.made ? 1 : 0; z.a += row.across; z.b += row.from_baseline;
+  });
+  return Object.keys(found).map(function (key) {
+    const z = found[key];
+    return { zone: z.zone, made: z.made, attempts: z.attempts, pct: z.attempts ? z.made / z.attempts : null, across: z.a / z.attempts, from_baseline: z.b / z.attempts };
+  });
+}
+
+function drawStrip() {
+  const rows = filtered();
+  const fg = rows.filter(function (r) { return r.kind !== 'free throw'; });
+  const threes = fg.filter(function (r) { return r.worth === 3; });
+  const fts = rows.filter(function (r) { return r.kind === 'free throw'; });
+  function line(label, list) {
+    const made = list.filter(function (r) { return r.made; }).length;
+    return el('span', {}, [label + ' ', el('b', {}, made + '/' + list.length), ' ' + pctWords(list.length ? made / list.length : null)]);
+  }
+  const pts = rows.reduce(function (sum, r) { return sum + (r.made ? (r.kind === 'free throw' ? 1 : r.worth) : 0); }, 0);
+  byId('st-strip').replaceChildren(el('span', {}, ['PTS ', el('b', {}, String(pts))]), line('FG', fg), line('3PT', threes), line('FT', fts),
+    st.player ? el('span', {}, ['Showing ', el('b', {}, '#' + st.player)]) : null);
+}
+
+/* ---- the clip ---- */
+
+function playClip(row) {
+  const video = byId('clip-video');
+  const at = row.watch_time !== null && row.watch_time !== undefined ? row.watch_time : row.time_s;
+  st.clipStart = Math.max(0, at - BEFORE);
+  st.clipEnd = at + AFTER;
+  byId('clip-cap').textContent = rowWords(row) + ' · ' + clock(at);
+  byId('clip-camera').href = withParams('camera.html', { game: st.data.stem, shot: String(row.id) });
+  byId('clip').hidden = false;
+  function go() { video.currentTime = st.clipStart; video.play().catch(function () {}); }
+  if (video.readyState >= 1) go(); else video.addEventListener('loadedmetadata', go, { once: true });
+}
+byId('clip-video').addEventListener('timeupdate', function () { if (st.clipEnd !== null && this.currentTime >= st.clipEnd) this.pause(); });
+byId('clip-again').addEventListener('click', function () { const v = byId('clip-video'); v.currentTime = st.clipStart || 0; v.play().catch(function () {}); });
+function closeClip() { byId('clip-video').pause(); byId('clip').hidden = true; }
+byId('clip-close').addEventListener('click', closeClip);
+byId('clip').addEventListener('click', function (event) { if (event.target === this) closeClip(); });
+document.addEventListener('keydown', function (event) { if (event.key === 'Escape') closeClip(); });
+
+/* ---- the roster beside the court ---- */
+
+function drawRoster() {
+  const box = st.data.box[st.team];
+  byId('roster-title').textContent = st.team === 'us' ? 'Warriors roster' : (st.data.info.opponent || 'Opponent');
+  const holder = byId('roster');
+  const all = el('div', { class: 'pl' + (st.player ? '' : ' on'), onclick: function () { st.player = ''; drawAll(); } }, [
+    el('span', { class: 'num' }, 'All'), el('div', {}, [el('div', { class: 'nm' }, 'Whole team'), el('div', { class: 'ln' }, box.totals.fgm + '-' + box.totals.fga + ' FG · ' + box.totals.tpm + '-' + box.totals.tpa + ' 3P')]),
+    el('div', { class: 'pts' }, [String(box.totals.pts), el('span', {}, 'PTS')])]);
+  holder.replaceChildren.apply(holder, [all].concat(box.players.map(function (p) {
+    return el('div', { class: 'pl' + (st.player === p.number ? ' on' : ''), onclick: function () { st.player = st.player === p.number ? '' : p.number; drawAll(); } }, [
+      el('span', { class: 'num' }, '#' + p.number), el('div', {}, [el('div', { class: 'nm' }, p.name || 'No. ' + p.number), el('div', { class: 'ln' }, p.fgm + '-' + p.fga + ' FG · ' + p.tpm + '-' + p.tpa + ' 3P')]),
+      el('div', { class: 'pts' }, [String(p.pts), el('span', {}, 'PTS')])]);
+  })));
+}
+
+/* ---- the tables ---- */
+
+function boxTable(box) {
+  const head = el('tr', {}, ['Player', 'PTS', 'FG', 'FG%', '3P', '3P%', 'FT', 'FT%'].map(function (h) { return el('th', {}, h); }));
+  function tr(p, total) {
+    return el('tr', { class: total ? 'tot' : null }, [el('td', {}, total ? 'Totals' : '#' + p.number + (p.name ? ' ' + p.name : '')), el('td', {}, String(p.pts)),
+      el('td', {}, p.fgm + '-' + p.fga), el('td', {}, pctWords(p.fg_pct)), el('td', {}, p.tpm + '-' + p.tpa), el('td', {}, pctWords(p.tp_pct)),
+      el('td', {}, p.ftm + '-' + p.fta), el('td', {}, pctWords(p.ft_pct))]);
+  }
+  const rows = box.players.filter(function (p) { return p.fga || p.fta; }).map(function (p) { return tr(p, false); });
+  return el('div', { class: 'table-wrap' }, el('table', { class: 'table box' }, [el('thead', {}, head), el('tbody', {}, rows.concat([tr(box.totals, true)]))]));
+}
+function drawBox() { byId('tab-box').replaceChildren(boxTable(st.data.box.us)); }
+function drawOpp() { byId('tab-opp').replaceChildren(boxTable(st.data.box.them)); }
+function drawPbp() {
+  const rows = st.data.play_by_play.map(function (row) {
+    return el('tr', { onclick: function () { playClip(row); }, title: 'Watch this shot' }, [
+      el('td', {}, periodWords(row.period) + ' ' + clock(row.watch_time != null ? row.watch_time : row.time_s)),
+      el('td', {}, (row.us ? 'Warriors' : (st.data.info.opponent || 'Opponent'))),
+      el('td', {}, rowWords(row)), el('td', {}, row.score_us + '–' + row.score_them)]);
+  });
+  byId('tab-pbp').replaceChildren(el('div', { class: 'table-wrap' }, el('table', { class: 'table box pbp' }, [
+    el('thead', {}, el('tr', {}, ['Time', 'Team', 'Shot', 'Score'].map(function (h) { return el('th', {}, h); }))),
+    el('tbody', {}, rows.length ? rows : [el('tr', {}, el('td', { colspan: 4 }, 'No shots tagged yet.'))])])));
+}
+
+byId('tabs').addEventListener('click', function (event) {
+  const b = event.target.closest('button');
+  if (!b) return;
+  for (const other of this.children) other.classList.toggle('on', other === b);
+  ['box', 'pbp', 'opp'].forEach(function (tab) { byId('tab-' + tab).hidden = tab !== b.dataset.tab; });
+});
+
+function wireSeg(id, key) {
+  byId(id).addEventListener('click', function (event) {
+    const b = event.target.closest('button');
+    if (!b) return;
+    for (const other of this.children) other.classList.toggle('on', other === b);
+    st[key] = b.dataset.v;
+    if (key === 'team') st.player = '';
+    drawAll();
+  });
+}
+wireSeg('f-team', 'team'); wireSeg('f-half', 'half'); wireSeg('f-result', 'result'); wireSeg('f-view', 'view');
+
+start().catch(function (problem) { empty(problem.message); });
