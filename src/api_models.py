@@ -33,6 +33,8 @@ from fastapi.responses import FileResponse
 
 import config
 import dash_common
+import drive_layout
+import library
 import main as pipeline      # only for windows_path()
 import training_versions as tv
 
@@ -96,24 +98,76 @@ def copy_with_progress(source, target, state):
     os.replace(temp, target)
 
 
+def drive_homes(drive):
+    """[the Drive folder, then each "<season> season" folder in it]: every place a dataset, model or status may be."""
+    return drive_layout.all_roots(Path(drive))
+
+
+def drive_models(drive):
+    """Every models/ folder in the Drive folder: the old top level one first, then one per season."""
+    return [home / "models" for home in drive_homes(drive)]
+
+
+def newest_in_drive(drive, *parts):
+    """The newest existing <home>/<parts> in the Drive folder (top level or a season folder), or None."""
+    found = []
+    for home in drive_homes(drive):
+        path = home.joinpath(*parts)
+        try:
+            if path.is_file():
+                found.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    return max(found, key=lambda item: item[0])[1] if found else None
+
+
+def seasons_of(version):
+    """The seasons of the games a dataset version was built from (it may span several; "unassigned" for a game with none)."""
+    found = set()
+    for stem in version.get("games") or []:
+        try:
+            found.add(library.game_info(str(stem))["season_id"] or library.UNASSIGNED)
+        except (OSError, KeyError, ValueError):
+            found.add(library.UNASSIGNED)
+    return sorted(found)
+
+
+def training_home(drive):
+    """Where a training goes in the Drive folder: (folder, season id). The CURRENT season's folder once the training
+    notebook has said it reads season folders (or the setting is "on"); else the old top level and None."""
+    mode = str(dash_common.load_settings().get("drive_season_folders") or "auto")
+    top = Path(drive)
+    if drive_layout.routing_on(top, "train", mode):
+        season_id = library.current_season_id()
+        return drive_layout.season_dir(top, season_id, create=True), season_id
+    return top, None
+
+
 def run_send(version, base, length, drive):
     sending.update(running=True, step="", done=0, total=0, result=None, error=None)
     try:
-        training = Path(drive) / "training"
+        home, season = training_home(drive)
+        training = home / "training"
         zip_path = Path(version["zip_path"])
         sending["step"] = f"Copying dataset v{version['number']} ({version.get('megabytes', '?')} MB) to Drive..."
         copy_with_progress(zip_path, training / f"dataset_v{version['number']}.zip", sending)
         copied_base = False
-        if base != "fresh" and not (Path(drive) / "models" / base).is_file():
+        if base != "fresh" and not any((folder / base).is_file() for folder in drive_models(drive)):
             sending["step"] = f"Copying the model to start from, {base}, to Drive..."
-            copy_with_progress(tv.models_dir() / base, Path(drive) / "models" / base, sending)
+            copy_with_progress(tv.models_dir() / base, home / "models" / base, sending)
             copied_base = True
+        seasons = seasons_of(version)
         config.save_json(training / "request.json",
                          {"dataset_version": version["number"], "base": base, "length": length,
+                          "season": season, "seasons_included": seasons,
                           "sent": datetime.now().isoformat(timespec="seconds")}, indent=2)
         (training / "status.json").unlink(missing_ok=True)      # an old "finished" line must not be taken for this run
+        info_file = zip_path.with_name("version.json")          # the laptop's own note of which seasons went into it
+        info = dash_common.read_json(info_file, None)
+        if isinstance(info, dict):
+            config.save_json(info_file, dict(info, seasons=seasons), indent=2)
         sending["result"] = {"zip": f"dataset_v{version['number']}.zip", "base_copied": copied_base,
-                             "folder": windows_name(training)}
+                             "folder": windows_name(training), "season": season, "seasons_included": seasons}
     except (ValueError, OSError) as problem:
         sending["error"] = str(problem)
     except Exception as problem:
@@ -273,7 +327,8 @@ def colab_status(drive):
     plain = {"state": "idle", "line": "Colab: not running", "dot": "grey", "updated": None}
     if not drive["connected"]:
         return plain
-    status = dash_common.read_json(Path(drive["path"]) / "training" / "status.json", None)
+    newest = newest_in_drive(drive["path"], "training", "status.json")      # the old top level or a season folder
+    status = dash_common.read_json(newest, None) if newest else None
     if not isinstance(status, dict) or not status.get("state"):
         return plain
     try:
@@ -293,13 +348,14 @@ def waiting_in_drive(drive):
     """Models the notebook left in Drive's models/ that are not in the laptop's models folder yet."""
     if not drive["connected"]:
         return []
-    folder = Path(drive["path"]) / "models"
-    waiting = []
+    waiting, seen = [], set()
     try:
-        for path in sorted(folder.glob("*.pt")) if folder.is_dir() else []:
-            if not (tv.models_dir() / path.name).exists():
-                waiting.append({"name": path.name, "megabytes": round(path.stat().st_size / 1e6),
-                                "has_card": path.with_suffix(".json").is_file()})
+        for folder in drive_models(drive["path"]):          # the top level, then each season folder
+            for path in sorted(folder.glob("*.pt")) if folder.is_dir() else []:
+                if path.name not in seen and not (tv.models_dir() / path.name).exists():
+                    seen.add(path.name)
+                    waiting.append({"name": path.name, "megabytes": round(path.stat().st_size / 1e6),
+                                    "has_card": path.with_suffix(".json").is_file()})
     except OSError:
         pass
     return waiting
@@ -414,7 +470,8 @@ def fetch(body: dict):
     drive = drive_status()
     if not drive["connected"]:
         raise HTTPException(400, drive["message"])
-    source = Path(drive["path"]) / "models" / name
+    source = next((folder / name for folder in drive_models(drive["path"]) if (folder / name).is_file()),
+                  Path(drive["path"]) / "models" / name)
     if "/" in name or "\\" in name or not name.endswith(".pt") or not source.is_file():
         raise HTTPException(400, f"There is no model called \"{name}\" in the Drive folder's models.")
     target = tv.models_dir() / name

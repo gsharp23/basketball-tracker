@@ -16,6 +16,13 @@ The Drive folder (made by the coach, filled by the dashboard or by hand)
     outbox/<game>/crops/           the jersey check pictures
     outbox/<game>/status.json      done | failed | needs_court | running, with what happened
     worker.log                     everything this program and main.py printed
+    <season id> season/            one folder per season ("2026-27 season"), with its own inbox/, outbox/ (and
+                                   models/, training/, decks/): the dashboard sends a game into the folder of its
+                                   season. The worker looks in the top-level inbox/ AND in every season folder,
+                                   and each game's results go back into the outbox/ next to the inbox it came from.
+                                   models/player_detector.pt and models/easyocr/ stay at the top and are shared.
+    layout.json                    written when the worker starts: it tells the dashboard that this worker knows the
+                                   season folders, so the dashboard may start sending games into them
 
 What it does for each game
     Copies the video, the court files and the models to the usual folders of the project,
@@ -61,6 +68,7 @@ from pathlib import Path
 
 import config
 import court_mapper                     # which court files are missing
+import drive_layout                     # the "<season> season" folders in the Drive folder
 import main                             # the stage names and "is this stage done" checks
 from dash_common import read_progress   # reads main.py's printed lines the way the dashboard does
 
@@ -93,20 +101,29 @@ def parse_args():
 # ---------------------------------------------------------------- the Drive folder
 
 class Drive:
-    """The paths inside the Drive folder, and the log file."""
+    """The paths inside one place of the Drive folder (the top level, or one season folder), and the log file.
 
-    def __init__(self, root):
+    A season folder has its own inbox/ and outbox/ (and models/), but the log, the number reader's files and the
+    player finder are shared with the top level (`top`), so nothing is uploaded twice.
+    """
+
+    def __init__(self, root, top=None):
         self.root = Path(root)
+        self.top = Path(top) if top else self.root
         self.models = self.root / "models"
+        # Where models are looked for, the top level first: a season's own models/ may add to them.
+        self.model_dirs = [self.models] if self.top == self.root else [self.top / "models", self.models]
+        self.easyocr = self.top / "models" / "easyocr"
         self.inbox = self.root / "inbox"
         self.outbox = self.root / "outbox"
-        self.log_file = self.root / "worker.log"
+        self.log_file = self.top / "worker.log"
 
     def make_folders(self):
-        if not self.root.is_dir():
-            sys.exit(f"Cannot find the Drive folder {self.root}\n"
+        if not self.top.is_dir():
+            sys.exit(f"Cannot find the Drive folder {self.top}\n"
                      "Is Google Drive mounted, and is the folder name at the top of the notebook right?")
-        for folder in (self.models, self.models / "easyocr", self.inbox, self.outbox):
+        folders = [self.models, self.inbox, self.outbox] + ([self.easyocr] if self.top == self.root else [])
+        for folder in folders:
             folder.mkdir(exist_ok=True)
         # On Colab the project is a fresh copy from GitHub, which has no data folders (on the
         # laptop they are links to the data folder; those are left as they are).
@@ -221,9 +238,10 @@ def local_video(drive, video):
 def bring_in(drive, stem, video):
     """Everything main.py needs, into the project's folders: the models, the video, the court files
     and the results so far (from the outbox, after a session ended part-way)."""
-    copy_tree(drive.models, config.MODELS_DIR)
+    for folder in drive.model_dirs:
+        copy_tree(folder, config.MODELS_DIR)
     if not config.PLAYER_MODEL.exists():
-        return None, f"The model is missing: upload player_detector.pt to {drive.models}"
+        return None, f"The model is missing: upload player_detector.pt to {drive.top / 'models'}"
     local = local_video(drive, video)
     outbox = drive.outbox / stem
     copy_tree(outbox / "data", config.data_dir(local))
@@ -244,7 +262,7 @@ def send_out(drive, stem, local, no_videos):
     copy_tree(config.output_dir(local), outbox / "outputs", mirror=True, skip_videos=no_videos)
     copy_tree(config.crops_dir(local), outbox / "crops", mirror=True)
     # The number reader's model files, so the next session does not download them again.
-    copy_tree(config.MODELS_DIR / "easyocr", drive.models / "easyocr")
+    copy_tree(config.MODELS_DIR / "easyocr", drive.easyocr)
 
 
 def stages_done(local):
@@ -452,23 +470,35 @@ def games_to_do(drive, attempted):
             continue
         if state == "needs_court" and not drive.court_files_ready(video.stem):
             continue
-        if attempted.get(video.stem) == "failed":
+        if attempted.get(f"{drive.root}/{video.stem}") == "failed":
             continue
         todo.append(video)
     return todo
 
 
+def drives_of(top):
+    """The old top level, then each season folder: every place that has an inbox to look in."""
+    return [Drive(top)] + [Drive(folder, top=top) for folder in drive_layout.season_dirs(top)]
+
+
 def run(drive_root, once=False, poll_seconds=60, no_videos=False, idle_minutes=15):
     drive = Drive(drive_root)
     drive.make_folders()
+    drive_layout.mark_layout(drive.root, "process")   # tells the dashboard it may send games into the season folders
     # (Which device the models run on is printed by main.py when the detection starts.)
     drive.log(f"Worker started. Drive folder: {drive.root}")
-    attempted = {}      # stem -> the state it ended in, in this run of the program
-    idle_since = None   # when the inbox last had nothing to do
+    seasons = [each.root.name for each in drives_of(drive.root)[1:]]
+    if seasons:
+        drive.log("Season folders: " + ", ".join(seasons))
+    attempted = {}      # "<folder>/<game>" -> the state it ended in, in this run of the program
+    idle_since = None   # when the inboxes last had nothing to do
     while True:
-        todo = games_to_do(drive, attempted)
-        for video in todo:
-            attempted[video.stem] = process_game(drive, video, no_videos)
+        places = drives_of(drive.root)          # looked at again every round: a season folder made meanwhile counts
+        for each in places[1:]:
+            each.make_folders()
+        todo = [(each, video) for each in places for video in games_to_do(each, attempted)]
+        for each, video in todo:
+            attempted[f"{each.root}/{video.stem}"] = process_game(each, video, no_videos)
         if once:
             drive.log(f"{len(todo)} game(s) processed; stopping (--once).")
             return
