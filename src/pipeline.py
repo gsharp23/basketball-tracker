@@ -1,0 +1,345 @@
+"""The six-step pipeline of a game, worked out from the files that already exist.
+
+    1 Downloads          the video is in the clips folder (downloader.py: "Uploaded", "Downloading 64%", "Waiting")
+    2 Mark the court     court_setup.json and court_calibration.json are saved (court_mapper.setup_todo is empty)
+    3 Colab processing   the results are back: every stage of main.py is done (the game's status is "finished");
+                         until then the detail says where it is (sent, Run all, working 57%, failed), from
+                         api_process.steps_of and drive_link.status
+    4 Check detections   data/<stem>/detections_checked.json exists (the detector editor writes it in phase 2)
+    5 Reviewed           data/<stem>/review_done.json exists, or shots.json says {"reviewed": true}
+    6 Stats              stats.json has players (library.stats_of)
+
+A step is "done" only when its own files are there AND every step before it is done (Colab writes stats.json
+long before the detections are checked; the strip reads in order). "current" is the first step not done;
+the rest are "todo". Nothing here writes a file.
+
+    game_pipeline(stem)   {"stem", "steps": [{key, number, label, state, detail, url, button}], "current" (1..6, 7 = all done),
+                           "status_label", "status_kind", "video": downloader.status, "next": {words, url, button}, ...row}
+    all_games()           every game that is not a test clip, newest first, each as game_pipeline gives it, plus the
+                          scheduled games that have no video yet (waiting for their download)
+    home()                what the Home page shows: the games, the current game, the summary cards, the next-up card
+"""
+import datetime
+
+import api_process
+import config
+import dash_common
+import downloader
+import drive_link
+import library
+
+STEPS = [("downloads", "Downloads"), ("court", "Mark the court"), ("colab", "Colab processing"),
+         ("detections", "Check detections"), ("reviewed", "Reviewed"), ("stats", "Stats")]
+DETECTIONS_FLAG = "detections_checked.json"
+REVIEW_FLAG = "review_done.json"
+
+# What each step says while it is still to do (the strip's small line), and what the button on it says.
+TODO_WORDS = {"downloads": "The game video comes to the laptop by itself.",
+              "court": "Click 10 to 14 court landmarks so this game can be sent to Colab.",
+              "colab": "Colab finds the ball, the players, the referees and the hoop.",
+              "detections": "Confirm or fix the boxes on about 40 frames. Fixes train the next model.",
+              "reviewed": "Made or miss, shot spot and jersey, on the Camera screen.",
+              "stats": "Final box score and play-by-play."}
+BUTTONS = {"downloads": "Open schedule", "court": "Mark the court", "colab": "Send to Colab", "detections": "Check detections",
+           "reviewed": "Review shots", "stats": "Open stats"}
+SENT_STATES = ("copying", "waiting", "running", "done", "needs_court", "failed", "unknown")
+
+
+def fmt_day(text):
+    """"2026-11-17" -> "Nov 17"."""
+    try:
+        return datetime.date.fromisoformat(str(text or "")[:10]).strftime("%b %d").replace(" 0", " ")
+    except ValueError:
+        return ""
+
+
+def is_future(text):
+    """True for a game dated after today: a fixture on the schedule that has not been played yet."""
+    try:
+        return datetime.date.fromisoformat(str(text or "")[:10]) > datetime.date.today()
+    except ValueError:
+        return False
+
+
+def step_url(key, stem):
+    return {"downloads": "games.html", "court": f"game.html?game={stem}#court", "colab": f"game.html?game={stem}",
+            "detections": f"annotate.html?game={stem}", "reviewed": f"tag.html?game={stem}", "stats": f"game.html?game={stem}"}[key]
+
+
+def flags(stem):
+    folder = config.DATA_DIR / stem
+    shots = dash_common.read_json(folder / "shots.json", {})
+    reviewed = (folder / REVIEW_FLAG).is_file() or bool(isinstance(shots, dict) and shots.get("reviewed"))
+    return {"detections": (folder / DETECTIONS_FLAG).is_file(), "reviewed": reviewed,
+            "stats": bool(library.stats_of(stem))}
+
+
+def own_done(row, video, drive):
+    """{step key: this step's own files are there}, before the in-order rule."""
+    stem = row.get("stem")
+    finished = row.get("status") == "finished"
+    if not stem:
+        return {key: False for key, _ in STEPS}
+    found = flags(stem)
+    return {"downloads": video["state"] == "done", "court": bool(row.get("court_marked")) or finished,
+            "colab": finished, "detections": found["detections"], "reviewed": found["reviewed"], "stats": found["stats"]}
+
+
+def colab_detail(row, drive):
+    """Where step 3 is while it is not done: the one line the checklist uses, and whether the game has been sent."""
+    state = drive.get("state") or ""
+    sent = state in SENT_STATES
+    if not row.get("stem"):
+        return "", False
+    try:
+        steps = api_process.steps_of(row, drive)
+        words = api_process.where_words(row, steps, drive)
+    except (KeyError, TypeError, OSError):
+        words, steps = "", []
+    # "Step 3 of 5 · ready to send to Colab" -> "ready to send to Colab"
+    detail = words.split("·", 1)[1].strip() if "·" in words else words
+    if state == "failed":
+        detail = drive.get("message") or "Colab stopped with an error."
+    elif drive.get("stale"):
+        detail = drive.get("message") or detail
+    return detail[:1].upper() + detail[1:], sent
+
+
+def steps_of(row, video, drive):
+    """The six steps of one game in order (see the module docstring)."""
+    stem = row.get("stem") or ""
+    done = own_done(row, video, drive)
+    steps, blocked = [], False
+    for number, (key, label) in enumerate(STEPS, 1):
+        if done[key] and not blocked:
+            state = "done"
+        elif not blocked:
+            state, blocked = "current", True
+        else:
+            state = "todo"
+        detail, button = TODO_WORDS[key], BUTTONS[key]
+        if key == "downloads":
+            if state == "done":
+                detail = video["message"]
+            else:
+                detail = video["message"]
+                button = "Try again" if video["state"] == "failed" else ("Add the video" if video["state"] in ("waiting", "missing") and not video.get("script_set") else "Open schedule")
+        elif key == "court" and state == "done":
+            detail = api_process.court_words(stem) or "Court marked"
+        elif key == "colab":
+            words, sent = colab_detail(row, drive)
+            if state == "done":
+                back = drive.get("imported") or drive.get("finished")
+                detail = "Results back" + (f" {api_process.fmt_day(back)}" if back else "")
+            elif words:
+                detail = words
+            if sent and state != "done":
+                button = "Open the game"
+        elif key == "detections" and state == "done":
+            detail = "Boxes confirmed"
+        elif key == "reviewed" and state == "done":
+            detail = "Shots reviewed"
+        elif key == "stats" and state == "done":
+            detail = "Box score ready"
+        url = step_url(key, stem) if stem else "settings.html#add-game"
+        if key == "downloads" and state != "done" and video["state"] in ("waiting", "missing", "failed") and not video.get("script_set"):
+            url = "settings.html#add-game"
+        steps.append({"key": key, "number": number, "label": label, "state": state, "detail": detail, "url": url, "button": button})
+    return steps
+
+
+def status_of(steps, video, drive):
+    """The schedule's status label and its colour kind ("grey" | "red" | "blue" | "amber" | "green")."""
+    current = next((step for step in steps if step["state"] == "current"), None)
+    if current is None:
+        return "Stats ready", "green", 7
+    key = current["key"]
+    if key == "downloads":
+        if video["state"] == "downloading":
+            return "Downloading", "amber", 1
+        if video["state"] == "failed":
+            return "Download failed", "red", 1
+        if video.get("scheduled"):
+            return "Scheduled", "grey", 1
+        return "Waiting on video", "grey", 1
+    if key == "court":
+        return "Needs court", "red", 2
+    if key == "colab":
+        state = drive.get("state") or ""
+        if state == "failed" or drive.get("stale"):
+            return "Colab stopped", "red", 3
+        if state in SENT_STATES:
+            return "On Colab", "blue", 3
+        return "Send to Colab", "red", 3
+    if key == "detections":
+        return "Needs detection check", "red", 4
+    if key == "reviewed":
+        return "Shots to review", "amber", 5
+    return "Stats pending", "grey", 6
+
+
+def one(row, drive=None):
+    """One game's pipeline from an api_process ROW (or a pending fixture row with "stem": None)."""
+    stem = row.get("stem") or row.get("pending_stem") or ""
+    drive = drive if drive is not None else (row.get("drive_full") or row.get("drive") or {})
+    video = downloader.status(stem) if stem else downloader.view("", None, None, 0)
+    if not row.get("stem") and video["state"] == "missing" and is_future(row.get("date")):
+        # A fixture for a game not played yet: nothing to download until then.
+        video = dict(video, scheduled=True, words="Scheduled", message="Not played yet: the video comes after the game")
+    steps = steps_of(row, video, drive)
+    label, kind, current = status_of(steps, video, drive)
+    step = steps[current - 1] if current <= 6 else steps[-1]
+    result = row.get("result")
+    score = f"{row.get('score_us')}–{row.get('score_them')}" if row.get("score_us") is not None and row.get("score_them") is not None else ""
+    title = (row.get("title") or api_process.game_title(row)) if row.get("stem") else f"vs {row.get('opponent') or '?'}"
+    return {"stem": row.get("stem"), "pending_stem": stem if not row.get("stem") else None, "title": title,
+            "opponent": row.get("opponent") or "", "opponent_id": row.get("opponent_id"), "date": row.get("date") or "",
+            "date_words": fmt_day(row.get("date")), "date_is_guess": bool(row.get("date_is_guess")), "home": row.get("home"),
+            "result": result, "score": score, "result_words": f"{result} {score}".strip() if result else "",
+            "season_id": row.get("season_id"), "season_name": row.get("season_name") or "", "squad": row.get("squad") or "",
+            "steps": steps, "current": current, "done": current == 7, "status_label": label, "status_kind": kind,
+            "video": video, "next": {"label": step["label"], "button": step["button"], "url": step["url"], "detail": step["detail"]},
+            "length_words": row.get("length_words") or "", "size_words": video.get("size_words") or row.get("size_words") or "",
+            "court_marked": bool(row.get("court_marked")), "drive": {key: drive.get(key) for key in api_process.DRIVE_KEYS}}
+
+
+def game_pipeline(stem):
+    """One game by its stem (a video in the clips folder, or a pending download's expected name). None when neither."""
+    groups, rows = api_process.game_rows(keep_drive=True)
+    row = next((r for r in rows if r["stem"] == stem), None)
+    if row is not None:
+        return one(row)
+    for pending in pending_rows(groups):
+        if pending["pending_stem"] == stem:
+            return one(pending)
+    return None
+
+
+def pending_rows(groups):
+    """The scheduled games that have no video yet, as rows: each waits for its download (downloader.expected_stem)."""
+    found = []
+    for group in groups["seasons"]:
+        try:
+            schedule = library.schedule_rows(group["id"])
+        except library.Problem:
+            continue
+        for row in schedule:
+            if row.get("stem") or not row.get("date"):
+                continue
+            found.append(dict(row, pending_stem=downloader.expected_stem(row.get("opponent") or "Game", row["date"]),
+                              season_name=group["name"], court_marked=False, drive={}, title=f"vs {row.get('opponent') or '?'}"))
+    return found
+
+
+def all_games():
+    """Every game that is not a test clip, newest first, plus the scheduled games waiting for a video."""
+    groups, rows = api_process.game_rows(keep_drive=True)
+    games = [one(row) for row in rows if not row.get("test_clip")]
+    games += [one(row) for row in pending_rows(groups)]
+    # Newest first; the fixtures not played yet ("Scheduled") after every game that has or awaits a video.
+    games.sort(key=lambda game: (game["date"] or "", game["stem"] or game["pending_stem"] or ""), reverse=True)
+    games.sort(key=lambda game: bool(game["video"].get("scheduled")))
+    return groups, rows, games
+
+
+def current_game(games):
+    """The game the Home strip is about: the newest game with a video that needs the coach (its step is past the
+    download); else the newest game whose download failed or waits with no command set; else the newest game with a
+    video not done; else the newest game not done; else the newest game."""
+    todo = [game for game in games if not game["done"]]
+    with_video = [game for game in todo if game["stem"]]
+    needs_me = [game for game in with_video if game["current"] != 1]
+    stuck = [game for game in todo if game["video"]["state"] == "failed"
+             or (game["video"]["state"] == "waiting" and not game["video"].get("script_set"))]
+    for pool in (needs_me, stuck, with_video, todo, games):
+        if pool:
+            return pool[0]
+    return None
+
+
+def next_up(game):
+    """The one card with one action: what to do next and where."""
+    if game is None:
+        return {"title": "Add the first game", "words": "Add a game in Settings; its video is fetched by itself.", "button": "Add a game",
+                "url": "settings.html#add-game", "stem": None}
+    step = game["steps"][game["current"] - 1] if game["current"] <= 6 else None
+    who = game["opponent"] or game["title"]
+    when = " · ".join(part for part in [game["date_words"], "Home" if game["home"] is True else "Away" if game["home"] is False else ""] if part)
+    if step is None:
+        return {"title": f"{who}: stats are ready", "words": when, "button": "Open stats", "url": game["next"]["url"], "stem": game["stem"]}
+    titles = {"downloads": f"Waiting for the video of {who}", "court": f"Mark the court for {who}", "colab": f"Get {who} through Colab",
+              "detections": f"Check the detections for {who}", "reviewed": f"Review the shots of {who}", "stats": f"Build the stats for {who}"}
+    title = titles[step["key"]]
+    if step["key"] == "downloads" and game["video"]["state"] == "downloading":
+        title = f"Downloading the video of {who} · {int(game['video']['percent'] or 0)}%"
+    elif step["key"] == "downloads" and game["video"]["state"] == "failed":
+        title = f"The download of {who} failed"
+    return {"title": title, "words": " · ".join(part for part in [when, step["detail"]] if part), "button": step["button"],
+            "url": step["url"], "stem": game["stem"] or game["pending_stem"], "step": step["key"]}
+
+
+def summary(games):
+    """The three cards at the top of Home: the season record, the last result, how many games are in the pipeline."""
+    current_id = library.current_season_id()
+    try:
+        schedule = library.schedule_rows(current_id)
+    except library.Problem:
+        schedule = []
+    record = library.record_of(schedule)
+    margins = [row["points_us"] - row["points_them"] for row in schedule if row.get("points_us") is not None and row.get("points_them") is not None]
+    margin = round(sum(margins) / len(margins), 1) if margins else None
+    season = library.load_seasons()["seasons"].get(current_id, {})
+    scored = [row for row in schedule if row.get("points_us") is not None and row.get("points_them") is not None]
+    points = {"for": sum(row["points_us"] for row in scored), "against": sum(row["points_them"] for row in scored), "games": len(scored)}
+    played = [game for game in games if game["result"]]
+    last = played[0] if played else None
+    in_pipeline = [game for game in games if not game["done"]]
+    counts = {}
+    for game in in_pipeline:
+        counts[game["status_label"]] = counts.get(game["status_label"], 0) + 1
+    breakdown = " · ".join(f"{count} {label[0].lower() + label[1:]}" for label, count in counts.items())
+    return {"season": {"id": current_id, "name": season.get("name", ""), "record": record["text"], "games": len(schedule),
+                       "margin": margin, "margin_words": (f"{'+' if margin > 0 else ''}{margin} avg margin" if margin is not None else ""),
+                       "points": points},
+            "last": {"words": last["result_words"], "opponent": last["opponent"], "date_words": last["date_words"], "stem": last["stem"],
+                     "url": f"game.html?game={last['stem']}" if last["stem"] else "season.html"} if last else None,
+            "pipeline": {"count": len(in_pipeline), "words": breakdown, "counts": counts}}
+
+
+def home():
+    """Everything the Home page shows in one answer."""
+    groups, rows, games = all_games()
+    game = current_game(games)
+    return {"games": games, "current": game["stem"] or game["pending_stem"] if game else None, "current_game": game,
+            "next_up": next_up(game), "summary": summary(games), "downloading": any(g["video"]["active"] for g in games),
+            "waiting": any(g["video"]["state"] in ("waiting", "queued") for g in games),
+            "new_videos": api_process.new_videos(rows), "clips_folder": groups["clips_folder"], "clips_warnings": groups["clips_warnings"],
+            "colab": colab_line(games), "colab_url": drive_link.PROCESS_NOTEBOOK_URL}
+
+
+def colab_line(games):
+    """The footer line: what Colab is doing now, or the last game it finished."""
+    for game in games:
+        state = (game["drive"] or {}).get("state")
+        if state == "running":
+            return {"words": f"Colab is working on {game['opponent'] or game['title']}: {game['steps'][2]['detail']}", "kind": "blue",
+                    "url": f"game.html?game={game['stem']}", "button": "Open the game"}
+        if state == "failed" or (game["drive"] or {}).get("stale"):
+            return {"words": f"Colab stopped on {game['opponent'] or game['title']}: {game['steps'][2]['detail']}", "kind": "red",
+                    "url": f"game.html?game={game['stem']}", "button": "Open the game"}
+    for game in games:
+        if game["steps"][2]["state"] == "done" and not game["done"]:
+            return {"words": f"Colab finished {game['opponent'] or game['title']} · {game['next']['label']} is next", "kind": "green",
+                    "url": game["next"]["url"], "button": game["next"]["button"]}
+    return {"words": "Colab is idle. A game goes to Colab once its court is marked.", "kind": "grey", "url": None, "button": None}
+
+
+def side():
+    """The small lines at the foot of the sidebar: the season and its record (cheap: no Drive, no pipeline)."""
+    current_id = library.current_season_id()
+    season = library.load_seasons()["seasons"].get(current_id, {})
+    try:
+        record = library.record_of(library.schedule_rows(current_id))["text"]
+    except library.Problem:
+        record = ""
+    return {"season": season.get("name", ""), "record": record}

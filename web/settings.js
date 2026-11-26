@@ -1,7 +1,39 @@
-/* The Settings screen: school branding, storage, Google Drive folder, Colab, processing (court size, where to run,
+/* The Settings screen: "Add a game" (the manual fallback, and where a game's details are edited: the form's code is
+   game_rows.js), the download command, school branding, storage, Google Drive folder, Colab, processing (court size,
    the detector model), this season's roster, the play types, and "Check everything". */
 
-renderHeader('');
+renderHeader('settings');
+
+
+/* ---- Add a game: the panel of game_rows.js, plus "New videos downloaded" ---- */
+
+// The videos in the clips folder that are not a game yet (GET /api/pipeline new_videos): a click fills the form.
+async function showNewVideos() {
+  let reply;
+  try { reply = await api('/api/pipeline'); } catch (problem) { return; }
+  GameRows.clipsFolder = reply.clips_folder || '';
+  byId('clips-folder').textContent = GameRows.clipsFolder;
+  GameRows.nameGuesses = {};
+  (reply.new_videos || []).forEach(function (item) { GameRows.nameGuesses[item.stem] = { opponent: item.opponent_guess, date: item.date_guess }; });
+  const holder = byId('new-videos');
+  const items = reply.new_videos || [];
+  holder.hidden = !items.length;
+  if (!items.length) { holder.replaceChildren(); return; }
+  holder.replaceChildren(
+    el('div', { class: 'label', style: 'margin-top: 6px' }, 'New videos downloaded, not a game yet'),
+    el('div', { class: 'row', style: 'gap: 8px; margin-top: 6px' }, items.map(function (item) {
+      return el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: function () { openAddPanel(item.stem); } },
+                (item.opponent_guess ? 'vs ' + item.opponent_guess + (item.date_guess ? ' · ' + fmtDate(item.date_guess) : '') : item.stem) + ' · ' + item.size_words);
+    })));
+}
+
+function wireAddGame() {
+  GameRows.allowNoVideo = true;
+  GameRows.reload = showNewVideos;
+  wireAddPanel();
+  const wanted = urlParam('game');
+  showNewVideos().then(function () { return openAddPanel(wanted, { quiet: !wanted && location.hash !== '#add-game' }); }).catch(function () {});
+}
 
 
 /* ---- School ---- */
@@ -35,7 +67,7 @@ async function sendLogo(file) {
     if (!reply.ok) throw new Error((data && data.detail) || 'The logo could not be saved.');
     showLogo(data.logo_url);
     toast('Logo saved. It shows on every screen from now on.', 'good');
-    renderHeader('');
+    renderHeader('settings');
   });
   if (word) word.textContent = 'LOGO';
 }
@@ -156,6 +188,7 @@ async function showSettings() {
   byId('drive-folder').value = settings.drive_folder;
   byId('drive-path').value = settings.drive_folder_path || '';
   byId('drive-delete').checked = settings.drive_delete_after;
+  byId('download-script').value = settings.download_script || '';
   showModels(settings.models || [], settings.detector_model);
   showDriveCheck(settings.drive || { ok: true, path: '', message: '', entries: [] });
 }
@@ -171,13 +204,14 @@ async function saveAll() {
       drive_folder_path: byId('drive-path').value.trim(),
       drive_delete_after: byId('drive-delete').checked,
       detector_model: byId('detector-model').value,
+      download_script: byId('download-script').value.trim(),
     });
     showDriveCheck(reply.drive);
     byId('drive-path').value = reply.drive_folder_path || '';
     showDriveStatus();
     await putJSON('/api/settings/school', { school_name: byId('school-name').value, mascot: byId('team-name').value });
     toast('Settings saved.', 'good');
-    renderHeader('');
+    renderHeader('settings');
   });
   button.disabled = false;
 }
@@ -297,6 +331,7 @@ byId('plays-save').addEventListener('click', savePlayTypes);
 byId('check-all').addEventListener('click', checkEverything);
 wireLogoDrop();
 wireSideNav();
+wireAddGame();
 showSchool().catch(function (problem) { toast(problem.message, 'bad'); });
 showStorage();
 showSettings().catch(function (problem) { toast(problem.message, 'bad'); });

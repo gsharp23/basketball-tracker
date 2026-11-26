@@ -14,9 +14,9 @@
 <main class="page">
   <div class="page-head">
     <div class="head-text">
-      <a href="index.html" class="back-link">← Start page</a>
+      <a href="home.html" class="back-link">← Home</a>
       <h1 class="title">Settings</h1>
-      <div class="subtitle">The school, where the files live, Google Drive and Colab, processing, this season's roster.</div>
+      <div class="subtitle">Add a game by hand, how videos are downloaded, the school, where the files live, Google Drive and Colab, processing, this season's roster.</div>
     </div>
     <div class="head-side">
       <button class="btn btn-red" id="save-all" type="button">Save settings</button>
@@ -25,7 +25,9 @@
 
   <div class="two-col">
     <nav class="side-nav" aria-label="Settings sections" id="side-nav">
-      <a href="#school" class="on">School</a>
+      <a href="#add-game" class="on">Add a game</a>
+      <a href="#downloads">Downloads</a>
+      <a href="#school">School</a>
       <a href="#storage">Storage</a>
       <a href="#drive">Google Drive</a>
       <a href="#colab">Colab</a>
@@ -35,6 +37,57 @@
       <a href="#about">About</a>
     </nav>
     <div class="col-main stack" style="gap: 20px">
+
+      <!-- "Add a game": the manual fallback, and the one place a game's details are edited (?game=<stem>#add-game).
+           The form's code is game_rows.js (the ids are its). Saving posts to /api/pipeline/add: a game with a video
+           goes to Mark the court; a game without one goes on the schedule and its download starts that moment. -->
+      <section id="add-game" class="card" data-panel="add">
+        <div class="card-head middle">
+          <div class="stack" style="gap: 4px">
+            <span class="chip chip-grey" style="align-self: flex-start">Not a pipeline step</span>
+            <h2 class="card-title" id="add-title">Add a game</h2>
+            <div class="hint" id="add-words">Use this only if a game isn't picked up automatically. Once added, it goes to Downloads and then straight to Mark the court.</div>
+          </div>
+          <a class="btn btn-outline btn-sm" href="home.html" id="add-close">Back to Home</a>
+        </div>
+        <div id="add-panel">
+          <form id="assign-form" class="stack" style="gap: 14px">
+            <div class="form-grid">
+              <div class="field"><label for="assign-opponent">Opponent</label><input id="assign-opponent" type="text" list="team-names" maxlength="60" placeholder="Who the game is against"><datalist id="team-names"></datalist></div>
+              <div class="field"><label for="assign-date">Game date</label><input id="assign-date" type="date"></div>
+              <div class="field"><label>Home or away</label>
+                <div class="segment" id="assign-home"><button type="button" data-home="true">Home</button><button type="button" data-home="false">Away</button></div>
+              </div>
+              <div class="field"><label for="assign-season">Season</label><select id="assign-season"></select></div>
+              <div class="field"><label for="assign-squad">Squad</label>
+                <select id="assign-squad" class="input"><option value="">Not set</option><option value="black">Black</option><option value="red">Red</option></select>
+              </div>
+              <div class="field"><label for="assign-game">Video</label><select id="assign-game"></select>
+                <span class="hint">Leave it on "No video yet" and the video is downloaded by itself (or picked up from the nightly download). A file already in the clips folder (<code id="clips-folder">...</code>) can be chosen here; <button class="btn btn-light btn-sm" id="add-refresh" type="button">Refresh</button> reads the folder again.</span></div>
+              <div class="field"><label for="assign-us">Final score (us – them), optional</label>
+                <div class="score-row"><input id="assign-us" class="input" type="text" inputmode="numeric" placeholder="Us"><span>–</span><input id="assign-them" class="input" type="text" inputmode="numeric" placeholder="Them"></div>
+              </div>
+              <label class="check check-box" style="align-self: end"><input type="checkbox" id="assign-test">This is a test clip (never in the stats)</label>
+            </div>
+            <div class="row">
+              <button class="btn btn-red btn-big" type="submit" id="assign-save">Add game and mark the court</button>
+              <span class="hint">A new opponent name makes a team on the Teams screen. Which jersey colour is us is chosen on the game's own page.</span>
+            </div>
+          </form>
+        </div>
+        <!-- The videos in the clips folder that are not a game yet (the nightly download): one click fills the form. -->
+        <div id="new-videos" hidden></div>
+      </section>
+
+      <section id="downloads" class="card">
+        <div class="card-head middle">
+          <h2 class="card-title">Downloads</h2>
+          <span class="card-note">How a game's video reaches the laptop</span>
+        </div>
+        <div class="note">A game video is fetched the moment the game is added. If it is already in the clips folder it counts as uploaded at once. Otherwise the command below is run with the game's opponent, date and where to save the file; its "NN%" lines become the progress bar. With no command, the game waits for the nightly download.</div>
+        <div class="field"><label for="download-script">Download command</label><input id="download-script" type="text" placeholder="python3 /home/you/download_game.py --opponent {opponent} --date {date} --dest {dest}">
+          <span class="hint">Words in braces are filled in: {opponent}, {date} (YYYY-MM-DD), {dest} (the file to write, in the clips folder), {stem}. A command without them gets <code>--opponent X --date Y --dest Z</code> added. Saved with Save settings.</span></div>
+      </section>
 
       <section id="school" class="card">
         <div class="card-head"><h2 class="card-title">School</h2><span class="card-note">Kept on this laptop only</span></div>
@@ -158,6 +211,7 @@
   </div>
 </main>
 <script src="app.js"></script>
+<script src="game_rows.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

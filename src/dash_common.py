@@ -74,6 +74,7 @@ DEFAULT_SETTINGS = {
                                         # (for example /mnt/g/My Drive/Hoops Tracker); "" = not connected
     "drive_delete_after": True,
     "detector_model": "player_detector.pt",   # the model file in models/ the pipeline finds players with
+    "download_script": "",              # the command that fetches a game's video (downloader.py); "" = wait for the nightly download
 }
 
 
@@ -477,6 +478,7 @@ def save_settings(changes):
     settings["drive_folder"] = str(settings["drive_folder"]).strip() or DEFAULT_SETTINGS["drive_folder"]
     settings["drive_folder_path"] = check_drive_folder(settings["drive_folder_path"])["path"]
     settings["detector_model"] = check_model_name(settings["detector_model"])
+    settings["download_script"] = str(settings["download_script"] or "").strip()
     DASH_DIR.mkdir(exist_ok=True)
     # Keys another part of the tool keeps in the same file (the Drive link, for one) are left as they are.
     saved = read_json(DASH_DIR / "settings.json", {})

@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Games · Hoops Tracker</title>
+<title>Full schedule · Hoops Tracker</title>
 <style>
-  #season-groups td:first-child { font-weight: 700; }
-  #season-groups td { vertical-align: middle; }
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .filters .legend { margin-left: auto; }
 </style>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700;800&family=Barlow+Condensed:ital,wght@1,800&display=swap">
 <link rel="icon" href="/favicon.svg">
 <link rel="stylesheet" href="app.css">
 </head>
@@ -16,76 +16,54 @@
 <div class="train-shell">
   <aside class="side-bar" id="side-bar"></aside>
   <main class="train-main">
-  <div class="page-head">
+  <div class="page-head middle">
     <div class="head-text">
-      <h1 class="title">Games</h1>
-      <div class="subtitle" id="games-line">Every game video you have added.</div>
+      <h1 class="title title-small">Full schedule</h1>
+      <div class="subtitle" id="games-line">Every game, with where it is in the pipeline.</div>
     </div>
     <div class="head-side">
-      <div class="chips" id="chips">
-        <button type="button" data-filter="all" class="on">All</button>
-        <button type="button" data-filter="mine">Needs something from me</button>
-        <button type="button" data-filter="done">Has results</button>
-      </div>
-      <button class="btn btn-outline" id="refresh" type="button">Refresh</button>
-      <button class="btn btn-yellow" id="add-game" type="button">+ Add a game</button>
+      <button class="btn btn-outline btn-sm" id="refresh" type="button">Refresh</button>
+      <a class="btn btn-outline btn-sm" href="home.html">Back to Home</a>
     </div>
   </div>
 
-  <!-- "Add a game": the one place a game is added. The plain steps and the form that puts a video in a season;
-       every other screen links here (games.html#add, or ?game=<stem>#edit for one game). The code is game_rows.js. -->
-  <section class="card" id="add-panel" hidden>
-    <div class="card-head middle">
-      <h2 class="card-title">Add a game</h2>
-      <button class="btn btn-light btn-sm" id="add-close" type="button">Close</button>
-    </div>
-    <ol class="steps-list">
-      <li>The nightly download already puts the game videos in this folder: <code id="clips-folder">...</code>. A video you downloaded by hand goes there too (paste that into the address bar of Windows Explorer; a season folder inside it, like <code>2025-2026</code>, is fine). Then press <button class="btn btn-light btn-sm" id="add-refresh" type="button">Refresh</button> and the video appears in the list below.</li>
-      <li>Choose it, name the opponent, say home or away and the date, and save. A file named like <code>Crossroads-Christian_2026-11-17.mp4</code> fills the opponent and the date in for you. The final score can be typed now or after the game is watched.</li>
-      <li>Saving a new game opens its page at the next step: mark the court. Then Send to Colab.</li>
-    </ol>
-    <form id="assign-form" class="stack" style="gap: 14px">
-      <div class="form-grid">
-        <div class="field"><label for="assign-game">Game (the video file)</label><select id="assign-game"></select></div>
-        <div class="field"><label for="assign-season">Season</label><select id="assign-season"></select></div>
-        <div class="field"><label for="assign-opponent">Opponent</label><input id="assign-opponent" type="text" list="team-names" maxlength="60" placeholder="Who the game was against"><datalist id="team-names"></datalist></div>
-        <div class="field"><label for="assign-date">Date</label><input id="assign-date" type="date"></div>
-        <div class="field"><label>Home or away</label>
-          <div class="segment" id="assign-home"><button type="button" data-home="true">Home</button><button type="button" data-home="false">Away</button></div>
-        </div>
-        <div class="field"><label for="assign-us">Final score (us – them)</label>
-          <div class="score-row"><input id="assign-us" class="input" type="text" inputmode="numeric" placeholder="Us"><span>–</span><input id="assign-them" class="input" type="text" inputmode="numeric" placeholder="Them"></div>
-        </div>
-        <div class="field"><label for="assign-squad">Squad</label>
-          <select id="assign-squad" class="input"><option value="">Not set</option><option value="black">Black</option><option value="red">Red</option></select>
-        </div>
-        <label class="check check-box" style="align-self: end"><input type="checkbox" id="assign-test">This is a test clip (never in the stats)</label>
-      </div>
-      <div class="row">
-        <button class="btn btn-red" type="submit" id="assign-save">Save the game</button>
-        <span class="hint">A new opponent name makes a team on the Teams screen. Which jersey colour is us is chosen on the game's own page.</span>
-      </div>
-    </form>
-  </section>
+  <!-- The season at a glance: the record, the points, how many games are in the pipeline, the video coming in. -->
+  <div class="sum-cards" id="sum-cards">
+    <section class="card sum-card"><div class="eyebrow">Season record</div><div class="sum-value">…</div><div class="sum-line"></div></section>
+    <section class="card sum-card"><div class="eyebrow">Points</div><div class="sum-value">…</div><div class="sum-line"></div></section>
+    <section class="card sum-card"><div class="eyebrow">In pipeline</div><div class="sum-value">…</div><div class="sum-line"></div></section>
+    <section class="card sum-card"><div class="eyebrow">Incoming video</div><div class="sum-value">…</div><div class="sum-line"></div></section>
+  </div>
 
-  <div class="callout callout-red" id="colab-note" hidden></div>
   <!-- a video in a season folder (clips\2025-2026) with the same name as one in the clips folder itself: left out -->
   <div class="callout" id="clips-note" hidden></div>
 
   <!-- "New videos downloaded": the videos in the clips folder (the nightly download, or one saved by hand) that are
-       not added as a game yet, newest first; "Add this game" opens the panel above with the video chosen and the
-       opponent and date read from the file's name. Hidden when there is none. Drawn by games.js. -->
+       not added as a game yet, newest first; "Add this game" opens Settings > Add a game with the video chosen and the
+       opponent and date read from the file's name. Hidden when there is none. -->
   <section class="card" id="new-videos" hidden></section>
 
-  <!-- one card per season, then the games in no season -->
-  <div class="stack" id="season-groups" style="gap: 22px">
-    <div class="hint">Reading the games...</div>
+  <div class="filters">
+    <div class="chips" id="chips"></div>
+    <div class="legend">
+      <span><span class="dots"><i class="done"></i><i class="current"></i><i></i><i></i><i></i><i></i></span></span>
+      <span>Downloads · Court · Colab · Detections · Reviewed · Stats</span>
+    </div>
   </div>
-  <div class="small muted">Send to Colab appears once the court is marked; Steps opens Process a game with that game already picked. Edit is the game's name, date and video file; a game that is processing cannot be edited.</div>
+
+  <section class="card">
+    <div class="table-wrap">
+      <table class="table sched-table" id="schedule">
+        <thead><tr><th>Date</th><th>Opponent</th><th>Location</th><th>Result</th><th>Progress</th><th>Video</th><th>Status</th><th>Next</th></tr></thead>
+        <tbody id="schedule-rows"><tr><td colspan="8" class="hint">Reading the games...</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+  <div class="small muted">The downloads land here by themselves. A game whose video has a different name than expected shows under "New videos downloaded": press Add this game. Edit a game's details from its row's Edit link (Settings).</div>
   </main>
 </div>
 <script src="app.js"></script>
-<script src="game_rows.js"></script>
+<script src="sched.js"></script>
 <script src="games.js"></script>
 </body>
 </html>

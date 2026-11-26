@@ -45,6 +45,46 @@ The Add panel's step 1 now says the nightly download already puts videos in this
 hand goes there too (a season folder inside it is fine), then Refresh. Nothing camera-specific was written: the app
 only reads the folder.
 
+## The download step (v2, phase 1)
+
+Home shows every game's six steps: **Downloads → Mark the court → Colab processing → Check detections → Reviewed →
+Stats** (`src/pipeline.py`, `GET /api/pipeline`; each step's state is read from files that already exist: the video,
+the court files, the stages of `main.py`, the flags `detections_checked.json` and `review_done.json`, `stats.json`).
+The first step is automatic. There is no Download button anywhere.
+
+**Where a game's video comes from** (`src/downloader.py`, in this order):
+
+1. **It is already in the clips folder** (`E:\hoops-videos`, or a season folder one level down): the nightly download,
+   or a file saved there by hand. The step is done at once: the pill says **Uploaded** with the file's size.
+2. **A download command is set** in Settings › Downloads (`download_script` in the settings store). The moment a game
+   is added it is run once, in the background, with the opponent, the date and where to write the file:
+   `{opponent}`, `{date}`, `{dest}` and `{stem}` in the command are filled in; a command without them gets
+   `--opponent X --date Y --dest Z` added. Any `NN%` in its output becomes the progress; without one, the size of the
+   file it writes (or `<file>.part`) against a `Content-Length: N` or `total N` line it printed. The pill says
+   **Downloading 64%** with a thin bar; Home asks every 2 seconds while anything downloads. The command must leave the
+   file at `{dest}` (`E:\hoops-videos\<Opponent-Name>_<YYYY-MM-DD>.mp4`), or anywhere in the clips folder under that name.
+3. **Neither**: the game **waits** for the nightly download, and the pill says so ("no download command set in
+   Settings" when that is why). Every minute, and whenever a page asks, the app looks whether the file has turned up.
+
+The state lives in the game's own folder, `data/<stem>/download.json` (`state`: queued, downloading, done, failed,
+waiting; `percent`, `bytes`, `total`, `error`, `started`, `finished`, the command that ran), so a dashboard restart
+loses nothing: a download that was cut short is said to be interrupted and started again when a command is set.
+Once the video is there the game's current step is **Mark the court**.
+
+**Adding a game** is in Settings › Add a game (`settings.html#add-game`), the manual fallback: opponent, game date,
+home or away, season, squad, and the video: "No video yet" (the download fetches it) or a file already in the
+clips folder (the "New videos downloaded" list, on the full schedule and in Settings, fills the form from the file's
+name). Saving posts to `POST /api/pipeline/add`, the one add-game call: with a video it saves the game's info as
+before (`library.save_game_info`, the same as `PUT /api/games/<stem>/info`) and the download settles at once;
+without one it puts the game on the season's schedule (`library.add_fixture`) and starts the download for
+`<Opponent-Name>_<YYYY-MM-DD>` that moment. When the file arrives the fixture takes the video and the game's info
+is filled in from it. If the nightly download names the file differently, it shows under "New videos downloaded";
+"Add this game" with the same opponent and date links it to the waiting fixture.
+
+Old addresses keep working: `/` and `index.html` open Home, `dashboard.html` opens Home, `process.html?game=<stem>`
+opens that game's page (its checklist is the Colab step), `games.html#add` and `games.html?game=<stem>#edit` open
+Settings › Add a game.
+
 ## Which button sends to Colab
 
 | Before | After |
