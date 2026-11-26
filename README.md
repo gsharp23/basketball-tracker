@@ -1367,3 +1367,15 @@ folders inside the project.
 
 The number reader (EasyOCR) downloads its two model files (about 100 MB) to
 `models/easyocr` the first time jersey reading runs.
+
+## v2, phase 1: dark theme, one sidebar, Home and the download step
+
+Home (`web/home.html`, served at `/`) shows the season at a glance, the six-step pipeline of the current game
+(Downloads → Mark the court → Colab processing → Check detections → Reviewed → Stats, `src/pipeline.py`,
+`GET /api/pipeline`), one Next up action and the schedule of every game with its video pill and status; Games
+(`web/games.html`) is the full schedule. The sidebar is the same on every screen (Home, Games under it, Stats, Training,
+Settings); the Tag shots screen keeps a slim top bar so its frame stays full width. Adding a game lives in
+Settings › Add a game (`POST /api/pipeline/add`), and a game's video is downloaded the moment it is added
+(`src/downloader.py`, the "download_script" setting; see docs/workflow.md, "The download step"). `dashboard.html`
+and `process.html` redirect (Home, the game's page); `games.html#add` opens Settings › Add a game. The rows above
+that describe the old Dashboard and Process a game screens are history.

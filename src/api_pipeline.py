@@ -16,6 +16,8 @@ settings.html#add-game).
                                            download would give it. Returns {"stem", "video", "new_game", "download", "next"}.
     GET  /api/pipeline/{stem}              one game's pipeline (404 when there is no such game)
 """
+import threading
+
 from fastapi import APIRouter, HTTPException
 
 import downloader
@@ -25,7 +27,8 @@ import pipeline
 router = APIRouter(prefix="/api/pipeline")
 
 # The downloads that were cut short last time start again, and a sweep looks for arrived videos every minute.
-router.add_event_handler("startup", downloader.resume)
+# In a thread: the clips folder is on a slow drive and the dashboard must answer at once.
+router.add_event_handler("startup", lambda: threading.Thread(target=downloader.resume, daemon=True, name="download_resume").start())
 
 
 def guard(action):
