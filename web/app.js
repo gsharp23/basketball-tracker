@@ -172,13 +172,19 @@ function el(tag, attrs, children) {
   return node;
 }
 
-// An inline stroke icon (no image files in the repo). name: 'arrow', 'plus', 'back', 'play', 'gear'.
+// An inline stroke icon (no image files in the repo). name: 'arrow', 'plus', 'back', 'play', 'gear', 'home', 'bars',
+// 'check-square', 'list', 'check'.
 function icon(name, size, colour) {
   const paths = {
     arrow: '<path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path>',
     plus: '<path d="M12 5v14"></path><path d="M5 12h14"></path>',
     back: '<path d="M19 12H5"></path><path d="M11 18l-6-6 6-6"></path>',
     play: '<path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none"></path>',
+    home: '<path d="M3 11l9-8 9 8"></path><path d="M5 10v10h5v-6h4v6h5V10"></path>',
+    bars: '<path d="M4 20V10"></path><path d="M10 20V4"></path><path d="M16 20v-7"></path><path d="M22 20H2"></path>',
+    'check-square': '<rect x="3" y="3" width="18" height="18" rx="3"></rect><path d="M8 12l3 3 5-6"></path>',
+    list: '<path d="M8 6h13"></path><path d="M8 12h13"></path><path d="M8 18h13"></path><path d="M3 6h.01"></path><path d="M3 12h.01"></path><path d="M3 18h.01"></path>',
+    check: '<path d="M5 12l5 5 9-10"></path>',
     gear: '<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path>',
   };
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -269,26 +275,41 @@ function withGame(page, name) { return withParams(page, { game: name || urlParam
 function withSeason(page, id) { return withParams(page, { season: id || urlParam('season') || remembered('season') }); }
 function withTeam(page, id) { return withParams(page, { team: id || urlParam('team') }); }
 
-/* ---- the brand block, shared by the header and the sidebar ---- */
+/* ---- the brand block, shared by the top bar and the sidebar ---- */
 
-function brandBlock(areaWords) {
-  const logo = el('span', { class: 'brand-logo' }, 'LOGO');
-  const words = el('span', { class: 'brand-words' }, [el('span', { class: 'brand-name' }, 'HOOPS TRACKER'), el('span', { class: 'brand-area' }, areaWords)]);
-  api('/api/branding').then(function (info) {
-    if (info.logo_url) {
-      logo.className = 'brand-logo has-logo';
-      logo.replaceChildren(el('img', { src: info.logo_url, alt: 'school logo' }));
-    }
-  }).catch(function () {});
-  return el('a', { class: 'brand', href: 'index.html' }, [logo, words]);
+// The emblem is web/img/emblem.png, served at /img/emblem.png and never tracked by git (pictures stay out of the
+// repo). When it is missing the picture hides itself and the words stand alone.
+const TEAM_WORDS = 'Our team';
+
+function brandBlock() {
+  const emblem = el('img', { class: 'brand-emblem', src: '/img/emblem.png', alt: '' });
+  emblem.addEventListener('error', function () { emblem.remove(); });
+  const area = el('span', { class: 'brand-area' }, TEAM_WORDS);
+  const words = el('span', { class: 'brand-words' }, [el('span', { class: 'brand-name' }, 'HOOPS TRACKER'), area]);
+  if (!STATIC) {
+    api('/api/branding').then(function (info) {
+      const said = [info.school_name, info.mascot].filter(Boolean).join(' ');
+      if (said) area.textContent = said;
+    }).catch(function () {});
+  }
+  return el('a', { class: 'brand', href: 'home.html' }, [emblem, words]);
 }
 
-/* ---- Game analysis: the header ---- */
+/* ---- the one nav: Home (Games under it), Stats, Training, Settings ---- */
 
-const NAV_LINKS = [['seasons', 'Season', 'season.html'], ['teams', 'Teams', 'teams.html'], ['players', 'Players', 'players.html']];
+// [id, words, page, icon]. Games is a sub-item of Home (the full schedule, where downloads appear).
+const SIDEBAR_TABS = [['home', 'Home', 'home.html', 'home'], ['games', 'Games', 'games.html', null],
+                      ['stats', 'Stats', 'season.html', 'bars'], ['training', 'Training', 'improve.html', 'check-square']];
+// Which tab a screen lights: the option screens of Training, the stats screens, the old names.
+const SIDEBAR_ALIASES = { dashboard: 'home', process: 'home', improve: 'training', overview: 'training', upload: 'training',
+                          annotate: 'training', dataset: 'training', train: 'training', models: 'training', versions: 'training',
+                          seasons: 'stats', season: 'stats', teams: 'stats', players: 'stats', '': 'settings' };
+// Screens that keep the slim top bar instead of the sidebar: the Tag screen needs the whole width for its frame.
+const KEEP_TOP_BAR = /(^|\/)tag\.html$/;
 
-// Fill <header id="site-header"> with the logo, the nav, the search box and "← Start page".
-// `active` marks the screen ('seasons' | 'teams' | 'games' | 'players' | ''). options.search(text) answers typing.
+// The top bar's links (the Tag screen and the read-only copy): the same places as the sidebar.
+const NAV_LINKS = SIDEBAR_TABS.map(function (tab) { return [tab[0], tab[1], tab[2]]; }).concat([['settings', 'Settings', 'settings.html']]);
+
 function staticTrim() {
   // The read-only copy: buttons, forms, edit links and links to screens that are not in the copy go.
   if (!STATIC) return;
@@ -304,58 +325,77 @@ function staticTrim() {
   });
 }
 
-function renderHeader(active, options) {
-  const header = document.getElementById('site-header');
-  if (!header) return;
-  options = options || {};
+// The slim top bar: the brand, the nav links and the search box. Used as it is by the Tag screen and the read-only
+// copy; every other page that has <header id="site-header"> is turned into the sidebar shell (see renderHeader).
+function renderTopBar(header, active, options) {
+  const current = SIDEBAR_ALIASES[active] || active;
   const nav = el('nav', { class: 'nav', 'aria-label': 'Screens' }, NAV_LINKS.map(function (link) {
-    return el('a', { href: link[2], class: link[0] === active ? 'active' : null }, link[1]);
+    return el('a', { href: link[2], class: link[0] === current ? 'active' : null }, link[1]);
   }));
+  const side = el('div', { class: 'header-side' }, [searchBox(options)]);
+  header.replaceChildren(brandBlock(), nav, side);
+  if (STATIC) { setTimeout(staticTrim, 0); new MutationObserver(function () { staticTrim(); }).observe(document.body, { childList: true, subtree: true }); }
+}
+
+function searchBox(options) {
   const search = el('input', { id: 'site-search', class: 'search', type: 'search', placeholder: 'Search games, teams, players' });
   search.addEventListener('input', function () { if (options.search) options.search(search.value.trim()); });
   search.addEventListener('keydown', function (event) {
     if (event.key === 'Enter' && !options.search) location.href = withParams('season.html', {});
   });
-  const side = el('div', { class: 'header-side' }, [
-    el('label', { for: 'site-search', class: 'visually-hidden' }, 'Search'), search,
-    el('a', { href: 'index.html', class: 'start-link' }, '← Start page')]);
-  header.replaceChildren(brandBlock('GAME ANALYSIS'), nav, side);
-  if (STATIC) { side.lastChild.remove(); setTimeout(staticTrim, 0); new MutationObserver(function () { staticTrim(); }).observe(document.body, { childList: true, subtree: true }); }
+  return el('span', { class: 'search-holder' }, [el('label', { for: 'site-search', class: 'visually-hidden' }, 'Search'), search]);
 }
 
-/* ---- Processing & training: the sidebar ---- */
+// Every screen shares the sidebar shell. A page built with <header id="site-header"> + <main class="page"> is
+// rearranged here: the header goes, an <aside id="side-bar"> comes first and the page's own <main> sits beside it.
+// `active` marks the tab ('games', 'seasons', 'teams', 'players', 'settings'...). options.search(text) answers typing
+// (the box then sits at the top of the page).
+function renderHeader(active, options) {
+  options = options || {};
+  const header = document.getElementById('site-header');
+  if (header && (STATIC || KEEP_TOP_BAR.test(location.pathname))) { renderTopBar(header, active, options); return; }
+  if (header) {
+    const main = document.querySelector('main');
+    const shell = el('div', { class: 'train-shell' });
+    const aside = el('aside', { class: 'side-bar', id: 'side-bar' });
+    header.replaceWith(shell);
+    shell.appendChild(aside);
+    if (main) {
+      main.classList.add('train-main');
+      shell.appendChild(main);
+      if (options.search) main.insertBefore(el('div', { class: 'topbar' }, [searchBox(options)]), main.firstChild);
+    }
+  }
+  renderSidebar(active);
+}
 
-// The tabs; the old training screens stay reachable under "Training (old)" until the Improve page replaces them.
-const SIDEBAR_TABS = [['dashboard', 'Dashboard', 'dashboard.html'], ['games', 'Games', 'games.html'],
-                      ['process', 'Process a game', 'process.html'], ['improve', 'Improve the detector', 'improve.html']];
-// The option screens (Upload, Annotate, Dataset, Train and Models) are reached from the Improve page's steps only.
-const SIDEBAR_ALIASES = { overview: 'improve', upload: 'improve', annotate: 'improve', dataset: 'improve', train: 'improve', models: 'improve' };
-
-// Fill <aside id="side-bar"> with the logo, the tabs, the old screens, the detector box and "← Start page".
-// `active` marks the tab ('dashboard' | 'games' | 'process' | 'improve' | 'overview' | 'upload' | ...).
+// Fill <aside id="side-bar">: the emblem and the names, the tabs (Games under Home), then Settings at the foot with
+// the "Add a game manually" fallback and the season line. `active` marks the tab (an alias is fine: 'annotate'
+// lights Training, 'seasons' lights Stats).
 function renderSidebar(active) {
   const aside = document.getElementById('side-bar');
   if (!aside) return;
   const current = SIDEBAR_ALIASES[active] || active;
   const tabs = SIDEBAR_TABS.map(function (link) {
-    return el('a', { href: link[2], class: 'step-link' + (link[0] === current ? ' active' : '') }, link[1]);
+    const sub = link[0] === 'games';
+    return el('a', { href: link[2], class: 'step-link' + (sub ? ' sub' : '') + (link[0] === current ? ' active' : '') },
+              [link[3] ? icon(link[3], 18) : null, link[1]]);
   });
-  // On an option screen, a small line under the tabs says where it belongs.
-  const old = current === 'improve' && active !== 'improve' && active !== 'overview'
-    ? el('div', { class: 'side-sub' }, [el('a', { href: 'improve.html', class: 'step-link sub' }, '← back to the six steps')]) : el('div', {});
-  const box = el('div', { class: 'side-box', id: 'detector-box' }, [
-    el('div', { class: 'side-box-label' }, 'DETECTOR IN USE'),
-    el('div', { class: 'side-box-value' }, '…'),
-    el('div', { class: 'side-box-line' }, '')]);
-  api('/api/process/detector').then(function (info) {
-    box.children[1].textContent = info.label || info.name;
-    box.children[2].textContent = info.built_words + ' · ' + info.score_words;
-  }).catch(function () {
-    box.children[1].textContent = '—';
-    box.children[2].textContent = 'Restart the dashboard to see it.';
-  });
-  aside.replaceChildren(brandBlock('PROCESSING & TRAINING'), ...tabs, old, box, el('div', { class: 'grow' }),
-                        el('a', { href: 'index.html', class: 'start-link' }, '← Start page'));
+  // On an option screen of Training, a small line says where it belongs.
+  const back = current === 'training' && active !== 'improve'
+    ? el('div', { class: 'side-sub' }, [el('a', { href: 'improve.html', class: 'step-link sub' }, '← back to the six steps')]) : null;
+  const season = el('div', { class: 'side-season', id: 'side-season' }, '');
+  if (!STATIC) {
+    api('/api/pipeline/side').then(function (info) {
+      season.replaceChildren(el('b', {}, 'Season ' + seasonName(info.season) + (info.record ? ' · ' + info.record : '')));
+    }).catch(function () {});
+  }
+  const foot = el('div', { class: 'side-foot' }, [
+    el('div', { class: 'side-sub-title' }, 'Settings'),
+    el('a', { class: 'side-card', href: 'settings.html#add-game' }, [el('b', {}, 'Add a game manually'), el('span', {}, 'Fallback if it isn\'t picked up automatically')]),
+    el('a', { href: 'settings.html', class: 'step-link' + (current === 'settings' ? ' active' : '') }, [icon('gear', 18), 'Settings']),
+    season]);
+  aside.replaceChildren(...[brandBlock()].concat(tabs, [back, el('div', { class: 'grow' }), foot]).filter(Boolean));
 }
 
 /* ---- the court drawings: one half court as the shooter sees it, hoop at the top ---- */

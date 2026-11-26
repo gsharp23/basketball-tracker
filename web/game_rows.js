@@ -1,8 +1,10 @@
-/* What the Season page and the Games page share: one game as a table row (date, opponent, result, status,
+/* What the Season page and the Settings page share: one game as a table row (date, opponent, result, status,
    the action to offer), "Send to Colab" (the shared sendGameToColab in app.js, through the Google Drive folder),
    "Redo the stats" (the one job still run on this laptop: seconds, after a roster change), and the "Add a game"
-   panel that puts a video in a season with its opponent, date and score. The panel lives on the Games page only
-   (games.html#add is the one place a game is added); a page without the panel links there instead.
+   panel: opponent, date, home or away, season, squad, and a video from the clips folder or none yet. The panel lives
+   on the Settings page (settings.html#add-game is the one place a game is added or edited: ?game=<stem>#add-game
+   edits one); a page without the panel links there instead. Saving posts to /api/pipeline/add, which saves the
+   game's info and starts its download that moment (a video already in the folder counts as uploaded).
    The rows come from the seasons module (GET /api/seasons/<id>/summary or /api/seasons/games): each row is
    library.game_row() plus status_words, chip, action, progress_words and estimate.
    The page sets GameRows.reload (how it re-reads its data) and GameRows.clipsFolder before using the panel. */
@@ -10,6 +12,7 @@
 const GameRows = {
   reload: async function () {},     // the page re-reads its data (after a run ends, a game is saved...)
   afterSave: null,                  // function (where, stem, saved): what the page does after "Save the game" (null = hide the panel and reload)
+  allowNoVideo: false,              // the Settings page: "No video yet" is a choice, and the download fetches it
   defaultSeason: 'unassigned',      // the season a game is put in unless the coach picks another
   clipsFolder: '',                  // the clips folder as Windows names it, shown in the panel
   allGames: null,                   // GET /api/games, for the panel's list
@@ -41,8 +44,8 @@ function gameLink(row, words, anchor) {
 }
 
 function editLink(row) {
-  // A page without the panel (the Season page) sends the coach to the Games page's, with this game picked.
-  if (!byId('add-panel')) return el('a', { href: withParams('games.html', { game: row.stem }) + '#edit', class: 'small' }, 'Edit');
+  // A page without the panel (the Season page) sends the coach to Settings > Add a game, with this game picked.
+  if (!byId('add-panel')) return el('a', { href: withParams('settings.html', { game: row.stem }) + '#add-game', class: 'small' }, 'Edit');
   return el('a', { href: '#', class: 'small', onclick: function (event) { event.preventDefault(); openAddPanel(row.stem); } }, 'Edit');
 }
 
@@ -267,9 +270,32 @@ function isNewGame(stem) {
   return !!game && !game.info.opponent && game.season_id === 'unassigned' && !game.info.test_clip;
 }
 
+// The words of the panel: "Add a game" for a new one, the game's name when editing (the Settings page's title row).
+function sayPanelTitle(stem, game) {
+  const title = byId('add-title'), words = byId('add-words'), save = byId('assign-save');
+  const editing = !!(game && !isNewGame(stem));
+  if (title) title.textContent = editing ? (game.info.opponent ? 'vs ' + game.info.opponent : stem) + (game.info.date && !game.info.date_is_guess ? ' · ' + fmtDate(game.info.date) : '') : 'Add a game';
+  if (words) words.textContent = editing ? 'Change the game\'s details. The video stays the same unless you pick another.'
+    : 'Use this only if a game isn\'t picked up automatically. Once added, it goes to Downloads and then straight to Mark the court.';
+  if (save) save.textContent = editing ? 'Save the game' : 'Add game and mark the court';
+}
+
 function fillFormFrom(stem) {
   const game = GameRows.allGames.games.find(function (row) { return row.name === stem; });
-  if (!game) return;
+  sayPanelTitle(stem, game);
+  if (!game) {
+    // No video yet: a blank form; the season is the current one.
+    byId('assign-season').value = GameRows.defaultSeason;
+    byId('assign-opponent').value = '';
+    byId('assign-date').value = '';
+    byId('assign-date').placeholder = '';
+    byId('assign-us').value = '';
+    byId('assign-them').value = '';
+    byId('assign-test').checked = false;
+    byId('assign-squad').value = '';
+    setHome(null);
+    return;
+  }
   const info = game.info;
   // A downloaded file named <Opponent-Name>_<YYYY-MM-DD> says who and when: used while the coach has typed nothing.
   const guess = GameRows.nameGuesses[stem] || {};
@@ -296,21 +322,28 @@ async function fillGameList(chosen) {
     const where = row.season_id === 'unassigned' ? 'not in a season' : 'in ' + seasonName(all.seasons[row.season_id] || row.season_id);
     return el('option', { value: row.name }, row.name + ' · ' + fmtLength(row.seconds) + ' · ' + where + (row.info.opponent ? ' · vs ' + row.info.opponent : ''));
   }));
+  if (GameRows.allowNoVideo) select.insertBefore(el('option', { value: '' }, 'No video yet: download it when the game is added'), select.firstChild);
   const seasonBox = byId('assign-season');
+  const current = seasons.seasons.find(function (row) { return row.id === seasons.current; });
+  if (current && GameRows.defaultSeason === 'unassigned') GameRows.defaultSeason = current.id;
   seasonBox.replaceChildren.apply(seasonBox, seasons.seasons.map(function (row) { return el('option', { value: row.id }, seasonName(row.name)); })
     .concat([el('option', { value: 'unassigned' }, 'No season')]));
   const names = byId('team-names');
   names.replaceChildren.apply(names, Object.keys(all.teams).map(function (id) { return el('option', { value: all.teams[id].name }); }));
-  if (!games.length) select.appendChild(el('option', { value: '' }, 'No video in the clips folder yet'));
-  select.value = chosen && games.some(function (row) { return row.name === chosen; }) ? chosen : (games[0] ? games[0].name : '');
+  if (!games.length && !GameRows.allowNoVideo) select.appendChild(el('option', { value: '' }, 'No video in the clips folder yet'));
+  const known = chosen && games.some(function (row) { return row.name === chosen; });
+  select.value = known ? chosen : (GameRows.allowNoVideo ? '' : (games[0] ? games[0].name : ''));
   fillFormFrom(select.value);
 }
 
-async function openAddPanel(stem) {
+// Open the panel with a video chosen (or none). options.quiet: fill it without scrolling to it or taking the focus.
+async function openAddPanel(stem, options) {
+  options = options || {};
   const panel = byId('add-panel');
   panel.hidden = false;
   byId('clips-folder').textContent = GameRows.clipsFolder;
   await tryToast(function () { return fillGameList(stem); });
+  if (options.quiet) return;
   panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   byId('assign-opponent').focus();
 }
@@ -318,12 +351,14 @@ async function openAddPanel(stem) {
 async function saveAssignment(event) {
   event.preventDefault();
   const stem = byId('assign-game').value;
-  if (!stem) { toast('There is no video to add yet: copy one into the clips folder and press Refresh.', 'bad'); return; }
+  if (!stem && !GameRows.allowNoVideo) { toast('There is no video to add yet: copy one into the clips folder and press Refresh.', 'bad'); return; }
   const button = byId('assign-save');
-  const newGame = isNewGame(stem) && !byId('assign-test').checked;   // decided before the save: afterwards the game has its opponent
   button.disabled = true;
-  const saved = await tryToast(function () {
-    return putJSON('/api/games/' + encodeURIComponent(stem) + '/info', {
+  // The one add-game call: saves the game's info (or puts the game on the schedule when it has no video yet) and
+  // starts its download that moment. The server says whether this was a new game and where to go next.
+  const reply = await tryToast(function () {
+    return postJSON('/api/pipeline/add', {
+      stem: stem,
       season_id: byId('assign-season').value,
       opponent: byId('assign-opponent').value.trim(),
       date: byId('assign-date').value,
@@ -335,20 +370,27 @@ async function saveAssignment(event) {
     });
   });
   button.disabled = false;
-  if (!saved) return;
+  if (!reply) return;
   const where = byId('assign-season').value;
-  if (GameRows.afterSave) { GameRows.afterSave(where, stem, saved); return; }
+  if (GameRows.afterSave) { GameRows.afterSave(where, reply.stem, reply); return; }
+  if (!reply.video) {
+    // No video yet: the download has started (or waits for the nightly one). Home shows it coming in.
+    const download = reply.download || {};
+    toast('Added. ' + (download.state === 'waiting' ? download.message + '.' : 'The video is being downloaded.'), 'good');
+    location.href = 'home.html';
+    return;
+  }
   // A game added just now goes straight to its next step: the game page's checklist, at "Mark the court" (the
   // court card). An edit of a game that was already added stays here.
-  if (newGame) { location.href = withParams('game.html', { game: stem }) + '#court'; return; }
-  toast('Saved: ' + stem + (saved.opponent ? ' vs ' + saved.opponent : '') + (where === 'unassigned' ? ' (in no season)' : ''), 'good');
-  byId('add-panel').hidden = true;
+  if (reply.new_game) { location.href = reply.next || (withParams('game.html', { game: reply.stem }) + '#court'); return; }
+  toast('Saved: ' + reply.stem + (where === 'unassigned' ? ' (in no season)' : '') + '.', 'good');
   await GameRows.reload();
 }
 
 // The panel's own buttons; the page wires its "Add a game" button to openAddPanel() itself.
 function wireAddPanel() {
-  byId('add-close').addEventListener('click', function () { byId('add-panel').hidden = true; });
+  const close = byId('add-close');
+  if (close && close.tagName === 'BUTTON') close.addEventListener('click', function () { byId('add-panel').hidden = true; });
   byId('add-refresh').addEventListener('click', function () {
     tryToast(function () { return fillGameList(byId('assign-game').value); }).then(function () { toast('The clips folder was read again.', ''); });
   });

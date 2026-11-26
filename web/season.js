@@ -95,8 +95,8 @@ function pointsChart(games) {
   const y = function (value) { return Math.round(180 - 120 * (value - low) / (high - low)); };
   const x = function (i) { return Math.round(played.length === 1 ? 340 : 100 + 480 * i / (played.length - 1)); };
   [low, (low + high) / 2, high].forEach(function (level) {
-    add('line', { x1: 40, y1: y(level), x2: 620, y2: y(level), stroke: '#e3e5e9' });
-    const label = add('text', { x: 30, y: y(level) + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#5a5f6a', 'font-family': 'Barlow, sans-serif' });
+    add('line', { x1: 40, y1: y(level), x2: 620, y2: y(level), stroke: '#2a2a30' });
+    const label = add('text', { x: 30, y: y(level) + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#9a9aa3', 'font-family': 'Barlow, sans-serif' });
     label.textContent = Math.round(level);
   });
   function line(key, colour) {
@@ -120,7 +120,7 @@ function pointsChart(games) {
   const every = Math.ceil(played.length / 6);     // with many games, only every n-th label fits
   played.forEach(function (game, i) {
     if (i % every) return;
-    const label = add('text', { x: x(i), y: 205, 'text-anchor': 'middle', 'font-size': 12, fill: game.opponent ? '#5a5f6a' : '#8f1219',
+    const label = add('text', { x: x(i), y: 205, 'text-anchor': 'middle', 'font-size': 12, fill: game.opponent ? '#9a9aa3' : '#ff6b70',
                                 'font-family': 'Barlow, sans-serif', style: game.opponent ? '' : 'cursor: pointer; text-decoration: underline' });
     label.textContent = game.opponent ? shortLabel(game) : 'Set opponent';
     const hover = document.createElementNS(SVG, 'title');

@@ -1,0 +1,103 @@
+/* Home: the season at a glance and the game-to-stats pipeline. Data: GET /api/pipeline (pipeline.home()).
+   The three summary cards, the six-step strip of the current game, the one Next up action, the schedule of every
+   game (the rows come from sched.js, shared with the full schedule) and the Colab line at the foot. */
+
+renderSidebar('home');
+
+let home = null;
+
+function setCard(index, value, line, side) {
+  const card = byId('sum-cards').children[index];
+  card.querySelector('.sum-value').textContent = value;
+  card.querySelector('.sum-line').textContent = line || '';
+  const old = card.querySelector('.sum-side');
+  if (old) old.remove();
+  if (side) {
+    const row = el('div', { class: 'sum-row' }, [card.querySelector('.sum-value'), el('span', { class: 'sum-side' }, side)]);
+    card.insertBefore(row, card.querySelector('.sum-line'));
+  }
+}
+
+function showSummary(summary) {
+  const season = summary.season;
+  setCard(0, season.record || '0–0', [seasonName(season.name), plural(season.games, 'game')].filter(Boolean).join(' · '),
+          season.margin_words ? el('span', { class: 'chip chip-green' }, season.margin_words) : null);
+  if (summary.last) {
+    setCard(1, summary.last.words, 'vs ' + summary.last.opponent + (summary.last.date_words ? ' · ' + summary.last.date_words : ''),
+            el('a', { class: 'btn btn-outline btn-sm', href: summary.last.url }, 'Stats'));
+  } else {
+    setCard(1, '—', 'No final score typed yet');
+  }
+  const count = summary.pipeline.count;
+  const game = home.current_game;
+  setCard(2, count === 1 ? '1 game' : count + ' games', summary.pipeline.words || 'Nothing waiting',
+          game && !game.done ? el('a', { class: 'btn btn-outline btn-sm', href: game.next.url }, game.next.button) : null);
+}
+
+function showStrip(game) {
+  const strip = byId('pipe-strip');
+  byId('strip-title').textContent = game ? 'Pipeline · ' + (game.opponent || game.title) + (game.date_words ? ' · ' + game.date_words : '') : 'Pipeline';
+  if (!game) {
+    strip.replaceChildren(el('li', { class: 'hint', style: 'grid-column: 1 / -1' }, 'No game yet. Add one in Settings: its video is fetched by itself.'));
+    return;
+  }
+  strip.replaceChildren.apply(strip, game.steps.map(function (step) {
+    const words = step.state === 'done' ? 'Done' : step.state === 'current' ? 'Current' : 'Not started';
+    const head = el('div', { class: 'pipe-state' }, [
+      el('span', { class: 'pipe-no' }, step.state === 'done' ? icon('check', 13) : String(step.number)), words]);
+    const body = [head, el('div', { class: 'pipe-label' }, step.label), el('div', { class: 'pipe-detail' }, step.detail)];
+    const tag = step.state === 'todo' ? 'li' : 'a';
+    const node = el(tag, { class: 'pipe-step ' + step.state, href: tag === 'a' ? step.url : null }, body);
+    return tag === 'a' ? el('li', { style: 'display: contents' }, node) : node;
+  }));
+}
+
+function showNextUp(next, game) {
+  const card = byId('next-up');
+  card.querySelector('.next-title').textContent = next.title;
+  card.querySelector('.next-words').textContent = next.words || '';
+  const side = card.querySelector('.next-side');
+  side.replaceChildren();
+  if (game && game.stem) side.appendChild(el('a', { class: 'btn btn-outline', href: withParams('settings.html', { game: game.stem }) + '#add-game' }, 'Edit details'));
+  if (game && game.video.state === 'failed' && game.current === 1) {
+    side.appendChild(el('button', { class: 'btn btn-red btn-big', type: 'button', onclick: function () { retryDownload(game, this); } }, 'Try again'));
+  } else if (next.url) {
+    side.appendChild(el('a', { class: 'btn btn-red btn-big', href: next.url }, next.button));
+  }
+}
+
+function showSchedule(games) {
+  const body = byId('schedule-rows');
+  body.replaceChildren();
+  if (!games.length) {
+    body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, ['No game yet. ', el('a', { href: 'settings.html#add-game' }, 'Add a game'), ' in Settings, or let the nightly download bring one.'])));
+    return;
+  }
+  games.forEach(function (game) { body.appendChild(schedRow(game, true)); });
+}
+
+function showColab(line) {
+  const holder = byId('colab-line');
+  holder.replaceChildren(el('span', { class: 'dot dot-' + (line.kind === 'green' ? 'green' : line.kind === 'red' ? 'red' : line.kind === 'blue' ? 'yellow' : 'grey') }),
+                         el('span', {}, [el('b', {}, 'Colab: '), line.words]),
+                         line.url ? el('a', { class: 'push', href: line.url, style: 'font-weight: 700' }, line.button + ' →') : null);
+}
+
+async function load() {
+  home = await api('/api/pipeline');
+  const brand = await api('/api/branding').catch(function () { return {}; });
+  const who = [brand.school_name, brand.mascot].filter(Boolean).join(' ') || TEAM_WORDS;
+  byId('home-line').textContent = 'Game-to-stats pipeline · ' + who + (home.summary.season.name ? ' · Season ' + seasonName(home.summary.season.name) : '');
+  showSummary(home.summary);
+  showStrip(home.current_game);
+  showNextUp(home.next_up, home.current_game);
+  showSchedule(home.games);
+  showColab(home.colab);
+  Sched.watchDownloads(home, function () { load().catch(function () {}); });
+}
+
+load().catch(function (problem) {
+  toast(problem.message, 'bad');
+  byId('next-up').querySelector('.next-title').textContent = problem.message;
+  byId('schedule-rows').replaceChildren(el('tr', {}, el('td', { colspan: 8, class: 'callout callout-red' }, problem.message)));
+});

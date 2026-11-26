@@ -120,7 +120,7 @@ byId('send-button').addEventListener('click', sendToDrive);
 /* ---- the chart: one group of three bars per scored model ---- */
 
 const SVG = 'http://www.w3.org/2000/svg';
-const BAR_CLASSES = [['Ball', '#d81e27'], ['Referee', '#4fa3ff'], ['Player', '#15171c']];
+const BAR_CLASSES = [['Ball', '#d81e27'], ['Referee', '#4fa3ff'], ['Player', '#ececef']];
 
 function shape(parent, tag, attrs, text) {
   const node = document.createElementNS(SVG, tag);
@@ -135,11 +135,11 @@ function showChart() {
   chart.replaceChildren();
   const top = 20, bottom = 180, left = 60, right = 740;
   [[bottom, '0%'], [(top + bottom) / 2, '50%'], [top, '100%']].forEach(function (line) {
-    shape(chart, 'line', { x1: left, y1: line[0], x2: right, y2: line[0], stroke: '#e3e5e9' });
-    shape(chart, 'text', { x: left - 10, y: line[0] + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#5a5f6a', 'font-family': 'Barlow, sans-serif' }, line[1]);
+    shape(chart, 'line', { x1: left, y1: line[0], x2: right, y2: line[0], stroke: '#2a2a30' });
+    shape(chart, 'text', { x: left - 10, y: line[0] + 4, 'text-anchor': 'end', 'font-size': 11, fill: '#9a9aa3', 'font-family': 'Barlow, sans-serif' }, line[1]);
   });
   if (!data.chart.length) {
-    shape(chart, 'text', { x: (left + right) / 2, y: 105, 'text-anchor': 'middle', 'font-size': 15, fill: '#5a5f6a', 'font-family': 'Barlow, sans-serif' },
+    shape(chart, 'text', { x: (left + right) / 2, y: 105, 'text-anchor': 'middle', 'font-size': 15, fill: '#9a9aa3', 'font-family': 'Barlow, sans-serif' },
           'No scored model yet. Train one on Colab and bring it back; its scores appear here.');
     return;
   }
@@ -156,7 +156,7 @@ function showChart() {
       shape(bar, 'title', {}, group.label + ': ' + cls[0] + ' found ' + value + '%');
     });
     shape(chart, 'text', { x: centre, y: 205, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': group.in_use ? 700 : 400,
-                           fill: group.in_use ? '#15171c' : '#5a5f6a', 'font-family': 'Barlow, sans-serif' },
+                           fill: group.in_use ? '#ececef' : '#9a9aa3', 'font-family': 'Barlow, sans-serif' },
           group.label + (group.in_use ? ' (in use)' : ''));
   });
 }

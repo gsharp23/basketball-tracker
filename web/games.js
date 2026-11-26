@@ -1,79 +1,70 @@
-/* The Games library of Processing & training: every game video, grouped by season, with where each one is in
-   the five steps and what to do next. Data: GET /api/process/games. A game whose court is marked and is waiting
-   to go gets the one "Send to Colab" button (sendGameToColab in app.js, the same as the game page's); "Continue"
-   opens Process a game with the game picked; "+ Add a game" and Edit use the shared panel in game_rows.js.
-   Above the seasons, "New videos downloaded" lists the videos that are not added as a game yet (reply.new_videos). */
+/* The full schedule: every game (newest first) with its date, opponent, home or away, result, the six dots, the video
+   pill, the status and the jump to its current step. Data: GET /api/pipeline (the same answer as Home); the rows
+   come from sched.js. Above the table, "New videos downloaded" lists the videos in the clips folder that are not a
+   game yet; "Add this game" opens Settings > Add a game with that video chosen. The old games.html#add and #edit
+   go to Settings too. */
+
+// Adding and editing a game live in Settings now: the old addresses still work.
+if (location.hash === '#add' || location.hash === '#edit') {
+  location.replace(withParams('settings.html', { game: urlParam('game') }) + '#add-game');
+}
+
+renderSidebar('games');
 
 let reply = null;
 let filter = 'all';
 let searchText = (urlParam('q') || '').toLowerCase();
 
-renderSidebar('games');
+// The filter chips group the games by their status label; "Stats ready" is every finished game.
+const FILTERS = [['all', 'All'], ['Downloading', 'Downloading'], ['Waiting on video', 'Waiting on video'], ['Needs court', 'Needs court'],
+                 ['Send to Colab', 'Send to Colab'], ['On Colab', 'On Colab'], ['Needs detection check', 'Check detections'],
+                 ['Shots to review', 'Shots to review'], ['Stats ready', 'Stats ready']];
 
-function matches(row) {
-  if (filter === 'mine' && (row.done || row.step === 5)) return false;
-  if (filter === 'done' && !row.done) return false;
+function matches(game) {
+  if (filter !== 'all' && game.status_label !== filter && !(filter === 'On Colab' && game.status_label === 'Colab stopped')) return false;
   if (!searchText) return true;
-  return [row.opponent, row.stem, row.title, row.date, row.where].join(' ').toLowerCase().indexOf(searchText) >= 0;
+  return [game.opponent, game.stem, game.title, game.date, game.status_label, game.season_name].join(' ').toLowerCase().indexOf(searchText) >= 0;
 }
 
-// The row is at step 3 with the court marked: the same rule Process a game lights its "Send to Colab" button with.
-function readyToSend(row) {
-  const drive = row.drive || {};
-  return row.step === 3 && row.court_marked && drive.connected !== false && drive.state !== 'copying';
+function setCard(index, value, line) {
+  const card = byId('sum-cards').children[index];
+  card.querySelector('.sum-value').textContent = value;
+  card.querySelector('.sum-line').textContent = line || '';
 }
 
-async function sendRow(row, button) {
-  button.disabled = true;
-  const reply = await sendGameToColab({ stem: row.stem, title: row.title, court_marked: row.court_marked });
-  button.disabled = false;
-  if (reply) await load();
+function showCards() {
+  const summary = reply.summary, season = summary.season;
+  setCard(0, season.record || '0–0', plural(season.games, 'game') + (season.games ? ' on the schedule' : ''));
+  const points = season.points || { for: 0, against: 0, games: 0 };
+  setCard(1, points.games ? points.for + '–' + points.against : '—',
+          points.games ? ((points.for - points.against) / points.games >= 0 ? '+' : '') + ((points.for - points.against) / points.games).toFixed(1) + ' per game' : 'No final score typed yet');
+  setCard(2, String(summary.pipeline.count), summary.pipeline.words || 'Nothing waiting');
+  const incoming = reply.games.filter(function (game) { return game.video.active; });
+  const waiting = reply.games.filter(function (game) { return game.video.state === 'waiting' || game.video.state === 'queued'; });
+  if (incoming.length) {
+    const first = incoming[0];
+    setCard(3, String(incoming.length), (first.opponent || first.pending_stem || first.stem) + (first.video.percent !== null && first.video.percent !== undefined ? ' · ' + Math.round(first.video.percent) + '%' : ''));
+  } else if (waiting.length) {
+    setCard(3, String(waiting.length), 'waiting for the nightly download');
+  } else {
+    setCard(3, '0', 'Nothing downloading');
+  }
 }
 
-function actions(row) {
-  const parts = [];
-  if (row.done) parts.push(el('a', { class: 'btn btn-outline btn-sm', href: withParams('game.html', { game: row.stem }) }, 'Open stats →'));
-  else if (readyToSend(row)) {
-    parts.push(el('button', { class: 'btn btn-red btn-sm', type: 'button', onclick: function () { sendRow(row, this); } }, 'Send to Colab'));
-    parts.push(el('a', { href: withParams('process.html', { game: row.stem }), class: 'small' }, 'Steps'));
-  } else parts.push(el('a', { class: 'btn btn-yellow btn-sm', href: withParams('process.html', { game: row.stem }) }, 'Continue →'));
-  if (row.running) parts.push(el('span', { class: 'small muted' }, 'processing'));
-  else parts.push(el('a', { href: '#', class: 'small', onclick: function (event) { event.preventDefault(); openAddPanel(row.stem); } }, 'Edit'));
-  return el('div', { class: 'actions' }, parts);
-}
-
-// The orange line under "Where it is": Colab's heartbeat has stopped ("Colab seems to have stopped during ... at
-// 10:40 - open Colab and press Run all again"), or Colab failed (the stage and the error the worker wrote down).
-function colabTrouble(row) {
-  const drive = row.drive || {};
-  if (drive.stale) return el('div', { class: 'small text-orange' }, drive.message || 'No word from Colab for a while');
-  if (drive.state === 'failed') return el('div', { class: 'small text-orange' }, drive.message || 'Colab stopped with an error.');
-  return null;
-}
-
-function gameRowLine(row) {
-  const where = el('td', {}, [row.where, colabTrouble(row)]);
-  return el('tr', { id: 'row-' + row.stem }, [
-    el('td', {}, row.title),
-    el('td', { class: row.date_is_guess ? 'muted' : null }, fmtDate(row.date)),
-    el('td', { class: 'muted' }, row.length_words + ' · ' + row.size_words),
-    where,
-    el('td', {}, actions(row))]);
-}
-
-function groupCard(group, rows) {
-  const title = el('h2', { class: 'card-title' }, [seasonName(group.name), group.current ? el('span', { class: 'chip chip-green', style: 'margin-left: 10px' }, 'Current') : null]);
-  const table = el('table', { class: 'table', style: 'width: 100%' }, [
-    el('thead', {}, el('tr', {}, [el('th', {}, 'Game'), el('th', {}, 'Date'), el('th', {}, 'Video'), el('th', {}, 'Where it is'), el('th', {}, '')])),
-    el('tbody', {}, rows.map(gameRowLine))]);
-  return el('section', { class: 'card', id: 'group-' + group.id }, [
-    el('div', { class: 'card-head' }, [title, el('span', { class: 'card-note' }, plural(rows.length, 'game'))]),
-    rows.length ? el('div', { class: 'table-wrap' }, table) : el('div', { class: 'hint' }, 'No games here yet.')]);
+function showChips() {
+  const holder = byId('chips');
+  holder.replaceChildren();
+  FILTERS.forEach(function (pair) {
+    const count = pair[0] === 'all' ? reply.games.length
+      : reply.games.filter(function (game) { return game.status_label === pair[0] || (pair[0] === 'On Colab' && game.status_label === 'Colab stopped'); }).length;
+    if (!count && pair[0] !== 'all') return;
+    holder.appendChild(el('button', { type: 'button', 'data-filter': pair[0], class: filter === pair[0] ? 'on' : null }, pair[1] + ' ' + count));
+  });
 }
 
 // "New videos downloaded": the videos in the clips folder that are not added as a game yet (reply.new_videos,
-// newest first). "Add this game" opens the one Add a game panel with the video chosen; the opponent and date the
-// file's name says (Opponent-A_2026-11-17.mp4) are filled in by the panel (GameRows.nameGuesses).
+// newest first). "Add this game" opens Settings > Add a game with the video chosen; the opponent and date the
+// file's name says (Opponent-A_2026-11-17.mp4) are filled in there.
 function newVideoLine(item) {
   const name = item.video.replace(/^clips\//, '');
   const guess = item.opponent_guess
@@ -84,14 +75,12 @@ function newVideoLine(item) {
     el('td', {}, guess),
     el('td', { class: 'muted' }, item.length_words + ' · ' + item.size_words),
     el('td', {}, el('div', { class: 'actions' },
-      el('button', { class: 'btn btn-yellow btn-sm', type: 'button', onclick: function () { openAddPanel(item.stem); } }, 'Add this game')))]);
+      el('a', { class: 'btn btn-red btn-sm', href: withParams('settings.html', { game: item.stem }) + '#add-game' }, 'Add this game')))]);
 }
 
 function showNewVideos() {
   const card = byId('new-videos');
   const items = reply.new_videos || [];
-  GameRows.nameGuesses = {};
-  items.forEach(function (item) { GameRows.nameGuesses[item.stem] = { opponent: item.opponent_guess, date: item.date_guess }; });
   card.hidden = !items.length;
   if (!items.length) { card.replaceChildren(); return; }
   const table = el('table', { class: 'table', style: 'width: 100%' }, [
@@ -105,57 +94,56 @@ function showNewVideos() {
     el('div', { class: 'table-wrap' }, table));
 }
 
-function showGroups() {
-  showNewVideos();
-  const holder = byId('season-groups');
-  holder.replaceChildren();
-  let shown = 0;
-  reply.groups.forEach(function (group) {
-    const rows = group.games.filter(matches);
-    shown += rows.length;
-    if (rows.length || (filter === 'all' && !searchText)) holder.appendChild(groupCard(group, rows));
+function showRows() {
+  const body = byId('schedule-rows');
+  body.replaceChildren();
+  const shown = reply.games.filter(matches);
+  shown.forEach(function (game) {
+    const row = schedRow(game, false);
+    // The full schedule puts the date first, as the design draws it.
+    row.insertBefore(row.children[1], row.children[0]);
+    row.querySelector('td.opp').appendChild(el('span', { class: 'small' }, game.stem
+      ? el('a', { class: 'muted', href: withParams('settings.html', { game: game.stem }) + '#add-game' }, 'Edit') : null));
+    body.appendChild(row);
   });
-  if (!reply.games_total) {
-    holder.appendChild(el('div', { class: 'callout callout-grey' }, 'No game video yet. The nightly download puts them in the clips folder; press "+ Add a game" to see where that is.'));
-  } else if (!shown) {
-    holder.appendChild(el('div', { class: 'hint' }, filter === 'mine' ? 'Nothing needs you right now.' : filter === 'done' ? 'No game has results yet.' : 'No game matches "' + searchText + '".'));
+  if (!reply.games.length) {
+    body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, ['No game yet. The nightly download puts the videos in the clips folder; or ', el('a', { href: 'settings.html#add-game' }, 'add a game'), ' in Settings.'])));
+  } else if (!shown.length) {
+    body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, searchText ? 'No game matches "' + searchText + '".' : 'No game in this group.')));
   }
-  byId('games-line').textContent = 'Every game video you have added. ' + plural(reply.games_total, 'game') + ' · ' + plural(reply.seasons_total, 'season') + '.' + (reply.busy ? ' ' + reply.busy : '');
-  // Videos one folder down (clips\2025-2026\game1.mp4) are listed like the others; one with the same name as a
-  // video in the clips folder itself is left out, and this says so.
-  const clipsNote = byId('clips-note');
-  const warnings = reply.clips_warnings || [];
-  clipsNote.hidden = !warnings.length;
-  clipsNote.replaceChildren(...warnings.map(function (words) { return el('div', {}, words); }));
   const wanted = urlParam('game');
-  const row = wanted && byId('row-' + wanted);
+  const row = wanted && byId('sched-' + wanted);
   if (row) { row.classList.add('hilite'); row.scrollIntoView({ block: 'center' }); }
 }
 
 async function load() {
-  reply = await api('/api/process/games');
-  GameRows.clipsFolder = reply.clips_folder;
-  const current = reply.groups.find(function (group) { return group.current; });
-  GameRows.defaultSeason = current ? current.id : 'unassigned';
-  showGroups();
-  if (reply.groups.some(function (group) { return group.games.some(function (row) { return row.running || row.step === 5; }); })) {
+  reply = await api('/api/pipeline');
+  const brand = await api('/api/branding').catch(function () { return {}; });
+  const who = [brand.school_name, brand.mascot].filter(Boolean).join(' ') || TEAM_WORDS;
+  byId('games-line').textContent = who + (reply.summary.season.name ? ' · Season ' + seasonName(reply.summary.season.name) : '') + ' · ' + plural(reply.games.length, 'game');
+  showCards();
+  showChips();
+  showNewVideos();
+  showRows();
+  const clipsNote = byId('clips-note');
+  const warnings = reply.clips_warnings || [];
+  clipsNote.hidden = !warnings.length;
+  clipsNote.replaceChildren(...warnings.map(function (words) { return el('div', {}, words); }));
+  Sched.watchDownloads(reply, function () { load().catch(function () {}); });
+  if (reply.games.some(function (game) { return (game.drive || {}).state === 'running' || (game.drive || {}).state === 'copying'; })) {
     setTimeout(function () { load().catch(function () {}); }, 30000);
   }
 }
 
-GameRows.reload = load;
-wireAddPanel();
-byId('add-game').addEventListener('click', function () { openAddPanel(urlParam('game')); });
 byId('refresh').addEventListener('click', function () { tryToast(load); });
 byId('chips').addEventListener('click', function (event) {
   const button = event.target.closest('button[data-filter]');
   if (!button) return;
   filter = button.dataset.filter;
-  for (const each of byId('chips').children) each.classList.toggle('on', each === button);
-  showGroups();
+  showChips();
+  showRows();
 });
 load().catch(function (problem) {
   toast(problem.message, 'bad');
-  byId('season-groups').replaceChildren(el('div', { class: 'callout callout-red' }, problem.message));
+  byId('schedule-rows').replaceChildren(el('tr', {}, el('td', { colspan: 8, class: 'callout callout-red' }, problem.message)));
 });
-if (location.hash === '#add' || location.hash === '#edit') openAddPanel(urlParam('game'));

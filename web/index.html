@@ -2,63 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="0; url=home.html">
 <title>Hoops Tracker</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@1,800&display=swap">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 </head>
-<body class="area-start">
-<div class="start-page waiting" id="start-page">
-  <header class="start-header">
-    <div class="plate-logo" id="plate-logo">LOGO</div>
-    <div class="start-words">
-      <span class="start-name">HOOPS TRACKER</span>
-      <span class="start-school" id="school-line">Game video in, coaching numbers out</span>
-    </div>
-    <a href="settings.html" class="settings-link" aria-label="Settings">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
-    </a>
-  </header>
-
-  <main class="doors">
-    <!-- The two areas are separate applications. This page is the only door between them. -->
-    <a href="season.html" class="door door-analysis">
-      <div class="door-art" id="door-art">
-        <!-- A plain basketball, drawn here, until the branding folder supplies the artwork. -->
-        <svg viewBox="0 0 200 200" width="160" height="160" role="img" aria-label="basketball">
-          <circle cx="100" cy="100" r="92" fill="#d81e27" stroke="#2a2a2e" stroke-width="6"></circle>
-          <g fill="none" stroke="#2a2a2e" stroke-width="6" stroke-linecap="round">
-            <path d="M100 8 V192"></path><path d="M8 100 H192"></path>
-            <path d="M36 34 C78 70 78 130 36 166"></path><path d="M164 34 C122 70 122 130 164 166"></path>
-          </g>
-        </svg>
-      </div>
-      <div class="door-eyebrow">FOR COACHING</div>
-      <div class="door-title">GAME<br>ANALYSIS</div>
-      <div class="door-text">The season, its schedule and stats; the teams you play; your players. Watch video with the stats and see where points come from.</div>
-      <div class="door-open">Open <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#d81e27" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path></svg></div>
-    </a>
-    <a href="dashboard.html" class="door door-training">
-      <div class="door-grid" aria-hidden="true">
-        <div></div><div class="lit"></div><div></div>
-        <div></div><div></div><div class="lit"></div>
-        <div class="lit"></div><div></div><div></div>
-      </div>
-      <div class="door-eyebrow">FOR THE TOOL</div>
-      <div class="door-title">PROCESSING &amp;<br>TRAINING</div>
-      <div class="door-text">Get a game processed: add the video, mark the court, send it to Colab. Then teach the tool to find the ball and the plays in your gyms.</div>
-      <div class="door-open">Open <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ffd21f" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="M13 6l6 6-6 6"></path></svg></div>
-    </a>
-  </main>
-
-  <footer class="start-footer">
-    <span id="storage-line"><span class="dot dot-grey"></span>Checking the data folder...</span>
-    <span>Runs on this laptop only</span>
-    <span>The two areas are separate: come back here to switch</span>
-  </footer>
-</div>
-<script src="app.js"></script>
-<script src="index.js"></script>
+<body>
+<!-- The start page is Home now (home.html, also served at "/"). This file stays so that old links keep working. -->
+<p class="hint" style="padding: 24px">Opening <a href="home.html">Home</a>...</p>
+<script>location.replace('home.html' + location.search + location.hash);</script>
 </body>
 </html>

@@ -74,7 +74,8 @@ OWN_HOSTS = ("127.0.0.1", "localhost")
 
 # The screen modules of v3 (see the contract in dash_api.py), in the order they are included.
 # Each is included only if its file exists, so a screen can be added without touching this file.
-SCREEN_ROUTERS = ["api_seasons", "api_teams", "api_game", "api_tag", "api_training", "api_models", "api_drive", "api_process", "api_map", "api_export"]
+SCREEN_ROUTERS = ["api_seasons", "api_teams", "api_game", "api_tag", "api_training", "api_models", "api_drive", "api_process", "api_map", "api_export",
+                  "api_pipeline"]
 
 
 def include_routers():
@@ -110,6 +111,15 @@ FAVICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
 @app.get("/favicon.svg")
 def favicon():
     return Response(FAVICON, media_type="image/svg+xml")
+
+
+# ---------------------------------------------------------------- the landing page
+
+@app.get("/")
+def landing():
+    """"/" is Home (web/home.html). index.html stays as a redirect to it for old links; the emblem and every other
+    page come from the web/ mount below (/img/emblem.png is web/img/emblem.png, never tracked by git)."""
+    return FileResponse(WEB_DIR / "home.html")
 
 
 # ---------------------------------------------------------------- files from the data folders
@@ -171,7 +181,7 @@ def missing_card_page():
 async def need_the_card(request: Request, call_next):
     """While a data folder cannot be reached every screen shows the page above, and the API says so."""
     path = request.url.path
-    if not dash_common.sd_card_ok() and path != "/api/health" and not path.endswith((".css", ".js")):
+    if not dash_common.sd_card_ok() and path != "/api/health" and not path.endswith((".css", ".js")) and not path.startswith("/img/"):
         if path.startswith("/api/"):
             return JSONResponse({"detail": "A data folder cannot be reached. Reload the page: it says which one."}, 503)
         return HTMLResponse(missing_card_page(), 503)
@@ -364,6 +374,10 @@ def run():
         # Also reached on Ctrl+C: no background job is left running.
         print("\nStopping Hoops Tracker...")
         dash_common.stop_all_jobs()
+        try:
+            importlib.import_module("downloader").stop_all()      # a download command still running ends too
+        except Exception:        # noqa: BLE001  stopping must never fail
+            pass
 
 
 if __name__ == "__main__":

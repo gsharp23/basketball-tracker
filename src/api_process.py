@@ -326,8 +326,10 @@ def drive_for(stem):
         return {"connected": False, "state": "not connected", "message": str(why), "progress": None}
 
 
-def game_rows():
-    """Every game as a ROW (see the docstring), in the order of api_seasons: newest first within each season."""
+def game_rows(keep_drive=False):
+    """Every game as a ROW (see the docstring), in the order of api_seasons: newest first within each season.
+    keep_drive=True adds "drive_full" (the whole drive_link.status, progress and all) for pipeline.py, which reads
+    the Drive folder once per game this way instead of twice."""
     groups = api_seasons.all_games()
     rows = []
     for group in (groups["seasons"] + [{"id": "unassigned", "name": "Not in a season", "current": False, "games": groups["unassigned"]},
@@ -341,6 +343,8 @@ def game_rows():
                              done=current_step(steps) == 6, season_name=group["name"], season_current=group["current"],
                              test_clip=group["id"] == "test_clips",
                              drive={key: drive.get(key) for key in DRIVE_KEYS}))
+            if keep_drive:
+                rows[-1]["drive_full"] = drive
     return groups, rows
 
 
@@ -472,7 +476,7 @@ def process_card(rows):
     todo = [row for row in rows if not row["done"] and not row["test_clip"]]
     if not todo:
         return {"title": "Every game is processed", "status": "Nothing waiting.", "block": {"ok": True, "text": "Nothing is blocking you."},
-                "button": "Add a game", "href": "games.html#add", "small": "A new video starts at step 1.", "stem": None}
+                "button": "Add a game", "href": "settings.html#add-game", "small": "A new video starts at step 1.", "stem": None}
     # The furthest along first; among equals the newest video.
     todo.sort(key=lambda row: (-row["step"], row.get("date") or "", row["stem"]), reverse=False)
     todo.sort(key=lambda row: -row["step"])
@@ -487,7 +491,7 @@ def process_card(rows):
     words = {"Mark the court": "Mark the court", "Send to Colab": f"Send {row['opponent'] or row['stem']} to Colab",
              "Open Colab": "Open Colab and press Run all"}
     button = None
-    href = f"process.html?game={row['stem']}"
+    href = f"game.html?game={row['stem']}"
     if step and step["button"]:
         button = "Continue: " + words.get(step["button"], step["button"])
     elif step and step["state"] == "waiting":

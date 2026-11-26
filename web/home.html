@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home · Hoops Tracker</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700;800&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="area-home">
+<div class="train-shell">
+  <aside class="side-bar" id="side-bar"></aside>
+  <main class="train-main">
+    <div class="page-head middle">
+      <div class="head-text">
+        <h1 class="title title-small">Home</h1>
+        <div class="subtitle" id="home-line">Game-to-stats pipeline</div>
+      </div>
+      <div class="head-side">
+        <a class="btn btn-outline btn-sm" href="games.html">See full schedule</a>
+      </div>
+    </div>
+
+    <!-- The three summary cards: the season record, the last result, how many games are in the pipeline. -->
+    <div class="sum-cards" id="sum-cards">
+      <section class="card sum-card"><div class="eyebrow">Season record</div><div class="sum-value">…</div><div class="sum-line"></div></section>
+      <section class="card sum-card"><div class="eyebrow">Last result</div><div class="sum-value">…</div><div class="sum-line"></div></section>
+      <section class="card sum-card"><div class="eyebrow">In pipeline</div><div class="sum-value">…</div><div class="sum-line"></div></section>
+    </div>
+
+    <!-- The six steps of the current game: green and ticked when done, red when current, grey when not started. -->
+    <div class="stack" style="gap: 10px">
+      <div class="strip-head">
+        <div class="eyebrow" id="strip-title">Pipeline</div>
+        <div class="path">Downloads → Mark the court → Colab processing → Check detections → Reviewed → Stats</div>
+      </div>
+      <ol class="pipe-strip" id="pipe-strip"></ol>
+    </div>
+
+    <!-- Next up: the one thing to do, with the one button that goes there. -->
+    <section class="card next-up" id="next-up">
+      <div class="next-text">
+        <div class="next-eyebrow">Next up · single priority action</div>
+        <div class="next-title">Reading the games...</div>
+        <div class="next-words"></div>
+      </div>
+      <div class="next-side"></div>
+    </section>
+
+    <!-- Every game: date, opponent, home or away, result, the video pill, the six dots, the status, the jump. -->
+    <section class="card" id="schedule-card">
+      <div class="card-head middle">
+        <h2 class="card-title">Schedule</h2>
+        <a href="games.html" class="card-link-right">See full schedule →</a>
+      </div>
+      <div class="table-wrap">
+        <table class="table sched-table" id="schedule">
+          <thead><tr><th>Opponent</th><th>Date</th><th>Location</th><th>Result</th><th>Progress</th><th>Video</th><th>Status</th><th>Next</th></tr></thead>
+          <tbody id="schedule-rows"><tr><td colspan="8" class="hint">Reading the games...</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="card foot-line" id="colab-line"></div>
+  </main>
+</div>
+<script src="app.js"></script>
+<script src="sched.js"></script>
+<script src="home.js"></script>
+</body>
+</html>

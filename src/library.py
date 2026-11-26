@@ -178,8 +178,8 @@ def load_seasons():
     changed = False
     if not seasons:
         name = season_name_for(today())
-        seasons[slug(name)] = {"name": name, "start": today().isoformat(), "current": True,
-                               "roster": {"name": "", "players": {}}}
+        seasons[slug(name)] = clean_season({"name": name, "start": today().isoformat(), "current": True,
+                                            "roster": {"name": "", "players": {}}})     # every key, "schedule" too
         changed = True
     current = [key for key, row in seasons.items() if row["current"]]
     if len(current) != 1:
