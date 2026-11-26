@@ -24,6 +24,18 @@ What it does for each game
     deletes the local copy of the video. The video in the inbox is never touched: the
     dashboard decides when it goes.
 
+The heartbeat (how the dashboard knows Colab stopped)
+    While a game runs, status.json says every 30 seconds that the worker is alive: "stage"
+    (main.py's stage, or the worker's own step: copying the video in, starting main.py,
+    copying the results out), "frame" and "frames" (how far that stage is), "heartbeat"
+    (the time, UTC) and "heartbeat_at" (the same moment as a number). The same line goes
+    into worker.log. It is written whether or not main.py is printing anything. A status
+    that says "running" with a heartbeat older than ten minutes is a game Colab stopped on
+    (the runtime dropped, the tab was closed): the dashboard says so, with the stage and
+    the time, and Run all carries on where it stopped.
+    When something goes wrong, status.json says "failed" with "error": {"stage", "error",
+    "traceback", "when"}, and the same goes into worker.log.
+
 Stopping and starting
     A free Colab session ends after about 12 hours, or sooner when it is left idle.
     Because the results are copied to the outbox every minute, nothing is lost: the
@@ -37,11 +49,14 @@ with --drive-root pointing at any folder laid out as above.
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
+import traceback
 from pathlib import Path
 
 import config
@@ -56,7 +71,9 @@ VIDEO_TYPES = (".mp4", ".mov", ".m4v", ".avi", ".mkv")
 COURT_FILES = ["court_setup.json", "court_calibration.json", "hoops.json"]
 COURT_NEEDED = ["court_setup.json", "court_calibration.json"]
 COURT_VIEWS = "court_views"
-# How often status.json and the outbox are brought up to date while main.py runs.
+# How often status.json and worker.log say the worker is alive (during every stage, printing or not).
+HEARTBEAT_SECONDS = 30
+# How often the outbox is brought up to date while main.py runs.
 UPDATE_SECONDS = 60
 
 
@@ -96,10 +113,11 @@ class Drive:
         for folder in (config.CLIPS_DIR, config.MODELS_DIR, config.DATA_DIR, config.OUTPUTS_DIR, config.CROPS_DIR):
             folder.mkdir(exist_ok=True)
 
-    def log(self, text):
-        """One line from this program: on the screen and in worker.log, with the time."""
+    def log(self, text, screen=True):
+        """One line from this program: on the screen and in worker.log, with the time (screen=False: the log only)."""
         line = f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {text}"
-        print(line, flush=True)
+        if screen:
+            print(line, flush=True)
         with open(self.log_file, "a", encoding="utf-8") as log:
             log.write(line + "\n")
 
@@ -244,8 +262,42 @@ def progress_line(lines):
     return line, progress["how_far"]
 
 
+def frames_from(detail):
+    """(3000, 100809) from main.py's progress line "frame 3000 of 100809 (3%) | ..." (or "read 40 of 600 frames");
+    (None, None) when the line counts nothing."""
+    found = re.match(r"(?:frame |read )?(\d+) of (\d+)", str(detail or "").strip())
+    return (int(found[1]), int(found[2])) if found else (None, None)
+
+
+def utc_now():
+    """The time as the heartbeat writes it, in words: "2026-11-23 10:40:12 UTC"."""
+    return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+
+
+def heartbeat(drive, stem, status, stage, lines=None, screen=True):
+    """Say "still alive" in status.json and worker.log: the stage, the frame it is at and the time (UTC).
+
+    This is what the dashboard watches: a status that says running with a heartbeat older than ten minutes is a
+    game Colab stopped on. `stage` is the worker's own step ("copying the video in", "starting main.py", "copying
+    the results out"); with `lines` (what main.py has printed so far) main.py's stage and frame count win once it
+    has reached a stage. screen=False keeps the line out of the Colab cell's output (worker.log always gets it).
+    """
+    frame = frames = None
+    if lines is not None:
+        progress = read_progress(lines)
+        if progress["step"]:
+            stage = progress["step"]
+            frame, frames = frames_from(progress["detail"])
+        status["progress"], status["how_far"] = progress_line(lines)
+    status.update(stage=stage, frame=frame, frames=frames, heartbeat=utc_now(), heartbeat_at=time.time())
+    write_status(drive, stem, status)
+    where = f"frame {frame} of {frames}" if frames else ""
+    drive.log(f"heartbeat: {stage}" + (f" - {where}" if where else "") + f" - {status['heartbeat']}", screen=screen)
+
+
 def run_pipeline(drive, stem, local, status, no_videos):
-    """Run main.py on the video, showing and logging its output, updating the outbox every minute.
+    """Run main.py on the video, showing and logging its output, with a heartbeat in status.json every 30 seconds
+    and the outbox brought up to date every minute, whether or not main.py is printing anything.
 
     Returns main.py's exit code and the lines it printed.
     """
@@ -255,64 +307,121 @@ def run_pipeline(drive, stem, local, status, no_videos):
     process = subprocess.Popen(command, cwd=config.PROJECT_ROOT, env=env, text=True, errors="replace",
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     lines = []
-    last_update = time.time()
-    with open(drive.log_file, "a", encoding="utf-8", buffering=1) as log:       # 1 = save line by line
+    log = open(drive.log_file, "a", encoding="utf-8", buffering=1)       # 1 = save line by line
+
+    def read_output():
+        # Its own thread: main.py's lines arrive whenever it prints them, and the loop below keeps time by itself,
+        # so a stage that prints nothing for a while (the top-down video), or one that hangs, still gets heartbeats.
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            log.write(line)
+            lines.append(line.rstrip("\n"))
+
+    reader = threading.Thread(target=read_output, daemon=True, name="main-py-output")
+    reader.start()
+    last_heartbeat = last_update = time.time()
+    seen = 0            # how many lines main.py had printed at the last heartbeat
+    try:
+        while reader.is_alive():
+            reader.join(1)
+            now = time.time()
+            if now - last_heartbeat >= HEARTBEAT_SECONDS:
+                # On the screen only when main.py has been silent since the last one; its own lines say the same otherwise.
+                heartbeat(drive, stem, status, "starting main.py", lines[:], screen=len(lines) == seen)
+                seen = len(lines)
+                last_heartbeat = now
+            if now - last_update >= UPDATE_SECONDS:
+                send_out(drive, stem, local, no_videos)
+                last_update = now
+    except KeyboardInterrupt:
+        # Ctrl+C, or the notebook cell was interrupted. main.py gets the same signal and
+        # saves its progress; give it time to do so.
+        drive.log("Stopping... (main.py is saving its progress)")
+        process.send_signal(signal.SIGINT)
         try:
-            for line in process.stdout:
-                print(line, end="", flush=True)
-                log.write(line)
-                lines.append(line.rstrip("\n"))
-                # A stage that prints nothing for a while (the top-down video) delays this a little.
-                if time.time() - last_update >= UPDATE_SECONDS:
-                    status["progress"], status["how_far"] = progress_line(lines)
-                    write_status(drive, stem, status)
-                    send_out(drive, stem, local, no_videos)
-                    last_update = time.time()
-        except KeyboardInterrupt:
-            # Ctrl+C, or the notebook cell was interrupted. main.py gets the same signal and
-            # saves its progress; give it time to do so.
-            drive.log("Stopping... (main.py is saving its progress)")
-            process.send_signal(signal.SIGINT)
-            try:
-                process.wait(timeout=300)
-            except subprocess.TimeoutExpired:
-                process.kill()
-            raise
+            process.wait(timeout=300)
+        except subprocess.TimeoutExpired:
+            process.kill()
+        raise
+    finally:
+        reader.join(5)
+        log.close()
     return process.wait(), lines
 
 
+def failure_from(lines, code):
+    """What went wrong in main.py, from what it printed: (stage, error, traceback).
+
+    The stage is the last "=== Stage n of m: name" line. The traceback is Python's, from "Traceback (most recent
+    call last):" to its last line, which names the error. A stage that stopped itself with plain words (sys.exit)
+    prints no traceback: then its last lines are the error.
+    """
+    stage = read_progress(lines)["step"] or "starting main.py"
+    starts = [index for index, line in enumerate(lines) if line.startswith("Traceback (most recent call last)")]
+    if starts:
+        trace = "\n".join(lines[starts[-1]:]).rstrip()
+        error = next((line.strip() for line in reversed(lines[starts[-1]:]) if line.strip() and not line.startswith(" ")), "")
+        return stage, error or "an error with no words", trace
+    tail = [line for line in lines if line.strip()][-5:]
+    error = f"main.py stopped with exit code {code}."
+    if code in (-9, 137):
+        error += " (Exit code -9 means the machine ran out of memory.)"
+    return stage, error + " Its last lines:\n" + "\n".join(tail), ""
+
+
+def fail(drive, stem, status, stage, error, trace=""):
+    """Write a failure down, in status.json and worker.log: the stage, the error and the traceback; state failed."""
+    status.update(state="failed", finished=time.strftime("%Y-%m-%d %H:%M:%S"), progress="", how_far=None,
+                  message=f"Failed in the '{stage}' stage: {error}",
+                  error={"stage": stage, "error": error, "traceback": trace, "when": utc_now()})
+    write_status(drive, stem, status)
+    drive.log(f"--- {stem}: failed in the '{stage}' stage: {error}" + (f"\n{trace}" if trace else ""))
+
+
 def process_game(drive, video, no_videos):
-    """Run one game through the pipeline. Returns the state written to status.json."""
+    """Run one game through the pipeline. Returns the state written to status.json.
+
+    Every step is wrapped: whatever goes wrong is written to status.json and worker.log with the stage, the error
+    and the traceback (see fail), the status says failed, and the worker goes on to the next game.
+    """
     stem = video.stem
     earlier = read_status(drive, stem)
     status = {"state": "running", "started": earlier.get("started") or time.strftime("%Y-%m-%d %H:%M:%S"),
-              "finished": None, "stages": {}, "progress": "preparing", "how_far": None, "message": ""}
-    write_status(drive, stem, status)
+              "finished": None, "stages": {}, "progress": "preparing", "how_far": None, "message": "", "error": None,
+              "stage": "", "frame": None, "frames": None, "heartbeat": None, "heartbeat_at": None}
+    stage = "copying the video in"
+    heartbeat(drive, stem, status, stage, screen=False)
     drive.log(f"--- {video.name}: starting" + (" (carrying on from an earlier session)" if earlier else ""))
-
-    local, problem = bring_in(drive, stem, video)
-    if problem:
-        status.update(state="failed", finished=time.strftime("%Y-%m-%d %H:%M:%S"), progress="", message=problem)
-        write_status(drive, stem, status)
-        drive.log(f"--- {video.name}: failed. {problem}")
-        return "failed"
-
-    # Which stages are done already is worked out before and after the run, not every minute:
-    # the check reads tracks.json, which is big for a full game.
-    status["stages"] = stages_done(local)
+    local = None
     try:
+        local, problem = bring_in(drive, stem, video)
+        if problem:
+            fail(drive, stem, status, stage, problem)
+            return "failed"
+        # Which stages are done already is worked out before and after the run, not every minute:
+        # the check reads tracks.json, which is big for a full game.
+        status["stages"] = stages_done(local)
+        stage = "starting main.py"
+        heartbeat(drive, stem, status, stage, screen=False)
         code, lines = run_pipeline(drive, stem, local, status, no_videos)
-    except KeyboardInterrupt:
+        stage = "copying the results out"
+        heartbeat(drive, stem, status, stage, screen=False)
         send_out(drive, stem, local, no_videos)
+        stages = stages_done(local)
+    except KeyboardInterrupt:
+        if local:
+            send_out(drive, stem, local, no_videos)
+            status["stages"] = stages_done(local)
         status.update(state="failed", finished=time.strftime("%Y-%m-%d %H:%M:%S"), progress="",
-                      stages=stages_done(local),
                       message="Stopped by hand. Run the worker again and it carries on where it stopped.")
         write_status(drive, stem, status)
         drive.log(f"--- {video.name}: stopped by hand; the results so far are in the outbox")
         raise
+    except Exception as why:        # noqa: BLE001  anything else: written down with its traceback, then the next game
+        fail(drive, stem, status, stage, f"{type(why).__name__}: {why}", traceback.format_exc())
+        return "failed"
 
-    send_out(drive, stem, local, no_videos)
-    stages = stages_done(local)
+    status["stages"] = stages
     if code == 0 and all(state == "done" for state in stages.values()):
         state, message = "done", "Every stage is done."
     elif court_mapper.setup_missing(local) and all(stages[s] == "done" for s in main.STAGES if s not in main.NEEDS_COURT):
@@ -320,11 +429,10 @@ def process_game(drive, video, no_videos):
         message = ("Detection, teams and jersey numbers are done. Mark the court on the laptop and put "
                    f"the court files in inbox/{stem}/; the positions and stats are made then.")
     else:
-        state = "failed"
-        tail = [line for line in lines if line.strip()][-5:]
-        message = f"main.py stopped with exit code {code}. Its last lines:\n" + "\n".join(tail)
-    status.update(state=state, finished=time.strftime("%Y-%m-%d %H:%M:%S"), progress="", how_far=None,
-                  stages=stages, message=message)
+        fail(drive, stem, status, *failure_from(lines, code))
+        (config.CLIPS_DIR / video.name).unlink(missing_ok=True)
+        return "failed"
+    status.update(state=state, finished=time.strftime("%Y-%m-%d %H:%M:%S"), progress="", how_far=None, message=message)
     write_status(drive, stem, status)
     # The local copy of the video is not needed any more (the inbox keeps the original). The
     # results stay local too, but the outbox has them all, and on Colab the local disk is wiped anyway.

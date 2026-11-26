@@ -74,11 +74,19 @@ The steps come from the same server code as Process a game (`GET /api/process/ga
 `api_process.steps_of`), so the two screens cannot disagree. The list reads itself again every 3 seconds during
 the copy and every 30 seconds while Colab works.
 
-**When Colab dies:** Colab writes its status every minute while it runs. After 20 minutes of silence the server
-marks the game stale; the checklist's step 4 shows the orange line ("Colab has not reported since 10:40. The
-notebook may have stopped: open it and press Run all again; it carries on where it stopped"), the card's chip
-turns red ("Step 5 of 5 · Colab is working · 40% · no word for a while"), and the Games list's row already said
-"No word from Colab for a while". A failed run turns the chip red too and lights "Send to Colab" again.
+**When Colab dies:** the worker writes a heartbeat into `outbox/<game>/status.json` (and `worker.log`) every
+30 seconds during every stage: the stage, the frame it is at and the time (UTC), whether or not main.py is
+printing anything. After 10 minutes without one the server marks the game stale; the checklist's step 4 shows the
+orange line ("Colab seems to have stopped during sorting the players into teams at 10:40 (frame 3,000 of
+100,809) - open Colab and press Run all again (finished stages are kept)"), the card's chip turns red ("Step 5 of
+5 · Colab is working · 3% · no word for a while"), and the Games list's row carries the same orange line. This is
+the stall of 23 Nov (the teams stage, frame 3,000 of 100,809, and then nothing): the Colab runtime had dropped,
+so nothing could log a failure; the silence itself is now the signal.
+
+**When a stage fails:** every stage is wrapped. The worker writes the stage, the error and the traceback into
+`status.json` (`"error": {"stage", "error", "traceback", "when"}`) and `worker.log`, and the status says failed.
+The pages say it plainly ("Colab failed during reading the jersey numbers at 11:02: RuntimeError: CUDA out of
+memory"), the chip turns red, "Send to Colab" lights again, and "What Colab printed" folds out the traceback.
 
 ## Files changed
 

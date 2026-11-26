@@ -17,7 +17,9 @@ The Drive folder (settings "drive_folder_path"; colab_worker.py documents the sa
     inbox/<stem>/               its court files, when the court is marked here: court_setup.json,
                                 court_calibration.json, hoops.json, court_views/
     outbox/<stem>/status.json   what Colab says: "state" running | done | needs_court | failed, "progress",
-                                "how_far", "stages", "message", "started", "finished", "updated"
+                                "how_far", "stages", "message", "started", "finished", "updated"; the heartbeat
+                                "stage", "frame", "frames", "heartbeat", "heartbeat_at" (written every 30 seconds
+                                while it runs); after a failure "error": {"stage", "error", "traceback", "when"}
     outbox/<stem>/data|outputs|crops   the results, brought back into data/<stem>, outputs/<stem>, crops/<stem>
     models/player_detector.pt   the player finder Colab uses; copied there with the first game when it is missing
     worker.log                  everything the Colab worker printed
@@ -55,7 +57,7 @@ import main
 Problem = library.Problem
 
 CHUNK = 8 * 1024 * 1024            # a video is copied 8 MB at a time, so progress can be shown
-STALE_MINUTES = 20                 # Colab reports every minute while it runs; silence this long is worth saying
+STALE_MINUTES = 10                 # Colab's heartbeat comes every 30 seconds while it runs; silence this long means it stopped
 POLL_SECONDS = 60                  # how often the watcher looks in the outbox
 # The processing notebook on GitHub, opened in Colab: the one click a laptop cannot do for the coach.
 PROCESS_NOTEBOOK_URL = "https://colab.research.google.com/github/gsharp23/basketball-tracker/blob/main/colab/process_games.ipynb"
@@ -252,6 +254,32 @@ def stage_from(line):
     return (found[3], int(found[1]), int(found[2])) if found else ("", 0, 0)
 
 
+def heartbeat_of(saved):
+    """When Colab last said it was alive: (words, moment), for short_time and minutes_since.
+
+    The heartbeat (every 30 seconds while a game runs) wins; a status.json from an older worker has only "updated",
+    written with the progress line. The words lose their " UTC" so short_time can read them when the moment is missing."""
+    if saved.get("heartbeat_at"):
+        return str(saved.get("heartbeat") or "").replace(" UTC", ""), saved.get("heartbeat_at")
+    return saved.get("updated"), saved.get("updated_at")
+
+
+def stage_words_of(saved):
+    """Plain words for the stage Colab is in (or was in): "sorting the players into teams". The heartbeat's "stage"
+    wins; an older status.json says it in its progress line only. The worker's own steps ("copying the video in")
+    are plain words already."""
+    stage = str(saved.get("stage") or "") or stage_from(saved.get("progress"))[0]
+    return STAGE_WORDS.get(stage, stage) if stage else "starting"
+
+
+def frame_words_of(saved):
+    """" (frame 3,000 of 100,809)" from the heartbeat, or "" when it counted nothing."""
+    frame, frames = saved.get("frame"), saved.get("frames")
+    if isinstance(frame, int) and isinstance(frames, int) and frames:
+        return f" (frame {frame:,} of {frames:,})"
+    return ""
+
+
 # ---------------------------------------------------------------- sending a game
 
 def court_marked(video):
@@ -414,20 +442,25 @@ def colab_status(saved, known, in_inbox):
     finished = short_time(saved.get("finished"), saved.get("finished_at"))
     imported = known.get("imported_state") == state and known.get("imported_finished") == saved.get("finished")
     reply = {"state": state, "progress": None, "stale": False, "can_import": state in FINISHED_STATES and not imported,
-             "imported": known.get("imported") if imported else None}
+             "imported": known.get("imported") if imported else None, "error": None,
+             "heartbeat": short_time(*heartbeat_of(saved))}
     if state == "running":
         stage, number, count = stage_from(saved.get("progress"))
         how_far = saved.get("how_far")
         how_far = float(how_far) if isinstance(how_far, (int, float)) else None
-        stage_words = STAGE_WORDS.get(stage, stage) if stage else "starting"
+        stage_words = stage_words_of(saved)
         words = ["On Colab"] + ([f"{round(100 * how_far)}%"] if how_far is not None else []) + [stage_words]
         message = f"Colab is working on it: step {number} of {count}, {stage_words}." if stage else "Colab has started on it."
-        age = minutes_since(saved.get("updated"), saved.get("updated_at"))
+        # The heartbeat comes every 30 seconds while Colab runs; ten minutes of silence means the runtime dropped
+        # or the tab was closed (the stall of 23 Nov: frame 3,000 of the teams stage, and nothing more, ever).
+        last_words, last_at = heartbeat_of(saved)
+        age = minutes_since(last_words, last_at)
         if age is not None and age > STALE_MINUTES:
+            last = short_time(last_words, last_at)
             reply["stale"] = True
-            words.append(f"no word since {short_time(saved.get('updated'), saved.get('updated_at'))}")
-            message = (f"Colab has not reported since {short_time(saved.get('updated'), saved.get('updated_at'))}. The notebook may have stopped: "
-                       "open it and press Run all again; it carries on where it stopped.")
+            words.append(f"no word since {last}")
+            message = (f"Colab seems to have stopped during {stage_words} at {last}{frame_words_of(saved)} - open Colab "
+                       "and press Run all again (finished stages are kept).")
         reply.update(words=" · ".join(words), message=message,
                      progress={"how_far": how_far, "left": "", "line": str(saved.get("progress") or ""), "stage": stage,
                                "stage_words": stage_words, "step_number": number, "step_count": count})
@@ -450,9 +483,24 @@ def colab_status(saved, known, in_inbox):
                          message=f"Colab did the long steps by {finished} and waits for the court. What is done is "
                                  "brought back within a minute (or press Import now).")
     elif state == "failed":
-        first = str(saved.get("message") or "").splitlines()
-        reply.update(words="Failed on Colab", message=(first[0] if first else "Colab stopped with an error.")
-                     + " Run the notebook again and it tries once more, or press Run here.")
+        logged = saved.get("error") if isinstance(saved.get("error"), dict) else None
+        if logged:
+            # The worker wrote the stage, the error and the traceback down (colab_worker.fail): say them plainly.
+            stage = str(logged.get("stage") or "")
+            stage_words = STAGE_WORDS.get(stage, stage) or "starting"
+            when = short_time(str(logged.get("when") or "").replace(" UTC", ""), saved.get("finished_at"))
+            error_lines = str(logged.get("error") or "").strip().splitlines()
+            message = (f"Colab failed during {stage_words}" + (f" at {when}" if when else "")
+                       + f": {error_lines[0] if error_lines else 'an error with no words'}")
+            reply["error"] = {"stage": stage, "stage_words": stage_words, "when": when, "error": str(logged.get("error") or ""),
+                              "traceback": str(logged.get("traceback") or "")}
+        else:
+            # An older worker's words: the first line only ("main.py stopped with exit code 1. Its last lines:" loses its tail).
+            first = str(saved.get("message") or "").splitlines()
+            message = (first[0] if first else "Colab stopped with an error.").replace(" Its last lines:", "")
+        reply.update(words="Failed on Colab", message=message.rstrip(".: ")
+                     + ". Open Colab and press Run all again: it tries once more (finished stages are kept). "
+                     "worker.log in the Drive folder has the whole story.")
     else:
         reply.update(state="unknown", words="On Colab · status not understood",
                      message="Colab's status file could not be read. It is written again every minute while Colab runs.")
@@ -465,18 +513,21 @@ def status(stem):
     """What the game cards say about a game on Colab, in plain words.
 
     Returns {"connected", "stem", "state", "words", "message", "progress", "stages", "sent", "updated",
-             "finished", "imported", "stale", "can_import", "in_inbox", "court_sent"}.
+             "finished", "imported", "stale", "can_import", "in_inbox", "court_sent", "heartbeat", "error"}.
       state     "not sent" | "copying" | "copy failed" | "waiting" | "running" | "done" | "needs_court" | "failed" | "unknown"
       words     the one-line version for a card: "On Colab · 57% · reading the jersey numbers"
-      message   a sentence or two with what to do
+      message   a sentence or two with what to do; stale=True when Colab's heartbeat is older than STALE_MINUTES
+                and the message says during which stage and when it went quiet
       progress  {"how_far": 0..1 or None, "left", "line", "stage", "stage_words", "step_number", "step_count"} or None
+      heartbeat when Colab last said it was alive, in this laptop's clock ("10:40"), or ""
+      error     after a failure the worker wrote down: {"stage", "stage_words", "when", "error", "traceback"}, else None
     When Drive is not connected: {"connected": False, "state": "not connected", "message": why}.
     """
     stem = safe_stem(stem)
     check = connection()
     base = {"connected": check["connected"], "stem": stem, "state": "", "words": "", "message": "", "progress": None,
             "stages": None, "sent": None, "updated": None, "finished": None, "imported": None, "stale": False,
-            "can_import": False, "in_inbox": False, "court_sent": False}
+            "can_import": False, "in_inbox": False, "court_sent": False, "heartbeat": "", "error": None}
     if not check["connected"]:
         return dict(base, state="not connected", words="Drive not connected", message=check["message"])
     root = Path(check["folder"])

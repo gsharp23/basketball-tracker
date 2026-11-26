@@ -894,9 +894,17 @@ function showChecklistChip() {
   chip.className = 'chip ' + (trouble ? 'chip-red' : checklist.current >= 4 ? 'chip-blue' : 'chip-grey');
 }
 
+// What Colab printed when it failed (the traceback the worker wrote into status.json), folded under step 3's
+// orange line so the coach can show it to whoever looks into it. Nothing when Colab has not failed.
+function colabErrorDetails(step) {
+  const error = (checklist && checklist.game && checklist.game.drive && checklist.game.drive.error) || null;
+  if (step.number !== 3 || !error || !error.traceback) return null;
+  return el('details', { class: 'small' }, [el('summary', { class: 'muted' }, 'What Colab printed'), el('pre', { class: 'log' }, error.traceback)]);
+}
+
 // One row: the circle (green when done, red for the next step, grey for later), the words, the status on the
-// right with the one button when this is the next step. An orange line carries the step's warning (Colab quiet
-// for a while, the copy failed) or why it is locked.
+// right with the one button when this is the next step. An orange line carries the step's warning (Colab's
+// heartbeat stopped, Colab failed, the copy failed) or why it is locked.
 function checklistRow(step, currentNumber) {
   const done = step.state === 'done', next = step.number === currentNumber;
   const circle = el('div', { class: 'step-number' + (done ? ' done' : next ? ' next' : ' later') }, done ? '✓' : String(step.number));
@@ -904,6 +912,7 @@ function checklistRow(step, currentNumber) {
     el('div', { class: 'step-title' }, CHECKLIST_WORDS[step.number] || step.title),
     step.explanation ? el('div', { class: 'small muted' }, step.explanation) : null,
     step.note ? el('div', { class: 'small text-orange' }, step.note) : null,
+    step.note ? colabErrorDetails(step) : null,
     !done && next && step.state === 'locked' ? el('div', { class: 'small text-orange' }, step.locked_reason || 'Locked.') : null]);
   const side = el('div', { class: 'step-side' });
   if (done) {

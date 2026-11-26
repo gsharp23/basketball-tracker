@@ -183,9 +183,12 @@ def steps_of(row, drive):
         step3["state"] = "done"
         step3["explanation"] = f"In Drive since {drive_link.short_time(drive.get('sent')) or 'earlier'}." if drive.get("sent") else explanation
         if state == "failed":
+            # The Drive module's words say what the worker wrote down ("Colab failed during sorting the players into
+            # teams at 10:40: ..."); older words that do not start with Colab get the lead-in.
+            message = str(drive.get("message") or "").strip()
             step3.update(state="live", button="Send to Colab",
                          action={"kind": "post", "path": f"/api/drive/send/{stem}"},
-                         note=f"Colab stopped with an error: {drive.get('message') or ''}".strip())
+                         note=message if message.startswith("Colab") else f"Colab stopped with an error: {message}".strip())
     elif copying:
         line = (drive.get("progress") or {}).get("line") or ""
         step3.update(state="busy", button=f"Copying to Drive · {line}" if line else "Copying to Drive...")
@@ -310,6 +313,11 @@ def status_line(steps, drive):
     return {"text": f"Step {number} of 5." + ("" if blocked else unlock), "block": block}
 
 
+# What of drive_link.status a row carries: the state and times the pages decide with, the message (the stall or
+# failure words: "Colab seems to have stopped during ... at 10:40") and the error the worker wrote down.
+DRIVE_KEYS = ("state", "sent", "stale", "connected", "imported", "finished", "message", "error")
+
+
 def drive_for(stem):
     """drive_link.status without the long message (kept) and never raising for a game that is not on Drive."""
     try:
@@ -332,7 +340,7 @@ def game_rows():
                              bytes=facts["bytes"], step=current_step(steps), where=where_words(row, steps, drive),
                              done=current_step(steps) == 6, season_name=group["name"], season_current=group["current"],
                              test_clip=group["id"] == "test_clips",
-                             drive={key: drive.get(key) for key in ("state", "sent", "stale", "connected", "imported", "finished")}))
+                             drive={key: drive.get(key) for key in DRIVE_KEYS}))
     return groups, rows
 
 
@@ -408,7 +416,7 @@ def game(stem: str):
     line = status_line(steps, drive)
     # "drive" as the Games library's rows have it: the game page's checklist turns its chip red when Colab has gone quiet.
     return {"game": dict(row, title=game_title(row), length_words=facts["length_words"], size_words=facts["size_words"],
-                         drive={key: drive.get(key) for key in ("state", "sent", "stale", "connected", "imported", "finished")}),
+                         drive={key: drive.get(key) for key in DRIVE_KEYS}),
             "steps": steps, "current": current_step(steps), "status_line": line["text"], "block": line["block"],
             "colab_url": drive_link.PROCESS_NOTEBOOK_URL, "where": where_words(row, steps, drive)}
 
