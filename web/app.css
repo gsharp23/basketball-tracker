@@ -487,6 +487,12 @@ a.pipe-step:hover { border-color: var(--line-strong); color: var(--ink); }
 .sched-table th:last-child { text-align: right; }
 .sched-table td.opp { font-weight: 700; }
 .sched-table td.opp .small { display: block; font-weight: 500; }
+/* Home's schedule: every game, in compact rows, grouped Up next / Recent / Later this season */
+.sched-compact td { padding-top: 6px; padding-bottom: 6px; font-size: 13px; vertical-align: middle; }
+.sched-compact td.opp .small, .sched-compact .vpill .under, .sched-compact .next-cell .nxt { display: none; }
+.sched-compact .next-cell { flex-direction: row; justify-content: flex-end; }
+.sched-compact .vpill .thin { display: inline-block; width: 60px; vertical-align: middle; margin-left: 6px; }
+.sched-table tr.sched-group td { padding: 12px 10px 4px; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); background: transparent; }
 .foot-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 18px; font-size: 14px; color: var(--muted); }
 .foot-line b { color: var(--ink); }
 .foot-line .push { margin-left: auto; }
