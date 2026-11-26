@@ -78,13 +78,23 @@ DEFAULT_SETTINGS = {
 }
 
 
+def folder_reachable(folder):
+    """True when `folder` is a directory we can open.
+
+    pathlib.Path.is_dir() returns False when the path is missing, but it raises OSError when a
+    Windows drive letter is gone (errno 19, "No such device"): a stale /mnt/e after E: was
+    unplugged or changed letter. Treat that as not reachable, not as a crash.
+    """
+    try:
+        return folder.is_dir()
+    except OSError:
+        return False
+
+
 def sd_card_ok():
     """True when all five linked data folders (clips, models, data, outputs, crops) can be reached."""
     folders = [config.CLIPS_DIR, config.MODELS_DIR, config.DATA_DIR, config.OUTPUTS_DIR, config.CROPS_DIR]
-    try:
-        return all(folder.is_dir() for folder in folders)
-    except OSError:                # a damaged disk: treat it as not reachable
-        return False
+    return all(folder_reachable(folder) for folder in folders)
 
 
 def work_dir(name):
