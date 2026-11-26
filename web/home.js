@@ -73,7 +73,19 @@ function showSchedule(games) {
     body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, ['No game yet. ', el('a', { href: 'settings.html#add-game' }, 'Add a game'), ' in Settings, or let the nightly download bring one.'])));
     return;
   }
-  games.forEach(function (game) { body.appendChild(schedRow(game, true)); });
+  // Upcoming and recent first: the next three games, then every game played (newest first), then the rest of
+  // the season's fixtures. The full list stays on Home; the rows are compact (see .sched-compact in app.css).
+  const today = new Date().toISOString().slice(0, 10);
+  const upcoming = games.filter(function (g) { return g.video.scheduled || (g.date && g.date > today); })
+    .sort(function (a, b) { return (a.date || '').localeCompare(b.date || ''); });
+  const played = games.filter(function (g) { return upcoming.indexOf(g) < 0; })
+    .sort(function (a, b) { return (b.date || '').localeCompare(a.date || ''); });
+  const groups = [['Up next', upcoming.slice(0, 3)], ['Recent', played], ['Later this season', upcoming.slice(3)]];
+  groups.forEach(function (group) {
+    if (!group[1].length) return;
+    body.appendChild(el('tr', { class: 'sched-group' }, el('td', { colspan: 8 }, group[0] + ' · ' + group[1].length)));
+    group[1].forEach(function (game) { body.appendChild(schedRow(game, true)); });
+  });
 }
 
 function showColab(line) {
