@@ -4,7 +4,9 @@
                                   "season_id" (?season=<id> for one season's games; copies of another game left out)
     GET /api/stats/season/{id}    one season's totals, never blended with another season: record, points, shooting,
                                   and every player's season line (library.season_summary; "unassigned" allowed)
-    GET /api/stats/{stem}         the game: court, video to play clips from, every shot as a row (shot_chart),
+                                  Games with early stats (pipeline.early_of: stats.json is back but the boxes or
+                                  the shots are not checked yet) are not counted: "early" {"count", "games"} lists them
+    GET /api/stats/{stem}         the game: "early" (pipeline.early_of, None when the stats are checked), court, video to play clips from, every shot as a row (shot_chart),
                                   zones and box score per team, play-by-play, the score from the tagged shots
 """
 from fastapi import APIRouter, HTTPException
@@ -44,8 +46,11 @@ def games(season: str = None):
 @router.get("/season/{season_id}")
 def season_totals(season_id: str):
     """One season's totals (Stats > Season totals). Only that season's games count; test clips and copies never do."""
+    import pipeline
     try:
-        summary = library.season_summary(season_id)
+        early = [{"stem": game["name"], "opponent": game["info"].get("opponent") or "", "date": game["info"].get("date") or ""}
+                 for game in library.games_in(season_id=season_id) if pipeline.early_of(game["name"])]
+        summary = library.season_summary(season_id, leave_out=[game["stem"] for game in early])
     except library.Problem as error:
         raise HTTPException(400, str(error))
     roster = summary["season"].get("roster") or {}
@@ -66,7 +71,8 @@ def season_totals(season_id: str):
             "points_per_game": summary["points_per_game"], "allowed_per_game": summary["allowed_per_game"],
             "field_goals": summary["field_goals"], "threes": summary["threes"], "free_throws": summary["free_throws"],
             "tagged_points": sum(player["points"] for player in summary["players"]),
-            "players": players, "leaders": summary["leaders"], "provisional": summary["provisional"]}
+            "players": players, "leaders": summary["leaders"], "provisional": summary["provisional"],
+            "early": {"count": len(early), "games": early}}
 
 
 def rows_of(stem, video):
@@ -113,7 +119,8 @@ def game(stem: str):
     ours = [row for row in rows if row["us"]]
     theirs = [row for row in rows if not row["us"]]
     pbp = shot_chart.play_by_play(rows, who["our_team"])
-    return {"stem": stem, "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
+    import pipeline
+    return {"stem": stem, "early": pipeline.early_of(stem), "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
             "court": library.court_of(stem), "watch": watch, "our_team": who["our_team"], "their_team": who["their_team"],
             "shots": rows, "zones": {"us": shot_chart.zones(ours), "them": shot_chart.zones(theirs)},
             "box": {"us": shot_chart.box_score(ours, {str(k): v for k, v in roster.items()}), "them": shot_chart.box_score(theirs)},
