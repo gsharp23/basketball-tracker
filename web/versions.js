@@ -26,7 +26,7 @@ async function load() {
   vbody.replaceChildren.apply(vbody, data.versions.slice().reverse().map(function (v) {
     const model = data.models.find(function (m) { return m.version === v.number; });
     return el('tr', {}, [
-      el('td', { class: 'strong' }, ['v' + v.number, v.size_words ? el('span', { class: 'small muted' }, ' · ' + v.size_words) : null]),
+      el('td', { class: 'strong' }, [v.label || 'v' + v.number, v.size_words ? el('span', { class: 'small muted' }, ' · ' + v.size_words) : null]),
       el('td', {}, fmtDate((v.built || '').slice(0, 10))),
       el('td', {}, String(v.pictures)),
       el('td', {}, v.test_game ? v.test_game + ' kept aside' : el('span', { class: 'muted' }, 'same games')),

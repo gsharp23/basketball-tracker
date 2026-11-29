@@ -391,8 +391,12 @@ async function saveAssignment(event) {
 function wireAddPanel() {
   const close = byId('add-close');
   if (close && close.tagName === 'BUTTON') close.addEventListener('click', function () { byId('add-panel').hidden = true; });
+  // Refresh reads the clips folder now (and links a nightly file to its scheduled game), then lists the videos again.
   byId('add-refresh').addEventListener('click', function () {
-    tryToast(function () { return fillGameList(byId('assign-game').value); }).then(function () { toast('The clips folder was read again.', ''); });
+    tryToast(async function () {
+      await postJSON('/api/pipeline/clips/refresh');
+      return fillGameList(byId('assign-game').value);
+    }).then(function () { toast('The clips folder was read again.', ''); });
   });
   byId('assign-game').addEventListener('change', function () { fillFormFrom(byId('assign-game').value); });
   byId('assign-home').addEventListener('click', function (event) {

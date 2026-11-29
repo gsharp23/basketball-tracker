@@ -112,6 +112,7 @@ async function showSeason() {
     return;
   }
   if (scope.mode !== 'season' || scope.season !== asked) return;     // the coach moved on while it was adding up
+  byId('st-early').hidden = true;
   const name = d.season.id === 'unassigned' ? 'No season' : 'Season ' + seasonName(d.season.name);
   byId('st-line').textContent = 'Season totals · ' + name + ' · ' + plural(d.games_count, 'game') + ' with a video · this season only';
   byId('st-score').replaceChildren(el('div', { class: 'who' }, ['Record', el('span', { class: 'small muted' }, 'typed final scores')]),
@@ -141,10 +142,14 @@ async function showSeason() {
     strip,
     el('div', { class: 'table-wrap' }, el('table', { class: 'table box', style: 'width: 100%' }, [el('thead', {}, head), el('tbody', {}, rows)])),
     el('div', { class: 'small muted', style: 'margin-top: 10px' }, counted),
+    d.early && d.early.count ? el('div', { class: 'small muted', id: 'st-early-count',
+      title: d.early.games.map(function (g) { return (g.opponent ? 'vs ' + g.opponent : g.stem) + (g.date ? ' (' + g.date + ')' : ''); }).join(' · ') },
+      plural(d.early.count, 'game') + ' with early stats, not counted') : null,
     d.provisional ? el('div', { class: 'small muted' }, 'Some courts were marked with stand-in clicks, so shot positions are rough.') : null);
 }
 
 function empty(text) {
+  byId('st-early').hidden = true;
   byId('st-season').hidden = true;
   byId('st-empty-text').textContent = text;
   byId('st-empty').hidden = false;
@@ -163,6 +168,11 @@ async function load(stem) {
   byId('st-empty').hidden = true;
   byId('st-season').hidden = true;
   byId('st-main').hidden = false;
+  // Early stats (stats.html?game=<stem>&early=1): the yellow banner, and the flag kept in the address.
+  const early = st.data.early;
+  byId('st-early').textContent = early ? early.words : '';
+  byId('st-early').hidden = !early;
+  if (early) history.replaceState(null, '', withParams('stats.html', { game: stem, early: '1' }));
   byId('st-tables').hidden = false;
   st.player = '';
   const d = st.data;

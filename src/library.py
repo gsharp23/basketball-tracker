@@ -1377,7 +1377,7 @@ def leaders_of(players):
     return leaders
 
 
-def season_summary(season_id):
+def season_summary(season_id, leave_out=()):
     """Everything the Season page shows (UNASSIGNED for the games in no season).
 
     {"season": {"id", "name", "start", "current", "roster"}, "games": [game_row...] oldest first (the videos),
@@ -1389,8 +1389,11 @@ def season_summary(season_id):
      "shots": {"count", "marks" (folded, for the season shot map), "court", "shares": area_shares},
      "players": season_players (the Players page), "leaders": leaders_of,
      "provisional": True when any game's court was marked with stand-in clicks}
+
+    leave_out: stems of games not to count at all (Stats > Season totals leaves out the games with early stats).
     """
     seasons = load_seasons()["seasons"]
+    leave_out = set(leave_out or ())
     if season_id == UNASSIGNED:
         season = {"id": UNASSIGNED, "name": "Unassigned", "start": "", "current": False, "roster": {"name": "", "players": {}},
                   "schedule": []}
@@ -1398,8 +1401,10 @@ def season_summary(season_id):
     else:
         season = dict(season_or_problem(seasons, season_id), id=season_id)
         names = season["roster"]["players"]
-    rows = [game_row(game) for game in games_in(season_id=season_id)]
+    rows = [game_row(game) for game in games_in(season_id=season_id) if game["name"] not in leave_out]
     schedule = schedule_rows(season_id)          # the fixtures, with the videos' rows where linked
+    if leave_out:
+        schedule = [row for row in schedule if row.get("stem") not in leave_out]
     our_shots, marks = [], []
     for row in rows:
         who = sides(row["stem"])

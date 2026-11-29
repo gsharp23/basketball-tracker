@@ -439,7 +439,8 @@ def versions_list():
         found.append({"number": info["number"], "built": info.get("built"), "pictures": info["counts"]["pictures"],
                       "counts": info["counts"], "test_game": info.get("test_game"), "has_zip": info.get("has_zip"),
                       "variations": tv.variation_words(info.get("augmentations", [])), "score": score,
-                      "imgsz": info.get("imgsz"), "size_words": size_words(info.get("imgsz"))})
+                      "imgsz": info.get("imgsz"), "size_words": size_words(info.get("imgsz")),
+                      "season": info.get("season") or tv.ALL, "label": tv.version_label(info)})
     found.sort(key=lambda version: version["number"])
     return found
 
@@ -594,7 +595,9 @@ def improve_steps():
     box = detector_box()
     # The version this round of training is about: the latest one when it was built from every confirmed picture,
     # else the next number (still to build).
-    if latest and unchecked == 0 and latest["pictures"] == confirmed:
+    # A version built from one season holds that season's confirmed pictures only.
+    in_latest = confirmed if not latest or latest["season"] == tv.ALL else tv.plan_version(season=latest["season"])["checked"]
+    if latest and unchecked == 0 and latest["pictures"] == in_latest:
         working, built = latest, True
     else:
         working, built = {"number": (latest["number"] + 1) if latest else 1, "score": None, "has_zip": False}, False
@@ -645,7 +648,7 @@ def improve_steps():
              "explanation": "Packs the confirmed pictures into a zip, split train / check / test." + (" Tick darker or blur if all pictures are good light." if condition_tip(records) else "")}
     if built:
         step3.update(state="done", button=None, action=None,
-                     explanation=f"v{number}" + (f" · {latest['size_words']}" if latest.get("size_words") else "") + f" built {fmt_day(latest['built'])}: {latest['pictures']} pictures" + (f", {latest['test_game']} kept aside for testing." if latest.get("test_game") else ", test pictures cut from the same games (a weaker test)."),
+                     explanation=f"{latest['label']}" + (f" · {latest['size_words']}" if latest.get("size_words") else "") + f", built {fmt_day(latest['built'])}" + (f", {latest['test_game']} kept aside for testing." if latest.get("test_game") else ", test pictures cut from the same games (a weaker test)."),
                      done_link={"words": "Versions", "href": "versions.html"})
     elif confirmed < CONFIRMED_TO_BUILD or unchecked or running:
         reason = (f"Locked: needs {CONFIRMED_TO_BUILD} confirmed pictures, you have {confirmed}. Building now would train on guesses."
