@@ -21,7 +21,8 @@ Files, all under data/_training/ (never in git; the shape is shared with the Upl
     versions/v<n>/dataset.zip    the Ultralytics layout: data.yaml (the four classes), images/ and labels/ each with
                             train, val and test, conditions.csv (one line per picture: split, game, frame, light,
                             blur, zoom) and a copy of version.json
-    versions/v<n>/version.json   {"built", "counts", "split", "augmentations", "test_game", "games", "gyms", "megabytes"}
+    versions/v<n>/version.json   {"built", "counts", "split", "augmentations", "test_game", "games", "gyms", "megabytes",
+                            "imgsz" (the picture width it is trained at: config.COLAB_IMGSZ), "base_model"}
 models/<name>.json          a model's score card, written by the notebook; try-model adds "speed_fps" and "tried_on"
 
 Only CHECKED pictures go into a version: a picture the coach looked at and agreed with (a checked picture with
@@ -424,9 +425,12 @@ def build_version(augmentations=None):
                     if done % 5 == 0 or done == total:
                         yield {"done": done, "total": total, "seconds_left": (time.time() - started) / done * (total - done)}
             archive.writestr("conditions.csv", conditions.getvalue())
+            # imgsz: the picture width this version is trained at on Colab (and scored at afterwards, see
+            # model_score.py); base_model: what a "Fresh model" training starts from.
             info = {"built": built, "counts": dict(split["counts"], pictures=total, boxes=boxes), "split": split,
                     "augmentations": plan["augmentations"], "test_game": split["test_game"], "games": plan["games"],
-                    "gyms": plan["gyms"], "classes": classes}
+                    "gyms": plan["gyms"], "classes": classes, "imgsz": config.COLAB_IMGSZ,
+                    "base_model": config.COLAB_BASE_MODEL}
             archive.writestr("version.json", json.dumps(info, indent=2))
         # Read every file in the zip back and check it (a failing disk has damaged files before). Only a zip that
         # passes gets its real name, so a damaged one is never left to be sent anywhere.

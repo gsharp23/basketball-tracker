@@ -75,6 +75,9 @@ def parse_args():
     parser.add_argument("--force", action="store_true", help="do every stage again")
     parser.add_argument("--from", dest="from_stage", choices=STAGES, metavar="STAGE",
                         help="do this stage again, and the later stages that use its results: " + ", ".join(STAGES))
+    parser.add_argument("--imgsz", type=int, default=None,
+                        help=f"picture width for the detect stage (the Colab worker passes {config.COLAB_IMGSZ}; "
+                             "default: the model's card, else 640)")
     return parser.parse_args()
 
 
@@ -133,8 +136,9 @@ def stage_status(video, stage):
 
 # ---------------------------------------------------------------- running the stages
 
-def run_stage(video, stage, resume):
-    """Run one stage by calling its own run() function. resume=True continues saved progress."""
+def run_stage(video, stage, resume, imgsz=None):
+    """Run one stage by calling its own run() function. resume=True continues saved progress.
+    imgsz is the picture width for the detect stage (None: the model's card, else 640)."""
     if stage == "detect":
         if not resume and half_done(video, "detect"):
             sys.exit("The detection of this video was stopped part-way and its progress is saved.\n"
@@ -142,7 +146,7 @@ def run_stage(video, stage, resume):
                      f"To carry on with it:    python src/main.py --video {video}\n"
                      f"To really start again:  delete the folder {detect_track.parts_dir(video)} and run this again.")
         # When we get here without resume, doing it (again) from the first frame is what is wanted.
-        detect_track.run(video, resume=resume, start_again=not resume)
+        detect_track.run(video, resume=resume, start_again=not resume, imgsz=imgsz)
     elif stage == "court":
         court_mapper.run(video, resume=resume)
     elif stage == "teams":
@@ -203,7 +207,7 @@ def nice_time(seconds):
     return f"{seconds / 3600:.1f} hours"
 
 
-def run(video=config.DEFAULT_VIDEO, redo_from=None):
+def run(video=config.DEFAULT_VIDEO, redo_from=None, imgsz=None):
     """Run every stage that is not already done.
 
     redo_from: do this stage again. The later stages that use its results then see
@@ -234,7 +238,7 @@ def run(video=config.DEFAULT_VIDEO, redo_from=None):
         print(f"\n{title}" + ("\n    carrying on where it stopped" if status == "half" else ""), flush=True)
         stage_started = time.time()
         try:
-            run_stage(video, stage, resume=(status == "half"))
+            run_stage(video, stage, resume=(status == "half"), imgsz=imgsz)
         except KeyboardInterrupt:
             sys.exit(f"\nStopped by Ctrl+C in the '{stage}' stage. To carry on, run this:\n"
                      f"  python src/main.py --video {video}")
@@ -328,4 +332,4 @@ if __name__ == "__main__":
     args = parse_args()
     config.require_video(args.video)        # before the log, so a mistyped name does not make a folder
     start_log(args.video)
-    run(args.video, redo_from=STAGES[0] if args.force else args.from_stage)
+    run(args.video, redo_from=STAGES[0] if args.force else args.from_stage, imgsz=args.imgsz)

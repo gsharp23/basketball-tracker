@@ -30,6 +30,21 @@ import detect_track
 import training_versions as tv
 
 
+def scoring_size(info, model_path):
+    """The picture width a version is scored at: the width it was trained at.
+
+    version.json's "imgsz" (written by every build since 1280 became the Colab size); an older version has none, and
+    is scored as before: at its model card's picture_size, else 640. So an old 640 version keeps scoring at 640.
+    """
+    try:
+        size = int(info.get("imgsz") or 0)
+    except (TypeError, ValueError, AttributeError):
+        size = 0
+    if 320 <= size <= 1920:
+        return size
+    return detect_track.picture_size_of(model_path)
+
+
 def score(number, model_name):
     folder = tv.versions_dir() / f"v{number}"
     info = tv.read_json(folder / "version.json", {})
@@ -39,7 +54,7 @@ def score(number, model_name):
     model_path = tv.models_dir() / model_name
     if "/" in model_name or not model_path.is_file():
         sys.exit(f"There is no model called {model_name} in the models folder.")
-    size = detect_track.picture_size_of(model_path)
+    size = scoring_size(info, model_path)
     print(f"Scoring {model_name} on the test pictures of version {number} (pictures {size} wide)...", flush=True)
     work = Path(tempfile.mkdtemp(prefix="hoops_score_"))
     try:

@@ -313,15 +313,24 @@ def heartbeat(drive, stem, status, stage, lines=None, screen=True):
     drive.log(f"heartbeat: {stage}" + (f" - {where}" if where else "") + f" - {status['heartbeat']}", screen=screen)
 
 
+def pipeline_command(local):
+    """The main.py command for one game. On Colab the detector looks at pictures config.COLAB_IMGSZ wide (1280), so
+    the ball stays about 20 pixels wide; the laptop keeps 640."""
+    return [sys.executable, str(config.PROJECT_ROOT / "src" / "main.py"), "--video", local,
+            "--imgsz", str(config.COLAB_IMGSZ)]
+
+
 def run_pipeline(drive, stem, local, status, no_videos):
     """Run main.py on the video, showing and logging its output, with a heartbeat in status.json every 30 seconds
     and the outbox brought up to date every minute, whether or not main.py is printing anything.
 
     Returns main.py's exit code and the lines it printed.
     """
-    command = [sys.executable, str(config.PROJECT_ROOT / "src" / "main.py"), "--video", local]
+    command = pipeline_command(local)
     drive.log("Running: " + " ".join(command))
-    env = dict(os.environ, PYTHONUNBUFFERED="1")      # so every printed line arrives at once
+    # PYTHONUNBUFFERED: every printed line arrives at once. HOOPS_ON_COLAB tells main.py's stages they are on Colab
+    # (the bigger base model as a fallback, the ball tiles).
+    env = dict(os.environ, PYTHONUNBUFFERED="1", HOOPS_ON_COLAB="1")
     process = subprocess.Popen(command, cwd=config.PROJECT_ROOT, env=env, text=True, errors="replace",
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     lines = []

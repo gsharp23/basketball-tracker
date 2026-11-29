@@ -427,13 +427,19 @@ def game(stem: str):
 
 # ---------------------------------------------------------------- the Dashboard
 
+def size_words(imgsz):
+    """"1280 px" for a version trained at 1280 pictures; "" for an older version that does not say."""
+    return f"{int(imgsz)} px" if isinstance(imgsz, (int, float)) and imgsz else ""
+
+
 def versions_list():
     found = []
     for info in tv.list_versions():
         score = info.get("score") if isinstance(info.get("score"), dict) else None
         found.append({"number": info["number"], "built": info.get("built"), "pictures": info["counts"]["pictures"],
                       "counts": info["counts"], "test_game": info.get("test_game"), "has_zip": info.get("has_zip"),
-                      "variations": tv.variation_words(info.get("augmentations", [])), "score": score})
+                      "variations": tv.variation_words(info.get("augmentations", [])), "score": score,
+                      "imgsz": info.get("imgsz"), "size_words": size_words(info.get("imgsz"))})
     found.sort(key=lambda version: version["number"])
     return found
 
@@ -639,7 +645,7 @@ def improve_steps():
              "explanation": "Packs the confirmed pictures into a zip, split train / check / test." + (" Tick darker or blur if all pictures are good light." if condition_tip(records) else "")}
     if built:
         step3.update(state="done", button=None, action=None,
-                     explanation=f"v{number} built {fmt_day(latest['built'])}: {latest['pictures']} pictures" + (f", {latest['test_game']} kept aside for testing." if latest.get("test_game") else ", test pictures cut from the same games (a weaker test)."),
+                     explanation=f"v{number}" + (f" · {latest['size_words']}" if latest.get("size_words") else "") + f" built {fmt_day(latest['built'])}: {latest['pictures']} pictures" + (f", {latest['test_game']} kept aside for testing." if latest.get("test_game") else ", test pictures cut from the same games (a weaker test)."),
                      done_link={"words": "Versions", "href": "versions.html"})
     elif confirmed < CONFIRMED_TO_BUILD or unchecked or running:
         reason = (f"Locked: needs {CONFIRMED_TO_BUILD} confirmed pictures, you have {confirmed}. Building now would train on guesses."
@@ -650,7 +656,8 @@ def improve_steps():
     steps.append(step3)
     # 4 · train
     step4 = {"number": 4, "title": "Train on Colab", "locked_reason": None, "note": None, "done_link": None, "progress": None,
-             "explanation": f"Sends v{number} to Drive and opens the notebook in a tab. You press Run all; the app cannot do that for you. About an hour."}
+             "explanation": f"Sends v{number} to Drive and opens the notebook in a tab. You press Run all; the app cannot do that for you. "
+                            f"Trains at {config.COLAB_IMGSZ} px from {config.COLAB_BASE_MODEL.removesuffix('.pt')}: about two hours on a T4."}
     if model or (colab["state"] == "done" and colab_for_this) or waiting_in_drive:
         step4.update(state="done", button=None, action=None, explanation=f"Trained on Colab: {colab['line'] if colab_for_this else 'the model is on this laptop.'}",
                      done_link={"words": "Train again", "href": "models.html#train"})

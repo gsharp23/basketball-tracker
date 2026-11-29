@@ -160,7 +160,7 @@ function showVersions() {
     const built = version.built ? fmtDate(version.built.slice(0, 10)) : '';
     const test = version.test_game ? el('div', { class: 'small muted' }, 'test game kept aside') : null;
     return el('tr', {}, [
-      el('td', { class: 'num' }, 'v' + version.number),
+      el('td', { class: 'num' }, ['v' + version.number, version.imgsz ? el('div', { class: 'small muted' }, version.imgsz + ' px') : null]),
       el('td', {}, built),
       el('td', {}, [String(version.pictures), test]),
       el('td', { title: (version.games || []).join(', ') }, (version.games || []).length + ' · ' + (version.gyms === null || version.gyms === undefined ? '?' : version.gyms)),

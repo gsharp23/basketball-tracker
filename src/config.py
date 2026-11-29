@@ -9,6 +9,10 @@ What is in here
     PROJECT_ROOT, CLIPS_DIR, MODELS_DIR, DATA_DIR, OUTPUTS_DIR, CROPS_DIR   folders
     ROSTER_PATH, DEFAULT_VIDEO                                              files
     PLAYER_MODEL, YOLOV8N_MODEL          model weight files
+    LAPTOP_MODEL, COLAB_BASE_MODEL       the small base model for the laptop, the bigger one for Colab
+    LAPTOP_IMGSZ, COLAB_IMGSZ            picture width the detector runs at: 640 on the laptop, 1280 on Colab
+    COLAB_TILED_BALL                     on Colab, also look for the ball in 640-pixel tiles (sahi)
+    on_colab()                           True inside the Colab worker (it sets HOOPS_ON_COLAB=1)
     detector_path()                      the model the pipeline finds players with (the dashboard's choice)
     CLASS_NAMES                          class numbers of the downloaded player model
     FRAME_STRIDE                         look at every 3rd frame by default
@@ -56,12 +60,31 @@ DEFAULT_VIDEO = "clips/test.mp4"
 
 # Basketball-trained model: finds players, referees, hoop (and, unreliably, the ball).
 PLAYER_MODEL = MODELS_DIR / "player_detector.pt"
-# Official small model: fast, but only knows "person".
-YOLOV8N_MODEL = MODELS_DIR / "yolov8n.pt"
+# The base models. The project began CPU-only, so everything pointed at the smallest one. Now there are two:
+# LAPTOP_MODEL is the only base the laptop ever loads (any detect that runs on the laptop, Try on a clip included);
+# COLAB_BASE_MODEL is what the training notebook starts from ("Fresh model") and what a game processed on Colab falls
+# back to when no trained detector is there. Nothing on the laptop path opens the Colab one.
+LAPTOP_MODEL = "yolov8n.pt"
+COLAB_BASE_MODEL = "yolov8m.pt"
+# Official small model: fast, but only knows "person" (and "sports ball").
+YOLOV8N_MODEL = MODELS_DIR / LAPTOP_MODEL
+
+# Picture width the detector runs at. The ball is about 10 pixels wide at 640, so on Colab (a graphics card) the
+# frames are shrunk only to 1280. The laptop stays at 640: 1280 is about four times slower per frame on a CPU.
+LAPTOP_IMGSZ = 640
+COLAB_IMGSZ = 1280
+# On Colab only: also look for the ball in 640-pixel tiles of the frame (the sahi package), which keeps a small ball
+# at its own size. The laptop never imports sahi.
+COLAB_TILED_BALL = True
 
 # Class numbers used by player_detector.pt. (detect_track.py matches classes by NAME, so a model
 # trained by the dashboard, with other numbers and "Referee" for "Ref", works the same way.)
 CLASS_NAMES = {0: "Ball", 1: "Clock", 2: "Hoop", 3: "Overlay", 4: "Player", 5: "Ref", 6: "Scoreboard"}
+
+
+def on_colab():
+    """True when this program runs inside the Colab worker (colab_worker.py sets HOOPS_ON_COLAB=1 for main.py)."""
+    return os.environ.get("HOOPS_ON_COLAB", "").strip() == "1"
 
 
 def detector_path():

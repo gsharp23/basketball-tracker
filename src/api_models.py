@@ -201,6 +201,7 @@ def version_row(info, cards):
             "variations": tv.variation_words(info.get("augmentations", [])), "augmentations": info.get("augmentations", []),
             "split": info.get("split", {}), "test_game": info.get("test_game"), "megabytes": info.get("megabytes"),
             "model": model, "zip_url": "/files/data/" + zip_file if zip_file else None,
+            "imgsz": info.get("imgsz"), "base_model": info.get("base_model"),
             "zip_path": windows_name(info["zip_path"]) if info.get("has_zip") else None}
 
 

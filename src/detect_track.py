@@ -96,6 +96,9 @@ def parse_args():
     parser.add_argument("--resume", action="store_true", help="continue a run that was stopped")
     parser.add_argument("--start-again", action="store_true",
                         help="do a finished video again from the first frame (every player gets new ID numbers)")
+    parser.add_argument("--imgsz", type=int, default=None,
+                        help="picture width for the model (default: the model's card, else 640; the Colab worker "
+                             f"passes {config.COLAB_IMGSZ})")
     return parser.parse_args()
 
 
@@ -104,8 +107,8 @@ def parse_args():
 # The four kinds of thing the pipeline uses, and the names a model may give them (in lower case).
 # The downloaded model says "Ref", a model trained by the dashboard says "Referee".
 WANTED = {"Player": ("player",), "Ref": ("ref", "referee"), "Ball": ("ball", "basketball"), "Hoop": ("hoop", "rim", "basket")}
-# Frames are shrunk to this width for the model unless the model's score card asks for another size.
-PICTURE_SIZE = 640
+# Frames are shrunk to this width for the model unless the model's score card (or --imgsz) asks for another size.
+PICTURE_SIZE = config.LAPTOP_IMGSZ
 
 
 def class_numbers(names):
@@ -289,7 +292,15 @@ def save_part(video, part_number, frames, stride, next_id):
 
 # ---------------------------------------------------------------- the main loop
 
-def process_video(video, stride, max_frames, make_video, start_frame, next_id, part_number):
+def run_size(model_path, imgsz=None):
+    """The picture width this run uses: --imgsz when given (the Colab worker gives config.COLAB_IMGSZ), else the
+    model's card, else 640. A width outside 320 to 1920 is ignored."""
+    if imgsz and 320 <= int(imgsz) <= 1920:
+        return int(imgsz)
+    return picture_size_of(model_path)
+
+
+def process_video(video, stride, max_frames, make_video, start_frame, next_id, part_number, imgsz=None):
     """Detect and track from start_frame on, saving a part every SAVE_EVERY frames.
 
     Returns True if the end of the video was reached.
@@ -306,7 +317,7 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
 
     device = config.device()        # "cpu" on the laptop, the graphics card on Colab
     detector = config.detector_path()
-    size = picture_size_of(detector)
+    size = run_size(detector, imgsz)
     print(f"Loading the model {detector.name}... (running on "
           f"{'the CPU' if device == 'cpu' else 'the graphics card, ' + device}, pictures {size} wide)", flush=True)
     model = YOLO(str(detector))
@@ -503,11 +514,12 @@ def print_summary(tracks):
     print(f"  Ball box reported in: {100 * with_ball / len(frames):.0f}% of frames (often wrong - do not trust)")
 
 
-def run(video, stride=config.FRAME_STRIDE, max_frames=None, make_video=True, resume=False, start_again=False):
+def run(video, stride=config.FRAME_STRIDE, max_frames=None, make_video=True, resume=False, start_again=False, imgsz=None):
     """Do the whole step for one video. Returns the tracks (as in tracks.json).
 
     resume=True continues unfinished work. start_again=True allows a video whose
     detection is already finished to be done again from the first frame.
+    imgsz: the picture width for the model (None: the model's card, else 640).
     """
     source = config.require_video(video)
     detector = config.detector_path()
@@ -553,7 +565,7 @@ def run(video, stride=config.FRAME_STRIDE, max_frames=None, make_video=True, res
     old_int = signal.signal(signal.SIGINT, request_stop)
     old_term = signal.signal(signal.SIGTERM, request_stop)
     try:
-        finished = process_video(video, stride, max_frames, make_video, start_frame, next_id, part_count)
+        finished = process_video(video, stride, max_frames, make_video, start_frame, next_id, part_count, imgsz)
     finally:
         signal.signal(signal.SIGINT, old_int)
         signal.signal(signal.SIGTERM, old_term)
@@ -597,4 +609,4 @@ def run(video, stride=config.FRAME_STRIDE, max_frames=None, make_video=True, res
 
 if __name__ == "__main__":
     args = parse_args()
-    run(args.video, args.stride, args.max_frames, not args.no_video, args.resume, args.start_again)
+    run(args.video, args.stride, args.max_frames, not args.no_video, args.resume, args.start_again, args.imgsz)
