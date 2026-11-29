@@ -202,6 +202,7 @@ def version_row(info, cards):
             "split": info.get("split", {}), "test_game": info.get("test_game"), "megabytes": info.get("megabytes"),
             "model": model, "zip_url": "/files/data/" + zip_file if zip_file else None,
             "imgsz": info.get("imgsz"), "base_model": info.get("base_model"),
+            "test_set_size": info.get("test_set_size"), "test_set_hash": info.get("test_set_hash"),
             "zip_path": windows_name(info["zip_path"]) if info.get("has_zip") else None}
 
 
@@ -211,9 +212,15 @@ def dataset_reply():
     plan = tv.plan_version()
     games = []
     known = library.load_seasons()["seasons"]
+    # the pictures each game gives the locked test set (the one in use, or the one the first build would lock)
+    locked_ids = plan["test_set"]["ids"] if plan.get("test_set") else []
+    per_game = {}
+    for key in locked_ids:
+        per_game[key.rsplit("/", 1)[0]] = per_game.get(key.rsplit("/", 1)[0], 0) + 1
     for row in tv.games_of(entries):
         season_id = game_season(row["game"], known)
-        games.append(dict(row, **game_words(row["game"]), is_test=row["game"] == project["test_game"], season_id=season_id,
+        games.append(dict(row, **game_words(row["game"]), is_test=row["game"] == project["test_game"],
+                          test_set=per_game.get(row["game"], 0), season_id=season_id,
                           season_name=known[season_id]["name"] if season_id in known else "No season"))
     cards = tv.model_cards()
     versions = []
@@ -223,6 +230,7 @@ def dataset_reply():
     seasons = [{"id": key, "name": row["name"], "start": row["start"], "current": bool(row["current"])} for key, row in known.items()]
     seasons.sort(key=lambda row: row["start"], reverse=True)
     return {"project": project, "games": games, "checked": plan["checked"], "plan": plan, "seasons": seasons,
+            "test_set": plan["test_set"], "test_set_locked": plan["test_set_locked"],
             "variations": tv.VARIATIONS, "versions": versions,
             "build": building, "min_pictures": tv.MIN_PICTURES}
 
@@ -255,6 +263,21 @@ def set_test_game(body: dict):
             raise HTTPException(400, f"No pictures have been picked from \"{game}\" yet.")
     try:
         tv.save_project({"test_game": game})
+    except OSError:
+        raise HTTPException(503, "Could not write to the training folder.")
+    return dataset_reply()
+
+
+@router.post("/test-set/repick")
+def repick_test_set():
+    """"Re-pick test set": a new locked test set. Old scores stop being comparable with new ones."""
+    if building.get("running"):
+        raise HTTPException(409, "Wait for the version being built to finish.")
+    checked = tv.checked_entries(tv.load_labels())
+    if len(checked) < tv.MIN_PICTURES:
+        raise HTTPException(400, f"Check at least {tv.MIN_PICTURES} pictures first.")
+    try:
+        tv.lock_test_set(checked, again=True)
     except OSError:
         raise HTTPException(503, "Could not write to the training folder.")
     return dataset_reply()
@@ -330,7 +353,35 @@ def model_row(model, in_use, classes):
             "has_scores": any(value is not None for value in per_class.values()),
             "test": card.get("test") if isinstance(card.get("test"), dict) else {},
             "speed_fps": card.get("speed_fps"), "tried_on": card.get("tried_on") if isinstance(card.get("tried_on"), dict) else None,
-            "notes": card.get("notes") if isinstance(card.get("notes"), list) else [], "megabytes": model["megabytes"]}
+            "notes": card.get("notes") if isinstance(card.get("notes"), list) else [], "megabytes": model["megabytes"],
+            "test_set_hash": card.get("test_set_hash"), "test_set_size": card.get("test_set_size")}
+
+
+def test_set_of(row, versions):
+    """(hash, size) of the pictures a model was scored on: its card says (model_score.py writes it), else the
+    version it was trained from (its test split is the locked set the version was built with). (None, None) for a
+    model scored before the locked test set."""
+    if row.get("test_set_hash"):
+        return row["test_set_hash"], row.get("test_set_size")
+    info = versions.get(row.get("scored_on_dataset") or row.get("dataset_version"))
+    if info and info.get("test_set_hash"):
+        return info["test_set_hash"], info.get("test_set_size")
+    return None, None
+
+
+def chart_words(chart, current_hash):
+    """The chart's note: "All versions scored on the same 60 pictures", or which ones were scored on another set."""
+    trained = [group for group in chart if not group["before_training"]]
+    if not trained:
+        return ""
+    same = [group for group in trained if group["test_set_hash"] and group["test_set_hash"] == current_hash]
+    others = [group["label"] for group in trained if group not in same]
+    if not others:
+        size = same[0]["test_set_size"]
+        return f"All versions scored on the same {size} pictures" if size else "All versions scored on the same pictures"
+    if not same:
+        return "Scored before the test set was locked, so the bars may not compare fairly"
+    return f"{', '.join(others)} scored on different pictures from the rest, so {'its bars' if len(others) == 1 else 'their bars'} may not compare fairly"
 
 
 def struggles_of(row):
@@ -408,14 +459,22 @@ def models_reply():
     # The small general model (trained on everyday photos, not basketball) is listed only while it is the one in use.
     rows = trained + [row for row in rows if row["downloaded"] and (row["in_use"] or Path(row["name"]).stem != "yolov8n")]
     scored = [row for row in rows if row["has_scores"]]
-    chart = [{"label": "Before training" if row["downloaded"] else f"Model {row['label']}", "in_use": row["in_use"],
-              "scores": row["scores"]} for row in sorted(scored, key=lambda row: (not row["downloaded"], row["trained"] or ""))]
+    by_number = {info["number"]: info for info in tv.list_versions()}
+    chart = []
+    for row in sorted(scored, key=lambda row: (not row["downloaded"], row["trained"] or "")):
+        set_hash, set_size = test_set_of(row, by_number)
+        chart.append({"label": "Before training" if row["downloaded"] else f"Model {row['label']}", "in_use": row["in_use"],
+                      "scores": row["scores"], "before_training": row["downloaded"], "test_set_hash": set_hash,
+                      "test_set_size": set_size})
+    current_hash = tv.load_project()["test_set_hash"]
+    for group in chart:
+        group["other_set"] = bool(not group["before_training"] and current_hash and group["test_set_hash"] != current_hash)
     chosen = next((row for row in scored if row["in_use"]), scored[0] if scored else None)
     drive = drive_status()
     versions = [{"number": info["number"], "pictures": info["counts"]["pictures"], "built": info.get("built"),
                  "test_game": info.get("test_game"), "has_zip": info["has_zip"]} for info in tv.list_versions()]
     job = dash_common.job_info("try_model")
-    return {"models": rows, "classes": classes, "in_use": in_use, "chart": chart,
+    return {"models": rows, "classes": classes, "in_use": in_use, "chart": chart, "chart_words": chart_words(chart, current_hash),
             "struggles": {"model": chosen["label"] if chosen else None, "items": struggles_of(chosen) if chosen else []},
             "versions": versions, "lengths": LENGTHS, "drive": drive, "colab": colab_status(drive),
             "waiting_in_drive": waiting_in_drive(drive), "colab_url": COLAB_URL, "notebook_name": NOTEBOOK.name,

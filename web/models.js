@@ -157,8 +157,9 @@ function showChart() {
     });
     shape(chart, 'text', { x: centre, y: 205, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': group.in_use ? 700 : 400,
                            fill: group.in_use ? '#ececef' : '#9a9aa3', 'font-family': 'Barlow, sans-serif' },
-          group.label + (group.in_use ? ' (in use)' : ''));
+          group.label + (group.in_use ? ' (in use)' : '') + (group.other_set ? ' *' : ''));
   });
+  if (data.chart_words) byId('chart-note').textContent = data.chart_words + (data.chart.some(function (g) { return g.other_set; }) ? ' (marked *)' : '');
 }
 
 /* ---- the models table ---- */

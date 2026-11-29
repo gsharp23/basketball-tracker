@@ -322,9 +322,11 @@ def frame(game: str, frame: int):
         full, small = picture_url(game, other["frame"])
         neighbours.append({"game": game, "frame": other["frame"], "status": other["status"], "thumb": small or full,
                            "current": other["frame"] == frame})
+    import training_versions as tv
+    in_test_set = td.frame_key(game, frame) in set(tv.load_project()["test_set"] or [])
     return {"record": record, "url": url, "thumb": thumb, "words": game_words(game),
             "condition_words": td.condition_words(record["conditions"]), "reason_words": reason_words(record["queue_reason"]),
-            "neighbours": neighbours, "index": index, "count": len(same_game)}
+            "neighbours": neighbours, "index": index, "count": len(same_game), "test_set": in_test_set}
 
 
 @router.put("/frame/{game}/{frame}")

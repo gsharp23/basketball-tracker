@@ -11,7 +11,12 @@ these functions; they also work from the command line:
                                                                       run a model on a clip and measure frames per second
 
 Files, all under data/_training/ (never in git; the shape is shared with the Upload and Annotate screens)
-    project.json            {"classes": ["Ball", "Referee", "Player", "Hoop"], "test_game": "<game>" or null}
+    project.json            {"classes": ["Ball", "Referee", "Player", "Hoop"], "test_game": "<game>" or null,
+                             "test_set": ["<game>/<frame>", ...], "test_set_picked": "2026-11-29T10:00:00"}
+                            The LOCKED TEST SET: TEST_SET_SIZE checked pictures picked once, by the first build that
+                            finds none (spread over the games and the conditions, at least TEST_SET_BALLS with a
+                            ball). Every later version tests on exactly those and never trains on them, so their
+                            scores can be compared. Only "Re-pick test set" on the Dataset screen changes the list.
     frames/<game>/...jpg    the pictures picked from the games
     labels.json             one entry per picture: {"game", "frame", "size": [w, h], "status": "unchecked" |
                             "checked" | "skipped", "boxes": [{"cls", "cx", "cy", "w", "h" (pixels), "source", "conf"}],
@@ -22,7 +27,8 @@ Files, all under data/_training/ (never in git; the shape is shared with the Upl
                             train, val and test, conditions.csv (one line per picture: split, game, frame, light,
                             blur, zoom) and a copy of version.json
     versions/v<n>/version.json   {"built", "counts", "split", "augmentations", "test_game", "games", "gyms", "megabytes",
-                            "imgsz" (the picture width it is trained at: config.COLAB_IMGSZ), "base_model"}
+                            "imgsz" (the picture width it is trained at: config.COLAB_IMGSZ), "base_model",
+                            "test_set_size" (the locked test pictures in it), "test_set_hash" (which list they came from)}
 models/<name>.json          a model's score card, written by the notebook; try-model adds "speed_fps" and "tried_on"
 
 Only CHECKED pictures go into a version: a picture the coach looked at and agreed with (a checked picture with
@@ -97,14 +103,110 @@ def read_json(path, default):
 
 
 def load_project():
-    """project.json with both keys present: {"classes": [...], "test_game": stem or None}."""
+    """project.json with its keys present: {"classes": [...], "test_game": stem or None, "test_set": [ids] or None,
+    "test_set_picked", "test_set_hash"}. test_set is None until the first build picks it."""
     saved = read_json(training_dir() / "project.json", {})
     saved = saved if isinstance(saved, dict) else {}
     classes = saved.get("classes")
     if not isinstance(classes, list) or not all(isinstance(name, str) and name for name in classes):
         classes = list(CLASSES)
     test_game = saved.get("test_game")
-    return {"classes": classes, "test_game": test_game if isinstance(test_game, str) and test_game else None}
+    test_set = saved.get("test_set")
+    test_set = [str(key) for key in test_set] if isinstance(test_set, list) else None
+    return {"classes": classes, "test_game": test_game if isinstance(test_game, str) and test_game else None,
+            "test_set": test_set, "test_set_picked": saved.get("test_set_picked"),
+            "test_set_hash": set_hash(test_set) if test_set else None}
+
+
+# ---------------------------------------------------------------- the locked test set
+
+TEST_SET_SIZE = 60
+TEST_SET_BALLS = 20          # at least this many of them with a ball box (the class that is hardest to find)
+
+
+def picture_id(entry):
+    """"game1/1234": how labels.json and the test set name a picture."""
+    return f"{entry['game']}/{int(entry['frame'])}"
+
+
+def set_hash(ids):
+    """A short fingerprint of a test set (the same pictures give the same hash, whatever their order)."""
+    import hashlib
+    return hashlib.sha1("\n".join(sorted(str(key) for key in ids or [])).encode("utf-8")).hexdigest()[:12]
+
+
+def condition_of(entry):
+    seen = entry.get("conditions") or {}
+    return (seen.get("light") or "", bool(seen.get("blur")), seen.get("zoom") or "")
+
+
+def has_ball(entry):
+    return any(box.get("cls") == "Ball" for box in entry.get("boxes") or [])
+
+
+def spread_pick(entries, how_many, taken):
+    """Up to how_many entries not in taken, taken in turn from each (game, condition) group, each group's own spread
+    evenly over its frames. The same pictures give the same pick (no chance involved)."""
+    groups = {}
+    for entry in sorted(entries, key=lambda e: (e["game"], int(e["frame"]))):
+        if picture_id(entry) not in taken:
+            groups.setdefault((entry["game"], condition_of(entry)), []).append(entry)
+    queues = []
+    for key in sorted(groups, key=str):
+        members = groups[key]
+        # middle first, then outwards by halves: an even spread however many are taken from the group
+        order, seen = [], set()
+        step = len(members)
+        while step >= 1 and len(order) < len(members):
+            for index in range(step // 2, len(members), max(step, 1)):
+                if index not in seen:
+                    seen.add(index)
+                    order.append(members[index])
+            step //= 2
+        order += [member for index, member in enumerate(members) if index not in seen]
+        queues.append(order)
+    chosen = []
+    while len(chosen) < how_many and any(queues):
+        for queue in queues:
+            if queue and len(chosen) < how_many:
+                chosen.append(queue.pop(0))
+    return chosen
+
+
+def pick_test_set(checked, test_game=None, size=TEST_SET_SIZE, balls=TEST_SET_BALLS):
+    """The ids of a new test set from the checked pictures: at least `balls` with a ball, `size` in all, spread over
+    the games and conditions. With a game kept for testing (test_game), they all come from that game."""
+    pool = [entry for entry in checked if entry["game"] == test_game] if test_game else list(checked)
+    if test_game and not pool:
+        pool = list(checked)
+    taken = set()
+    chosen = spread_pick([entry for entry in pool if has_ball(entry)], min(balls, size), taken)
+    taken.update(picture_id(entry) for entry in chosen)
+    chosen += spread_pick(pool, size - len(chosen), taken)
+    return sorted(picture_id(entry) for entry in chosen)
+
+
+def lock_test_set(checked=None, again=False):
+    """Pick the test set and write it into project.json when there is none (or again=True: "Re-pick test set").
+    Returns the project. A set already there is never changed without again=True."""
+    project = load_project()
+    if project["test_set"] and not again:
+        return project
+    checked = checked if checked is not None else checked_entries(load_labels())
+    ids = pick_test_set(checked, project["test_game"])
+    if not ids:
+        return project
+    return save_project({"test_set": ids, "test_set_picked": datetime.now().isoformat(timespec="seconds")})
+
+
+def test_set_counts(checked, project=None):
+    """{"confirmed", "locked" (checked pictures in the test set), "training", "words"}: the Dataset screen's header."""
+    project = project or load_project()
+    ids = set(project["test_set"] or [])
+    locked = sum(1 for entry in checked if picture_id(entry) in ids)
+    words = f"{len(checked)} confirmed · {locked} locked for testing · {len(checked) - locked} for training"
+    return {"confirmed": len(checked), "locked": locked, "training": len(checked) - locked, "words": words,
+            "size": len(ids), "hash": project.get("test_set_hash"), "ids": sorted(ids)}
 
 
 def save_project(changes):
@@ -215,8 +317,12 @@ def games_of(entries):
 
 # ---------------------------------------------------------------- the split
 
-def split_entries(checked, test_game):
+def split_entries(checked, test_game, test_set=None):
     """Share the checked pictures out: {"train": [...], "val": [...], "test": [...]}, plus how and why.
+
+    With a locked test set (test_set: a list of ids), the test part is exactly its checked pictures and nothing
+    else, and none of them is ever in train or val. A game kept for testing still keeps its other pictures out of
+    training (the model never sees that game), but only the locked ones are tested on.
 
     Returns (parts, split) with split = {"by_game": bool, "test_game": stem or None, "explanation": words,
     "counts": {"train", "val", "test"}}. The honest test is a whole game the model never sees: that needs
@@ -224,6 +330,8 @@ def split_entries(checked, test_game):
     stretches (see PATTERN) and the test stretches come from the same games the model trains on, which is
     a weaker test, and the words say so.
     """
+    if test_set is not None:
+        return split_locked(checked, test_game, set(test_set))
     games = {}
     for entry in checked:
         games.setdefault(entry["game"], []).append(entry)
@@ -260,6 +368,40 @@ def split_entries(checked, test_game):
                  "a second game and keep one of them for testing.")
     counts = {name: len(entries) for name, entries in parts.items()}
     return parts, {"by_game": by_game, "test_game": test_game if by_game else None, "explanation": words, "counts": counts}
+
+
+def split_locked(checked, test_game, ids):
+    """split_entries with a locked test set (see there)."""
+    games = {}
+    for entry in checked:
+        games.setdefault(entry["game"], []).append(entry)
+    by_game = bool(test_game) and test_game in games and len(games) >= 2
+    parts = {"train": [], "val": [], "test": []}
+    left_out = 0
+    for game, entries in games.items():
+        entries.sort(key=lambda entry: entry["frame"])
+        rest = []
+        for entry in entries:
+            if picture_id(entry) in ids:
+                parts["test"].append(entry)
+            elif by_game and game == test_game:
+                left_out += 1             # the game kept for testing is never trained on
+            else:
+                rest.append(entry)
+        block_size = max(1, len(rest) // BLOCKS)
+        for index, entry in enumerate(rest):
+            letter = PATTERN[(index // block_size) % len(PATTERN)]
+            (parts["val"] if letter == "V" else parts["train"]).append(entry)
+    count = len(parts["test"])
+    words = (f"The test pictures are the locked test set: the same {count} pictures for every version, never trained on, "
+             "so the scores of different versions can be compared.")
+    if count < TEST_SET_SIZE:
+        words += f" It holds {count} confirmed pictures now (a picture taken back from the set stays out), so this version is scored on {count} pictures."
+    if by_game:
+        words += f" {test_game} is kept for testing: its other pictures ({left_out}) are not trained on either."
+    counts = {name: len(entries) for name, entries in parts.items()}
+    return parts, {"by_game": by_game, "test_game": test_game if by_game else None, "explanation": words, "counts": counts,
+                   "locked": True, "test_set_size": count, "test_set_hash": set_hash(ids)}
 
 
 # ---------------------------------------------------------------- the versions on disk
@@ -334,7 +476,9 @@ def plan_version(augmentations=None):
     """
     project = load_project()
     checked = checked_entries(load_labels())
-    parts, split = split_entries(checked, project["test_game"])
+    # Before the first build there is no test set yet: show the one the build would lock (nothing is written here).
+    test_set = project["test_set"] if project["test_set"] else pick_test_set(checked, project["test_game"])
+    parts, split = split_entries(checked, project["test_game"], test_set)
     wanted = set(augmentations if augmentations is not None else default_augmentations())
     chosen = [item["key"] for item in VARIATIONS if item["key"] in wanted]       # in the checklist's order
     boxes = {name: 0 for name in project["classes"]}
@@ -346,7 +490,9 @@ def plan_version(augmentations=None):
     return {"number": next_version_number(), "checked": len(checked), "games": games, "gyms": gyms_of(games),
             "split": split, "boxes": boxes, "augmentations": chosen, "classes": project["classes"],
             # every training picture is also shown changed, once per variation: a rough size of what the model sees
-            "training_pictures": split["counts"]["train"] * (1 + len(chosen))}
+            "training_pictures": split["counts"]["train"] * (1 + len(chosen)),
+            "test_set": test_set_counts(checked, dict(project, test_set=test_set, test_set_hash=set_hash(test_set))),
+            "test_set_locked": bool(project["test_set"])}
 
 
 def default_augmentations():
@@ -367,10 +513,12 @@ def build_version(augmentations=None):
     Raises ValueError with a plain message when there is too little to build from.
     """
     plan = plan_version(augmentations)
+    checked = checked_entries(load_labels())
+    if plan["checked"] >= MIN_PICTURES:
+        lock_test_set(checked)          # the first build picks the locked test set; later ones keep it
     project = load_project()
     classes = project["classes"]
-    checked = checked_entries(load_labels())
-    parts, split = split_entries(checked, project["test_game"])
+    parts, split = split_entries(checked, project["test_game"], project["test_set"])
     if plan["checked"] < MIN_PICTURES:
         raise ValueError(f"Only {plan['checked']} pictures are checked so far. Check at least {MIN_PICTURES} on the "
                          "Annotate screen before building a version (a useful model needs a few hundred).")
@@ -430,7 +578,8 @@ def build_version(augmentations=None):
             info = {"built": built, "counts": dict(split["counts"], pictures=total, boxes=boxes), "split": split,
                     "augmentations": plan["augmentations"], "test_game": split["test_game"], "games": plan["games"],
                     "gyms": plan["gyms"], "classes": classes, "imgsz": config.COLAB_IMGSZ,
-                    "base_model": config.COLAB_BASE_MODEL}
+                    "base_model": config.COLAB_BASE_MODEL, "test_set_size": len(parts["test"]),
+                    "test_set_hash": split.get("test_set_hash")}
             archive.writestr("version.json", json.dumps(info, indent=2))
         # Read every file in the zip back and check it (a failing disk has damaged files before). Only a zip that
         # passes gets its real name, so a damaged one is never left to be sent anywhere.

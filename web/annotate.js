@@ -101,6 +101,7 @@ function showPicturePanel() {
   byId('pic-time').textContent = current && current.record.time !== null && current.record.time !== undefined ? fmtClock(current.record.time) : '—';
   byId('pic-condition').textContent = current ? current.condition_words : '—';
   byId('pic-reason').textContent = current ? current.reason_words : '—';
+  byId('pic-test-set').hidden = !(current && current.test_set);
 }
 
 function showFilmstrip() {

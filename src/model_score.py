@@ -1,6 +1,8 @@
 """Score this version: run a trained model on the pictures a dataset version kept aside for testing, and store
 the result with the version (mAP50 overall and per class) so the Dashboard chart and the versions list can show
-it. Scores are honest only when the version kept a whole game aside (its "test_game").
+it. Every version is scored on the LOCKED TEST SET (training_versions.py: the same pictures, never trained on), as
+they are labelled now, so the scores of different versions compare. A version built before the set was locked, with
+no set locked yet, is scored on the test pictures in its own zip, as before.
 
     python src/model_score.py --video clips/test.mp4 --score-version 5 --model detector_v5.pt
         (the --video is the job framework's; any clip in the clips folder does. The dashboard runs this as the
@@ -8,7 +10,8 @@ it. Scores are honest only when the version kept a whole game aside (its "test_g
 
 Writes into data/_training/versions/v<n>/version.json:
     "score": {"map50": 0.58, "per_class": {"Ball": 0.41, ...}, "scored": "2026-10-18", "model": "detector_v5.pt",
-              "test_pictures": 150, "test_game": "game2" or null, "picture_size": 1280}
+              "test_pictures": 60, "test_game": "game2" or null, "picture_size": 1280,
+              "test_set_size": 60, "test_set_hash": "3f9c0a1b2c4d" (null when scored on the zip's own test pictures)}
 and "map50" into models/<model>.json (the model's card), so the detector box can say "score 0.58".
 mAP50 is the usual detection score: how well the model's boxes match the marked ones at half overlap, 1.0 is perfect.
 """
@@ -45,6 +48,29 @@ def scoring_size(info, model_path):
     return detect_track.picture_size_of(model_path)
 
 
+def write_locked_set(work, classes):
+    """Write the locked test set into work/ as a dataset with only a test part (data.yaml, images/test, labels/test).
+    Returns (pictures, hash), or (0, None) when no set is locked or none of its pictures is still checked."""
+    project = tv.load_project()
+    ids = set(project["test_set"] or [])
+    if not ids:
+        return 0, None
+    entries = [entry for entry in tv.checked_entries(tv.load_labels()) if tv.picture_id(entry) in ids]
+    if not entries:
+        return 0, None
+    (work / "images" / "test").mkdir(parents=True, exist_ok=True)
+    (work / "labels" / "test").mkdir(parents=True, exist_ok=True)
+    for entry in entries:
+        width, height = tv.picture_size(entry, entry["path"])
+        name = tv.file_name(entry)
+        shutil.copyfile(entry["path"], work / "images" / "test" / f"{name}.jpg")
+        (work / "labels" / "test" / f"{name}.txt").write_text(tv.yolo_lines(entry, classes, width, height), encoding="utf-8")
+    yaml = ("# The locked test set\ntrain: images/test\nval: images/test\ntest: images/test\nnames:\n"
+            + "".join(f"  {index}: {name}\n" for index, name in enumerate(classes)))
+    (work / "data.yaml").write_text(yaml, encoding="utf-8")
+    return len(entries), project["test_set_hash"]
+
+
 def score(number, model_name):
     folder = tv.versions_dir() / f"v{number}"
     info = tv.read_json(folder / "version.json", {})
@@ -58,16 +84,21 @@ def score(number, model_name):
     print(f"Scoring {model_name} on the test pictures of version {number} (pictures {size} wide)...", flush=True)
     work = Path(tempfile.mkdtemp(prefix="hoops_score_"))
     try:
-        with zipfile.ZipFile(zip_path) as archive:
-            wanted = [name for name in archive.namelist()
-                      if name == "data.yaml" or name.startswith("images/test/") or name.startswith("labels/test/")]
-            for name in wanted:
-                archive.extract(name, work)
-        pictures = sum(1 for name in wanted if name.startswith("images/test/"))
-        if not pictures:
-            sys.exit(f"Version {number} has no test pictures to score on.")
-        print(f"  {pictures} test pictures" + (f", all from {info.get('test_game')} (a game the model never saw)" if info.get("test_game") else
-                                             " (cut out of the same games the model trained on: a weaker test)"), flush=True)
+        classes = info.get("classes") or tv.load_project()["classes"]
+        pictures, set_hash = write_locked_set(work, classes)
+        if pictures:
+            print(f"  {pictures} pictures of the locked test set (the same for every version, never trained on)", flush=True)
+        else:
+            with zipfile.ZipFile(zip_path) as archive:
+                wanted = [name for name in archive.namelist()
+                          if name == "data.yaml" or name.startswith("images/test/") or name.startswith("labels/test/")]
+                for name in wanted:
+                    archive.extract(name, work)
+            pictures = sum(1 for name in wanted if name.startswith("images/test/"))
+            if not pictures:
+                sys.exit(f"Version {number} has no test pictures to score on.")
+            print(f"  {pictures} test pictures" + (f", all from {info.get('test_game')} (a game the model never saw)" if info.get("test_game") else
+                                                 " (cut out of the same games the model trained on: a weaker test)"), flush=True)
         import fcntl
         lock = open("/tmp/hoops-heavy.lock", "w")
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -85,7 +116,8 @@ def score(number, model_name):
     finally:
         shutil.rmtree(work, ignore_errors=True)
     scored = {"map50": map50, "per_class": per_class, "scored": datetime.date.today().isoformat(), "model": model_name,
-              "test_pictures": pictures, "test_game": info.get("test_game"), "picture_size": size}
+              "test_pictures": pictures, "test_game": info.get("test_game"), "picture_size": size,
+              "test_set_size": pictures if set_hash else None, "test_set_hash": set_hash}
     info["score"] = scored
     config.save_json(folder / "version.json", info, indent=2)
     card_path = model_path.with_suffix(".json")
@@ -93,6 +125,8 @@ def score(number, model_name):
     card = card if isinstance(card, dict) else {}
     card["map50"] = map50
     card["scored_on_version"] = number
+    card["test_set_hash"] = set_hash
+    card["test_set_size"] = pictures if set_hash else None
     config.save_json(card_path, card, indent=2)
     words = ", ".join(f"{name} {value:.2f}" for name, value in per_class.items())
     print(f"  Score {map50:.2f} ({words}). Written into version {number} and the model's card.", flush=True)

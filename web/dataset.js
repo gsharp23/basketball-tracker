@@ -28,6 +28,11 @@ function showSplit() {
   } else {
     words.textContent = split.explanation;
   }
+  // the locked test set: the same pictures score every version
+  const locked = data.test_set || {};
+  byId('test-set-line').textContent = locked.words
+    ? locked.words + (data.test_set_locked ? '.' : '. The first build locks these test pictures.') : '';
+  byId('test-set-row').hidden = !data.test_set_locked;
   // the checkbox and the game list
   const keep = byId('keep-game');
   keep.checked = Boolean(data.project.test_game);
@@ -54,6 +59,15 @@ async function saveTestGame(game) {
     showAll();
   });
 }
+
+byId('repick-test-set').addEventListener('click', async function () {
+  if (!confirm('Pick new test pictures? Versions scored before this cannot be compared with new ones any more.')) return;
+  await tryToast(async function () {
+    data = await postJSON('/api/models/test-set/repick', {});
+    showAll();
+    toast('New test set: ' + data.test_set.words + '.', 'good');
+  });
+});
 
 byId('keep-game').addEventListener('change', function () {
   if (byId('keep-game').checked) {
@@ -158,7 +172,9 @@ function showVersions() {
       ? el('a', { href: 'models.html' }, 'Model ' + version.model.label + (version.model.ball === null ? '' : ' · ' + version.model.ball + '%'))
       : el('span', { class: 'muted' }, 'Not trained');
     const built = version.built ? fmtDate(version.built.slice(0, 10)) : '';
-    const test = version.test_game ? el('div', { class: 'small muted' }, 'test game kept aside') : null;
+    const test = version.test_set_size
+      ? el('div', { class: 'small muted' }, 'scored on ' + plural(version.test_set_size, 'picture'))
+      : (version.test_game ? el('div', { class: 'small muted' }, 'test game kept aside') : null);
     return el('tr', {}, [
       el('td', { class: 'num' }, ['v' + version.number, version.imgsz ? el('div', { class: 'small muted' }, version.imgsz + ' px') : null]),
       el('td', {}, built),
@@ -197,9 +213,11 @@ function showGames() {
       el('td', {}, [row.words, row.is_test ? el('span', { class: 'chip chip-red', style: 'margin-left: 6px' }, 'test game') : null]),
       el('td', {}, seasonWords(row.season_id)),
       el('td', {}, row.date ? fmtDate(row.date) : ''),
-      el('td', { class: 'num' }, String(row.checked)), el('td', { class: 'num' }, String(row.unchecked)), el('td', { class: 'num' }, String(row.boxes))]);
+      el('td', { class: 'num' }, String(row.checked)),
+      el('td', { class: 'num' }, row.test_set ? el('span', { class: 'chip chip-red', title: 'Pictures of this game in the locked test set' }, 'Test set ' + row.test_set) : '—'),
+      el('td', { class: 'num' }, String(row.unchecked)), el('td', { class: 'num' }, String(row.boxes))]);
   });
-  byId('ds-games').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: 6, class: 'hint' }, 'No game of this season has pictures yet.'))]));
+  byId('ds-games').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: 7, class: 'hint' }, 'No game of this season has pictures yet.'))]));
   const checked = shown.reduce(function (sum, row) { return sum + row.checked; }, 0);
   byId('ds-games-line').textContent = select.value === 'all'
     ? plural(data.games.length, 'game') + ' · ' + plural(data.checked, 'checked picture') + '. The next version uses every season together.'
