@@ -295,6 +295,23 @@ def percent(score):
 model_label = dash_common.model_label      # "v3", or "Player finder" for a downloaded model: the same words on every screen
 
 
+def base_words(card):
+    """"from yolov8m" for a model trained from the Colab base model; "from detector_v3" when it carried on from one of
+    ours; "" when the card does not say (older cards, downloaded models)."""
+    base = str(card.get("base_model") or "").strip()
+    if not base:
+        older = str(card.get("base") or "").strip()
+        base = "" if older in ("", "fresh") else older
+    return f"from {Path(base).stem}" if base else ""
+
+
+def models_list_label(label, card):
+    """The Models list's name: "v4 · from yolov8m · 1280 px" (the parts the card knows)."""
+    size = card.get("imgsz") or card.get("picture_size")
+    parts = [label, base_words(card), f"{int(size)} px" if isinstance(size, (int, float)) and size else ""]
+    return " · ".join(part for part in parts if part)
+
+
 def model_row(model, in_use, classes):
     card = model["card"]
     scores = card.get("scores") if isinstance(card.get("scores"), dict) else {}
@@ -306,6 +323,7 @@ def model_row(model, in_use, classes):
             "trained": card.get("trained"), "downloaded": not card.get("trained"),
             "dataset_version": card.get("dataset_version"), "scored_on_dataset": card.get("scored_on_dataset"),
             "base": card.get("base"), "epochs": card.get("epochs"), "picture_size": card.get("picture_size"),
+            "base_model": card.get("base_model"), "full_label": models_list_label(model_label(model["name"], card), card) if card.get("trained") else model_label(model["name"], card),
             "scores": per_class, "by_condition": conditions, "ball_dim": conditions.get("dim", {}).get("Ball"),
             "precision": {name: (round(100 * scores[name]["precision"]) if isinstance(scores.get(name), dict)
                                  and scores[name].get("precision") is not None else None) for name in classes},

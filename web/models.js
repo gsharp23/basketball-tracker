@@ -25,7 +25,7 @@ function showChoices() {
   if (!versions.options.length) versions.appendChild(el('option', { value: '' }, 'No version built yet'));
   const start = byId('start-from');
   const chosenStart = start.value;
-  const options = [el('option', { value: 'fresh' }, 'Fresh small model')];
+  const options = [el('option', { value: 'fresh' }, 'Fresh model (yolov8m)')];
   data.models.forEach(function (model) {
     options.push(el('option', { value: model.name, selected: model.name === chosenStart },
                     (model.downloaded ? model.label + ' (the downloaded model)' : 'Model ' + model.label + ' (continue learning)')));
@@ -193,7 +193,7 @@ function showModels() {
   }
   rows.replaceChildren(...data.models.map(function (model) {
     // A downloaded model: its plain name ("Player finder"), the file name as the tooltip, "Before training" under it.
-    const name = el('td', { class: 'num model', title: model.name }, [model.label,
+    const name = el('td', { class: 'num model', title: model.name }, [model.full_label || model.label,
       model.in_use ? el('span', { class: 'chip chip-dark', style: 'margin-left: 6px' }, 'In use') : null,
       model.downloaded ? el('div', { class: 'small muted', style: 'font-weight: 400' }, 'Before training') : null]);
     const actions = [];

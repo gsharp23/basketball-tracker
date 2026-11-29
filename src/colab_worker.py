@@ -5,7 +5,8 @@
     python src/colab_worker.py --drive-root /some/folder     a test on a laptop
 
 The Drive folder (made by the coach, filled by the dashboard or by hand)
-    models/player_detector.pt      the player finder, uploaded once
+    models/player_detector.pt      the player finder, uploaded once (without it, the Colab base model yolov8m is used,
+                                   see config.COLAB_BASE_MODEL; the notebook puts yolov8m.pt there)
     models/easyocr/                the number reader's model files, kept here so they are not
                                    downloaded again in every Colab session
     inbox/<game>.mp4               a game to process
@@ -241,7 +242,10 @@ def bring_in(drive, stem, video):
     for folder in drive.model_dirs:
         copy_tree(folder, config.MODELS_DIR)
     if not config.PLAYER_MODEL.exists():
-        return None, f"The model is missing: upload player_detector.pt to {drive.top / 'models'}"
+        # No trained detector and no player finder: the detect stage falls back to the Colab base model
+        # (config.COLAB_BASE_MODEL, yolov8m), which knows people and balls but not referees or hoops.
+        drive.log(f"No player_detector.pt in {drive.top / 'models'}: finding players with {config.COLAB_BASE_MODEL} instead "
+                  "(it knows people and the ball, not referees or hoops). Upload a trained detector for better results.")
     local = local_video(drive, video)
     outbox = drive.outbox / stem
     copy_tree(outbox / "data", config.data_dir(local))

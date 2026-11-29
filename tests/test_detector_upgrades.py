@@ -62,3 +62,49 @@ def test_the_notebook_trains_and_scores_at_1280():
     assert "imgsz=PICTURE_SIZE" in code
     first = "".join(notebook["cells"][0]["source"])
     assert "doubles the training time" in first
+
+
+# ---------------------------------------------------------------- item 2: the base models
+
+def test_config_has_both_base_models():
+    assert config.LAPTOP_MODEL == "yolov8n.pt" and config.COLAB_BASE_MODEL == "yolov8m.pt"
+    assert config.YOLOV8N_MODEL.name == config.LAPTOP_MODEL
+
+
+def test_the_laptop_never_falls_back_to_the_colab_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(config, "PLAYER_MODEL", tmp_path / "player_detector.pt")
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.delenv("HOOPS_ON_COLAB", raising=False)
+    assert detect_track.detector_for_run().name == "player_detector.pt"      # missing: detect stops with a message
+    monkeypatch.setenv("HOOPS_ON_COLAB", "1")
+    assert detect_track.detector_for_run().name == config.COLAB_BASE_MODEL    # Colab: the base model instead
+    (tmp_path / "player_detector.pt").write_bytes(b"x")
+    assert detect_track.detector_for_run().name == "player_detector.pt"      # a real detector always wins
+
+
+def test_nothing_on_the_laptop_path_names_the_medium_model():
+    """Only config.py holds the name; the laptop's detect, label assist and Try on a clip never load it."""
+    for name in ("detect_track.py", "training_versions.py", "training_data.py", "api_models.py", "jersey_id.py"):
+        assert "yolov8m.pt" not in (ROOT / "src" / name).read_text(), name
+    source = (ROOT / "src" / "training_versions.py").read_text()
+    try_model = source[source.index("def try_model"):source.index("def nice_hours")]
+    assert "COLAB_BASE_MODEL" not in try_model
+
+
+def test_base_model_classes_map_to_ours():
+    assert detect_track.class_numbers({0: "person", 32: "sports ball"}) == {"Player": 0, "Ref": None, "Ball": 32, "Hoop": None}
+
+
+def test_the_models_list_says_the_base_and_the_size():
+    import api_models
+    card = {"trained": "2026-11-29", "base": "fresh", "base_model": "yolov8m.pt", "picture_size": 1280, "imgsz": 1280}
+    assert api_models.models_list_label("v4", card) == "v4 · from yolov8m · 1280 px"
+    assert api_models.models_list_label("v3", {"trained": "x", "base": "fresh", "picture_size": 1280}) == "v3 · 1280 px"
+
+
+def test_the_training_notebook_starts_from_the_colab_base_with_a_quarter_batch():
+    notebook = json.loads((ROOT / "colab" / "train_detector.ipynb").read_text())
+    code = "".join("".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code")
+    assert f'FRESH_MODEL = "{config.COLAB_BASE_MODEL}"' in code
+    assert "BATCH // 4" in code and '"base_model"' in code
