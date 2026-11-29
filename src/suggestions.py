@@ -9,7 +9,8 @@ Kinds of suggestion (a new kind is a loader in LOADERS and an accept_<kind> func
     shot    a shot the ball track proposed (ball_stage.py: shot_proposals.json). Accepting it records a shot with
             source "model", "suggested_by": "ball_track" and the proposal's confidence. Made or missed is the
             track's own guess unless the coach says otherwise; the shooter is the player nearest the ball when it
-            started toward the hoop. A proposal the coach already tagged by hand (a coach shot within a second of it)
+            started toward the hoop. Made or missed is shot_outcome.py's call (the rim rule, or the net classifier),
+            kept on the shot as "model_call" next to the coach's "made". A proposal the coach already tagged by hand (a coach shot within a second of it)
             is not suggested: the coach's own tag wins.
 
 A suggestion, as the Camera screen gets it:
@@ -46,11 +47,14 @@ def shot_suggestions(stem):
     listed = []
     for proposal in found.get("proposals") or []:
         made = proposal.get("made")
-        result = "made" if made is True else ("missed" if made is False else "made or missed not known")
+        result = "made" if made is True else ("missed" if made is False else "made or missed not sure")
+        if made is not None and proposal.get("called_by"):
+            result += f" ({proposal['called_by']})"
         hoop = proposal.get("hoop")
         listed.append({"key": key_of("shot", proposal["id"]), "kind": "shot", "id": proposal["id"],
                        "frame": proposal["frame"], "time_s": round(proposal["frame"] / fps, 2),
                        "confidence": proposal.get("confidence", 0), "made": made, "hoop": hoop,
+                       "call": proposal.get("call"), "called_by": proposal.get("called_by"),
                        "words": f"Shot at the {hoop} hoop, {result}" if hoop else f"Shot, {result}"})
     return listed
 
@@ -129,7 +133,9 @@ def accept_shot(stem, video, suggestion, made=None):
         raise review.Problem("No player with a team is near the ball here. Press Fix to tag who shot it.")
     shot = shots.add_shot(video, index, shooter["team"], shooter["number"], made, tag=shooter["tag"], source="model",
                           extra={"suggested_by": "ball_track", "confidence": suggestion["confidence"],
-                                 "suggestion": suggestion["key"]})
+                                 "suggestion": suggestion["key"],
+                                 # the model's call kept next to the coach's (shot_outcome.agreement)
+                                 "model_call": suggestion.get("call"), "model_made": suggestion.get("made")})
     review.accept(stem, shot["id"])
     return shot
 

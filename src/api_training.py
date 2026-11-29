@@ -18,6 +18,8 @@ game and frame number, as in labels.json: /api/training/frame/test/123.
     GET  /api/training/jersey-crops         how many jersey crops an export would write: {"crops", "numbers", "words"}
     POST /api/training/jersey-crops         export them (jersey_crops.py) and, when Drive is connected, put
                                            jersey_crops.zip in its training/ folder for colab/train_jerseys.ipynb
+    POST /api/training/net-crops            the rim crops of the reviewed shots (shot_outcome.py) and, when Drive is
+                                           connected, net_crops.zip in its training/ folder (train_net_classifier.ipynb)
     GET  /api/training/label-assist         Label assist on Colab: {"waiting" (pictures without first boxes), "back"
                                            (label files Colab wrote), "drive", "message"}
     POST /api/training/label-assist/send    copy the waiting pictures to Drive's label_assist/ (label_assist_colab.py)
@@ -26,6 +28,8 @@ game and frame number, as in labels.json: /api/training/frame/test/123.
 The picking job runs as a separate program (training_data.py) through the shared job routes, under the
 heavy lock, because it loads the detector: GET /api/jobs/pick_frames says how far it is.
 """
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException
 
 import config
@@ -417,3 +421,31 @@ def label_assist_bring():
         return label_assist_colab.bring(home)
     except (OSError, td.Problem) as problem:
         raise HTTPException(400, str(problem))
+
+
+# ---------------------------------------------------------------- net crops (the net classifier's own pictures)
+
+@router.post("/net-crops")
+def net_crops_export():
+    import api_models
+    import shot_outcome
+    try:
+        found = shot_outcome.export_net_crops(shot_outcome.game_stems())
+    except OSError as problem:
+        raise HTTPException(400, str(problem))
+    found["drive"] = None
+    drive = api_models.drive_status()
+    folder = config.DATA_DIR / "net_crops"
+    if found["crops"] and drive.get("connected"):
+        import shutil
+        home, _ = api_models.training_home(drive["path"])
+        try:
+            (home / "training").mkdir(parents=True, exist_ok=True)
+            part = home / "training" / "net_crops.part"
+            made = shutil.make_archive(str(part), "zip", root_dir=folder)
+            target = home / "training" / "net_crops.zip"
+            Path(made).replace(target)
+            found["drive"] = pipeline.windows_path(target)
+        except OSError as problem:
+            found["drive_error"] = str(problem)
+    return found

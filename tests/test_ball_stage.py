@@ -148,7 +148,7 @@ def test_a_proposal_waits_in_the_review_queue_least_sure_first(game):
     state = review.state(STEM, [])
     assert [s["key"] for s in state["suggestions"]] == ["shot:2", "shot:1"]
     assert state["counts"]["suggestions"] == 2
-    assert state["suggestions"][0]["words"] == "Shot at the right hoop, made or missed not known"
+    assert state["suggestions"][0]["words"] == "Shot at the right hoop, made or missed not sure"
     with pytest.raises(review.Problem):
         review.set_done(STEM, True, [])
     suggestions.act(STEM, VIDEO, "shot:2", "reject")

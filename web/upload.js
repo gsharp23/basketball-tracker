@@ -259,4 +259,10 @@ byId('job-stop').addEventListener('click', function () {
 });
 byId('refresh').addEventListener('click', function () { tryToast(load); });
 byId('export-crops').addEventListener('click', function () { tryToast(exportCrops); });
+byId('export-net').addEventListener('click', function () {
+  tryToast(async function () {
+    const found = await postJSON('/api/training/net-crops', {});
+    toast('Net crops: ' + found.words + (found.drive ? '. In Drive: ' + found.drive : found.drive_error ? '. Drive: ' + found.drive_error : ''), 'good');
+  });
+});
 tryToast(load);

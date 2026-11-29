@@ -15,7 +15,9 @@ seconds, not hours. What it does (docs/ball_detection_plan.md, section 3c):
        are in the picture) and proposes the shots: every time the ball comes down into a hoop from above
        (ball_track.propose_shots). Writes data/<video>/shot_proposals.json:
            {"proposals": [{"id", "frame", "through_frame", "hoop", "made", "x", "y", "confidence"}]}
-       "hoop" is the nearest hoop ("left" or "right"), "made" the track's own guess (True, False or None).
+       "hoop" is the nearest hoop ("left" or "right"). "made" (True, False or None), "call" (made, missed or
+       unsure), "call_confidence", "called_by" and "why" are shot_outcome.py's call on it: the rim rule, and for an
+       unsure one the net classifier when models/net_vN.pt exists.
 
 A shot proposal is a SUGGESTION. The Camera screen's review queue lists it with its confidence; the coach accepts
 it (it becomes a shot), fixes it, or rejects it (kept, so it is never suggested again and can be counted). Nothing
@@ -79,22 +81,38 @@ def rim_of(box):
     return [[x1, rim_y], [x2, rim_y]]
 
 
-def marked_hoops(video):
-    """The hoops the coach marked with select_hoops.py (hoops.json), as hoop boxes: {end: box}. {} when none."""
+def marked_hoops(video, raw=False):
+    """The hoops the coach marked with select_hoops.py (hoops.json), as hoop boxes: {end: box}. {} when none.
+    raw=True: as a detector's Hoop box would be (raw_box_of_rim), for shot_outcome's rim zone."""
     path = config.data_dir(video) / "hoops.json"
     if not path.is_file():
         return {}
     hoops = (config.load_json(path) or {}).get("hoops") or {}
-    return ball_track.hoop_boxes_from_rims({end: (hoop or {}).get("rim_px") for end, hoop in hoops.items()})
+    rims = {end: (hoop or {}).get("rim_px") for end, hoop in hoops.items()}
+    if raw:
+        return {end: raw_box_of_rim(rim) for end, rim in rims.items() if rim}
+    return ball_track.hoop_boxes_from_rims(rims)
 
 
-def hoops_by_frame(tracks, carry=HOOP_CARRY_FRAMES, marked=None):
+def raw_box_of_rim(rim):
+    """The Hoop box a detector would draw around a marked rim ([[x, y], [x, y]]): the rim's width, about as tall
+    as it is wide (rim and net), with the rim RIM_DOWN_SHARE of the way down."""
+    (ax, ay), (bx, by) = rim
+    x1, x2 = min(ax, bx), max(ax, bx)
+    y = (ay + by) / 2
+    height = x2 - x1
+    return [x1, y - RIM_DOWN_SHARE * height, x2, y + (1 - RIM_DOWN_SHARE) * height]
+
+
+def hoops_by_frame(tracks, carry=HOOP_CARRY_FRAMES, marked=None, raw=False):
     """A function frame -> {"left": hoop box, "right": hoop box} from the detector's Hoop boxes in tracks.json.
 
     The surest Hoop box of a frame on the left half of the picture is the left hoop, on the right half the right one.
     A hoop not boxed in a frame keeps its last box for `carry` frames. The boxes are ball_track's hoop boxes
     (the rim, widened, with room above it and the net below). A hoop the detector has not boxed (yet, or lately)
     falls back to the one the coach marked (`marked`, from hoops.json), when there is one.
+    raw=True gives the detector's own Hoop boxes instead (shot_outcome.py widens them into its rim zone); then
+    `marked` must be marked_hoops(video, raw=True).
     """
     marked = marked or {}
     middle = (tracks.get("width") or 1920) / 2
@@ -109,7 +127,7 @@ def hoops_by_frame(tracks, carry=HOOP_CARRY_FRAMES, marked=None):
             if end not in surest or hoop.get("conf", 0) > surest[end].get("conf", 0):
                 surest[end] = hoop
         for end, hoop in surest.items():
-            last[end] = (frame, ball_track.hoop_box_from_rim(rim_of(hoop["bbox"])))
+            last[end] = (frame, list(hoop["bbox"]) if raw else ball_track.hoop_box_from_rim(rim_of(hoop["bbox"])))
         known[frame] = {end: box for end, (seen, box) in last.items() if frame - seen <= carry}
     frames = sorted(known)
 
@@ -133,16 +151,19 @@ def proposals_of(track, tracks, marked=None):
 
 # ---------------------------------------------------------------- the stage
 
-def build(tracks, max_gap=MAX_GAP_FRAMES, marked=None):
+def build(tracks, max_gap=MAX_GAP_FRAMES, marked=None, marked_raw=None):
     """(ball.json contents, shot_proposals.json contents) from tracks.json's contents. No files.
-    marked: the hoop boxes the coach marked (marked_hoops), used where the detector boxed no hoop."""
+    marked: the hoop boxes the coach marked (marked_hoops), used where the detector boxed no hoop; marked_raw the
+    same as raw boxes (marked_hoops(video, raw=True)) for the made-or-missed call (shot_outcome.py)."""
+    import shot_outcome
     points, track = ball_points(tracks, max_gap)
     looked = len(tracks.get("frames", []))
     ball = {"video": tracks.get("video"), "fps": tracks.get("fps"), "stride": tracks.get("stride"),
             "width": tracks.get("width"), "height": tracks.get("height"), "max_gap_frames": max_gap,
             "model": tracks.get("model"), "summary": summary_of(points, looked), "frames": points}
     proposals = {"video": tracks.get("video"), "fps": tracks.get("fps"), "made_by": "ball_track",
-                 "proposals": proposals_of(track, tracks, marked)}
+                 "called_by": "shot_outcome", "proposals": proposals_of(track, tracks, marked)}
+    shot_outcome.call_proposals(ball, proposals["proposals"], hoops_by_frame(tracks, marked=marked_raw, raw=True))
     return ball, proposals
 
 
@@ -152,7 +173,16 @@ def run(video=config.DEFAULT_VIDEO):
     tracks_file = folder / "tracks.json"
     config.require_file(tracks_file, f"python src/detect_track.py --video {video}")
     tracks = config.load_json(tracks_file)
-    ball, proposals = build(tracks, marked=marked_hoops(video))
+    import shot_outcome
+    ball, proposals = build(tracks, marked=marked_hoops(video), marked_raw=marked_hoops(video, raw=True))
+    try:
+        called = shot_outcome.apply_net_model(video, proposals["proposals"],
+                                              hoops_by_frame(tracks, marked=marked_hoops(video, raw=True), raw=True))
+    except Exception as problem:       # the net classifier is a help, never a reason for the stage to fail
+        called = 0
+        print(f"  NOTE: the net classifier could not run ({problem}); unsure shots stay unsure.")
+    if called:
+        print(f"  The net classifier called {called} shot(s) the rim rule was unsure of")
     config.save_json(folder / "ball.json", ball)
     config.save_json(folder / "shot_proposals.json", proposals, indent=1)
     print(f"  {seen_words(ball['summary'])}")
