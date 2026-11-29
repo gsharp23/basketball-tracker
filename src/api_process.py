@@ -159,7 +159,7 @@ def steps_of(row, drive):
     steps.append({"number": 1, "title": "Add the video", "state": "done",
                   "explanation": " · ".join(part for part in [game_title(row), facts["size_words"], facts["length_words"],
                                                                f"added {fmt_day(facts['added'])}" if facts["added"] else ""] if part),
-                  "done_link": {"words": "Change video", "href": f"games.html?game={stem}#edit"}, "button": None, "action": None,
+                  "done_link": {"words": "Change video", "href": f"settings.html?game={stem}#add-game"}, "button": None, "action": None,
                   "locked_reason": None, "note": None})
 
     # 2 · the court
