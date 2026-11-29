@@ -75,18 +75,30 @@ Open `http://127.0.0.1:7860`. The dashboard answers only this computer's browser
 
 ## Training the detector
 
-The detector that ships (`yolov8n`, COCO) knows "person" and "sports ball". The Training screen teaches it Ball, Referee, Player and Hoop in your own gyms:
+The detector starts from an official small model (`yolo11n`) that knows "person" and "sports ball". The Training screen teaches it Ball, Referee, Player and Hoop in your own gyms:
 
 1. **Take pictures** from the games you choose (about 150 per batch); label assist draws the model's first boxes.
 2. **Confirm the boxes**, one picture at a time. Space confirms, drag fixes, hard pictures come first.
-3. **Build a version**: a numbered zip with a train / check / test split and optional variations (darker, blur, zoom, tilt, mirror, colour shift). Building is locked until enough pictures are confirmed, so a version never trains on guesses.
-4. **Train on Colab**: `colab/train_detector.ipynb`, about an hour on a T4.
+3. **Build a version**: a numbered zip with a train / check / test split and optional variations (darker, blur, zoom, tilt, mirror, colour shift). Building is locked until enough pictures are confirmed, so a version never trains on guesses. Keeping one whole game aside for testing gives an honest score.
+4. **Train on Colab**: `colab/train_detector.ipynb`, about an hour on a T4. Pictures are trained and run at 1280 wide so the ball stays about 20 pixels across instead of 10; the model's card records the size and the pipeline reads it back.
 5. **Bring the model back and score it**: mAP50 overall and per class, stored with the version. The Dashboard chart reads these scores.
 6. **Use it**: one click makes it the detector for every game.
 
 Every Reject and Fix on the Camera screen is saved as a correction for the next batch. Jersey numbers are read by OCR, voted per tracked player, and snapped to the roster: a read that is not a roster number is matched to the nearest one or set aside as unmatched, so a misread never becomes a phantom player.
 
-Numbers to know: on the current footage the detector finds players well (mAP50 about 0.8) and the ball badly (about 0.3). The plan to fix the ball is in `docs/ball_detection_plan.md`.
+Players are found well (mAP50 about 0.8); the ball is the weak class. The plan to fix it is in `docs/ball_detection_plan.md`.
+
+### What is being added
+
+Work in progress, in this order. Each new call lands in the Camera review queue as a suggestion the coach accepts, fixes or rejects; nothing changes the stats on its own.
+
+- **Detector**: a bigger base model (`yolo11m`) as a Colab option; a locked test set of 60 pictures that never trains, so every version is scored on the same pictures and the Dashboard chart is a fair comparison.
+- **Ball**: `ball_track.py` (gap filling, smoothing, shot proposals) wired in as its own stage; tiled detection (SAHI) on Colab for the small ball; an experiment with Meta's SAM 3 prompted with "basketball" to track the ball through the video.
+- **Jerseys**: a digit classifier trained on the team's own confirmed jersey crops, replacing OCR for our players, with a public jersey-number dataset folded in.
+- **Labelling**: first boxes drawn by a large zero-shot model (Grounding DINO through autodistill) on Colab, so confirming a batch is correcting instead of drawing.
+- **Shots and passes**: made or missed from the ball's path through the rim (plus a small ball-in-net classifier for the hidden cases); possession, passes, assists, steals and turnovers from the ball track and the team assignment, added to the box score and play-by-play as suggestions.
+- **Court**: a court keypoint model that suggests the landmarks, so marking the court becomes checking it.
+- **Status**: `docs/status.md`, rewritten by the app whenever a version is built or scored, with the detector in use and every version's scores.
 
 ---
 
