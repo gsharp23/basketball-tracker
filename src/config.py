@@ -77,6 +77,14 @@ COLAB_IMGSZ = 1280
 # at its own size. The laptop never imports sahi.
 COLAB_TILED_BALL = True
 
+# Packages only the Colab notebooks install (their %pip lines name the same ones). requirements.txt, the laptop's
+# list, never has them, and nothing the laptop runs imports them. The tests stand in for them.
+COLAB_PACKAGES = {
+    "sahi": "sahi>=0.11",                                        # process_games.ipynb: the tiled ball search
+    "autodistill": "autodistill>=0.1",                           # auto_label.ipynb: Label assist
+    "autodistill-grounding-dino": "autodistill-grounding-dino>=0.1",
+}
+
 # Class numbers used by player_detector.pt. (detect_track.py matches classes by NAME, so a model
 # trained by the dashboard, with other numbers and "Referee" for "Ref", works the same way.)
 CLASS_NAMES = {0: "Ball", 1: "Clock", 2: "Hoop", 3: "Overlay", 4: "Player", 5: "Ref", 6: "Scoreboard"}

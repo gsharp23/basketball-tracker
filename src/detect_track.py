@@ -345,6 +345,11 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
         print(f"NOTE: the model {detector.name} has no class for {', '.join(unknown)}, so those boxes stay empty.", flush=True)
     # The model's first run is slow. Do it once on a black picture so the speed shown is honest.
     model(np.zeros((360, 640, 3), np.uint8), imgsz=size, verbose=False, device=device)
+    tiler = None
+    if config.on_colab() and config.COLAB_TILED_BALL:
+        import tiled_ball            # Colab only: the laptop never imports sahi
+        tiler = tiled_ball.Tiler(str(detector) if detector.exists() else detector.name, device, DETECT_CONF)
+        print(f"Also looking for the ball in {tiled_ball.TILE}-pixel tiles ({int(tiled_ball.OVERLAP * 100)}% overlap).", flush=True)
     player_tracker = make_tracker(tracked_fps)
     ref_tracker = make_tracker(tracked_fps)
     player_ids, ref_ids = {}, {}
@@ -374,6 +379,8 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
             break
 
         found = detect(model, frame, numbers, device, size)
+        if tiler is not None:
+            found["Ball"] = tiler.add_balls(frame, found["Ball"])
         record = {
             "frame": frame_index,
             "players": track(player_tracker, *found["Player"], player_ids, state),
@@ -410,6 +417,8 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
 
     close_part()
     cap.release()
+    if tiler is not None:
+        tiled_ball.report(video, tiler)
     seconds = time.time() - started
     if done:
         print(f"Processed {done} frames in {nice_time(seconds)} ({done / seconds:.2f} frames/sec).")
