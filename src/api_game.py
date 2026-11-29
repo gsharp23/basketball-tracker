@@ -70,7 +70,8 @@ COURT_STEPS = [
      "picture": "court_calibration_check.jpg",
      "guidance": "Pick a picture, choose a landmark from the list, click it in the picture and again in the "
                  "enlarged picture. At least 4 landmarks at each end, 10 to 14 in all, including the two points "
-                 "where the half-court line crosses the centre circle. The green court should sit on the real lines."},
+                 "where the half-court line crosses the centre circle. The green court should sit on the real lines. "
+                 "Once a court landmark model is in models/, \"Suggest the landmarks\" places them for you to check."},
     {"kind": "hoops", "title": "Mark the hoops (optional)", "file": "hoops.json", "picture": "hoops_check.jpg",
      "guidance": "For each hoop the video shows, click the two ends of the rim. Only needed for shots later."},
 ]
@@ -290,7 +291,10 @@ def court_setup(stem: str):
     page = dash_common.job_info("click_page", last=3) if dash_common.job_running("click_page") else None
     frames = dash_common.read_json(folder / "court_frames.json", {})
     ignored = ((frames.get("summary") or {}).get("off_court") or {}) if isinstance(frames, dict) else {}
+    calibration = dash_common.read_json(folder / "court_calibration.json", {})
+    court_source = calibration.get("court_source") if isinstance(calibration, dict) else None
     return {"video": video, "steps": steps, "ready": folder.is_dir() and not court_mapper.setup_missing(video),
+            "court_source": court_source or ("clicks" if isinstance(calibration, dict) and calibration.get("landmarks") else None),
             "ignored": ignored.get("dropped"),            # detections outside the court, moved out of the way
             "stand_in_court": dash_common.stand_in_court(video),
             "court_check_url": f"/files/outputs/{stem}/court_check.jpg" if (out / "court_check.jpg").is_file() else None,

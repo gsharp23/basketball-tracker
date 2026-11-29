@@ -18,6 +18,18 @@ Writes (the folder is emptied first, so a crop the coach took back does not stay
     data/jersey_crops/crops.csv                             path, number, game, season, source
 The Upload screen (step 1 of Improve the detector) has an "Export jersey crops" button that runs this and shows
 "2,140 crops · 12 numbers". The folder is zipped into the Drive folder's training/ for the notebook.
+
+Public crops (item 11, "Import public jersey crops"): a jersey-number dataset the coach downloaded himself, after
+reading its licence (Roboflow Universe's "basketball jersey numbers OCR" is one; its licence could not be read when
+this was written, so nothing is downloaded for him). Point the import at the unzipped export:
+    python src/jersey_crops.py --import-public "D:/Downloads/jersey-numbers"
+Folders per label (<split>/<label>/*.jpg or <label>/*.jpg, as a classification export comes) or a _classes.csv
+(filename plus one column per label, 1 where it applies) both work. Each label is mapped onto our classes: a number
+our own crops have (or, before any export, a roster number) stays that number; any other number becomes
+"other number"; "unreadable", "none", "blank" and the like become "unreadable"; anything else is left out. They are
+written to data/jersey_public/<class>/<id>.jpg (64 x 64, public.csv beside them), kept apart from our own so an
+export does not wipe them, and go into jersey_crops.zip under public/. The notebook shows our own crops 3 times for
+every public one.
 """
 import argparse
 import csv
@@ -30,6 +42,10 @@ import cv2
 import config
 
 UNREADABLE = "unreadable"
+OTHER_NUMBER = "other number"
+PUBLIC_CSV = "public.csv"
+UNREADABLE_LABELS = {"unreadable", "unknown", "none", "null", "blank", "no number", "no_number", "occluded", "?", "-"}
+PICTURE_TYPES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 CSV_NAME = "crops.csv"
 CSV_HEADER = ["path", "number", "game", "season", "source"]
 # Kept from the reader: a look counts as that number only when it was read this surely.
@@ -42,6 +58,10 @@ class Problem(Exception):
 
 def crops_dir():
     return config.DATA_DIR / "jersey_crops"
+
+
+def public_dir():
+    return config.DATA_DIR / "jersey_public"
 
 
 def season_of(stem):
@@ -212,26 +232,143 @@ def export():
 
 
 def zip_to(target):
-    """Zip data/jersey_crops/ into target (the notebook's jersey_crops.zip). Returns the target."""
+    """Zip data/jersey_crops/ (and data/jersey_public/ under public/, when there are public crops) into target, the
+    notebook's jersey_crops.zip. Returns the target."""
+    import zipfile
     folder = crops_dir()
     if not (folder / CSV_NAME).is_file():
         raise Problem("Export the jersey crops first.")
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_suffix(".part")
-    made = shutil.make_archive(str(part), "zip", root_dir=folder)
-    Path(made).replace(target)
+    with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(folder.rglob("*")):
+            if path.is_file():
+                archive.write(path, path.relative_to(folder).as_posix())
+        public = public_dir()
+        if public.is_dir():
+            for path in sorted(public.rglob("*")):
+                if path.is_file():
+                    archive.write(path, "public/" + path.relative_to(public).as_posix())
+    part.replace(target)
     return target
+
+
+# ---------------------------------------------------------------- public crops (item 11)
+
+def our_classes():
+    """The jersey numbers our own crops teach (the folders of the last export), else the roster's numbers."""
+    folder = crops_dir()
+    found = {path.name for path in folder.iterdir() if path.is_dir()} - {UNREADABLE} if folder.is_dir() else set()
+    if found:
+        return found
+    import jersey_id
+    return set(jersey_id.roster_numbers())
+
+
+def class_of(label, ours):
+    """Our class for one public label: a number of ours, "other number", "unreadable", or None (left out)."""
+    text = str(label or "").strip().lower().replace("#", "")
+    if text in UNREADABLE_LABELS:
+        return UNREADABLE
+    if text.isdigit() and len(text) <= 2:
+        return text if text in ours else OTHER_NUMBER
+    return None
+
+
+def public_pictures(source):
+    """[(picture path, label)] from an unzipped public export: a _classes.csv, else one folder per label."""
+    source = Path(source)
+    listed = []
+    for table in sorted(source.rglob("_classes.csv")):
+        with open(table, encoding="utf-8", newline="") as f:
+            reader = csv.reader(f)
+            header = [name.strip() for name in next(reader, [])]
+            for row in reader:
+                if not row:
+                    continue
+                labels = [header[i] for i, value in enumerate(row[1:], 1) if i < len(header) and value.strip() == "1"]
+                if len(labels) == 1:                     # a picture with two labels is left out: which is it?
+                    listed.append((table.parent / row[0].strip(), labels[0]))
+    if listed:
+        return listed
+    for path in sorted(source.rglob("*")):
+        if path.suffix.lower() in PICTURE_TYPES and path.is_file():
+            listed.append((path, path.parent.name))
+    return listed
+
+
+def local_folder(text):
+    """A folder the coach typed, Windows (D:\\Downloads\\x) or Ubuntu (/mnt/d/Downloads/x), as a Path here."""
+    import re
+    text = str(text or "").strip().strip('"')
+    if re.match(r"^[A-Za-z]:[\\/]", text):
+        text = f"/mnt/{text[0].lower()}/" + text[3:].replace("\\", "/")
+    return Path(text)
+
+
+def import_public(source, ours=None):
+    """Write data/jersey_public/ again from a public export. Returns {"crops", "per_class", "left_out", "words"}."""
+    import jersey_id
+    source = Path(source)
+    if not source.is_dir():
+        raise Problem(f"Cannot find the folder {source}. Unzip the public dataset there first.")
+    ours = set(ours) if ours is not None else our_classes()
+    folder = public_dir()
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
+    per, left_out, written = {}, 0, 0
+    with open(folder / PUBLIC_CSV, "w", encoding="utf-8", newline="") as f:
+        table = csv.writer(f)
+        table.writerow(["path", "class", "label"])
+        for number, (path, label) in enumerate(public_pictures(source), 1):
+            target_class = class_of(label, ours)
+            picture = cv2.imread(str(path)) if target_class else None
+            if picture is None:
+                left_out += 1
+                continue
+            relative = Path(target_class) / f"public_{number}.jpg"
+            (folder / relative).parent.mkdir(parents=True, exist_ok=True)
+            small = jersey_id.square_crop(picture, config.JERSEY_CROP_SIZE)
+            if not cv2.imwrite(str(folder / relative), small, [cv2.IMWRITE_JPEG_QUALITY, 92]):
+                left_out += 1
+                continue
+            table.writerow([relative.as_posix(), target_class, label])
+            per[target_class] = per.get(target_class, 0) + 1
+            written += 1
+    words = f"{written:,} public crop{'s' if written != 1 else ''} imported"
+    if left_out:
+        words += f", {left_out:,} left out (a label we could not map, or a picture that would not open)"
+    return {"crops": written, "per_class": dict(sorted(per.items())), "left_out": left_out, "words": words}
+
+
+def public_count():
+    table = public_dir() / PUBLIC_CSV
+    if not table.is_file():
+        return 0
+    with open(table, encoding="utf-8") as f:
+        return max(0, sum(1 for _ in f) - 1)
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Export the jersey crops the jersey digits model learns from.")
     parser.add_argument("--count", action="store_true", help="only count them")
+    parser.add_argument("--import-public", metavar="FOLDER", help="import an unzipped public jersey-number dataset")
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
+    if args.import_public:
+        try:
+            found = import_public(args.import_public)
+        except Problem as problem:
+            sys.exit(str(problem))
+        print(found["words"])
+        for name, how_many in found["per_class"].items():
+            print(f"  {name:>12}  {how_many}")
+        sys.exit(0)
     try:
         found = count() if args.count else export()
     except Problem as problem:

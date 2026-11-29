@@ -95,10 +95,16 @@
         <h2 class="card-title">Jersey crops</h2>
         <div class="row" style="gap: 8px">
           <button class="btn btn-outline btn-sm" id="export-crops" type="button">Export jersey crops</button>
+          <button class="btn btn-outline btn-sm" id="import-public-crops" type="button" title="A jersey-number dataset you downloaded yourself, after reading its licence">Import public jersey crops</button>
+          <button class="btn btn-outline btn-sm" id="export-court" type="button" title="The court landmarks you clicked, for colab/train_court_keypoints.ipynb">Export court landmarks</button>
           <button class="btn btn-outline btn-sm" id="export-net" type="button" title="Rim crops of the shots you reviewed, for colab/train_net_classifier.ipynb">Export net crops</button>
         </div>
       </div>
       <div class="hint"><span id="crops-words">Counting...</span> The numbered players you confirmed, and our players whose number you stand by on the Players page. They teach the jersey digits model (colab/train_jerseys.ipynb) our numbers. With Drive connected, the export goes to its training folder too.</div>
+      <div class="row" id="public-crops-row" hidden style="gap: 8px; margin-top: 8px">
+        <input class="input" id="public-crops-folder" type="text" placeholder="Folder you unzipped the public dataset into" style="flex: 1">
+        <button class="btn btn-primary btn-sm" id="public-crops-go" type="button">Import</button>
+      </div>
     </section>
 
     <section class="card">

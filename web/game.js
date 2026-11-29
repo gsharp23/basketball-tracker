@@ -978,7 +978,7 @@ async function loadCourt() {
   byId('court-body').hidden = court.ready && !courtOpened;
   byId('court-folded-words').textContent = (court.stand_in_court
     ? 'Court marked with stand-in clicks: every position is provisional until you do step 2 yourself.'
-    : 'Court marked. Every position-based number uses it.')
+    : 'Court marked' + (court.court_source === 'model' ? ', with landmarks the model suggested and you checked' : '') + '. Every position-based number uses it.')
     + (court.ignored !== null && court.ignored !== undefined ? ' Ignored ' + court.ignored.toLocaleString() + ' detections outside the court.' : '');
   byId('court-provisional').hidden = !court.stand_in_court;
   const holder = byId('court-steps');

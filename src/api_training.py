@@ -16,6 +16,9 @@ game and frame number, as in labels.json: /api/training/frame/test/123.
     GET  /api/training/frame/{game}/{frame}      one picture: its record, picture URL, neighbours for the filmstrip
     PUT  /api/training/frame/{game}/{frame}      body {"status", "boxes"}: the coach's answer (fast: no picture work)
     GET  /api/training/jersey-crops         how many jersey crops an export would write: {"crops", "numbers", "words"}
+    POST /api/training/court-keypoints      export the clicked court landmarks for colab/train_court_keypoints.ipynb
+    POST /api/training/jersey-public        {"folder"} import a public jersey-number dataset the coach downloaded
+                                           (item 11) into data/jersey_public/; the next export zips it in under public/
     POST /api/training/jersey-crops         export them (jersey_crops.py) and, when Drive is connected, put
                                            jersey_crops.zip in its training/ folder for colab/train_jerseys.ipynb
     POST /api/training/net-crops            the rim crops of the reviewed shots (shot_outcome.py) and, when Drive is
@@ -356,9 +359,27 @@ def answer(game: str, frame: int, body: dict):
 @router.get("/jersey-crops")
 def jersey_crops_count():
     try:
-        return jersey_crops.count()
+        found = jersey_crops.count()
+        public = jersey_crops.public_count()
+        if public:
+            found["words"] += f" (plus {public:,} public crops)"
+        found["public"] = public
+        return found
     except (jersey_crops.Problem, td.Problem) as problem:
         raise HTTPException(400, str(problem))
+
+
+@router.post("/jersey-public")
+def jersey_public_import(body: dict):
+    folder = str(body.get("folder") or "").strip().strip('"')
+    if not folder:
+        raise HTTPException(400, "Type the folder you unzipped the public jersey dataset into.")
+    try:
+        found = jersey_crops.import_public(jersey_crops.local_folder(folder))
+    except (jersey_crops.Problem, td.Problem, OSError) as problem:
+        raise HTTPException(400, str(problem))
+    found["words"] += ". Press Export jersey crops to put them in the zip for Colab."
+    return found
 
 
 @router.post("/jersey-crops")
@@ -448,4 +469,23 @@ def net_crops_export():
             found["drive"] = pipeline.windows_path(target)
         except OSError as problem:
             found["drive_error"] = str(problem)
+    return found
+
+
+@router.post("/court-keypoints")
+def court_keypoints_export():
+    """The court landmarks the coach clicked, as pictures and points for colab/train_court_keypoints.ipynb (item 11),
+    zipped to Drive's training/court_keypoints.zip when Drive is connected."""
+    import api_models
+    import court_suggest
+    drive = api_models.drive_status()
+    target = None
+    if drive.get("connected"):
+        home, _ = api_models.training_home(drive["path"])
+        target = home / "training" / "court_keypoints.zip"
+    try:
+        found = court_suggest.export(target)
+    except OSError as problem:
+        raise HTTPException(400, str(problem))
+    found["drive"] = pipeline.windows_path(Path(found["zip"])) if found["zip"] else None
     return found

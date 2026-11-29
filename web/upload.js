@@ -212,6 +212,23 @@ async function exportCrops() {
   }
 }
 
+async function importPublicCrops() {
+  const folder = byId('public-crops-folder').value.trim();
+  if (!folder) { toast('Type the folder you unzipped the public dataset into.', 'bad'); return; }
+  const button = byId('public-crops-go');
+  button.disabled = true;
+  button.textContent = 'Importing...';
+  try {
+    const found = await postJSON('/api/training/jersey-public', { folder: folder });
+    toast(found.words, 'good');
+    byId('public-crops-row').hidden = true;
+    showCrops();
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Import';
+  }
+}
+
 /* ---- Label assist: big model on Colab ---- */
 
 async function showColabAssist() {
@@ -259,6 +276,18 @@ byId('job-stop').addEventListener('click', function () {
 });
 byId('refresh').addEventListener('click', function () { tryToast(load); });
 byId('export-crops').addEventListener('click', function () { tryToast(exportCrops); });
+byId('export-court').addEventListener('click', function () {
+  tryToast(async function () {
+    const found = await postJSON('/api/training/court-keypoints', {});
+    toast('Exported ' + found.words + (found.drive ? '. In Drive: ' + found.drive : '. Connect Drive to send it to Colab.'), 'good');
+  });
+});
+byId('import-public-crops').addEventListener('click', function () {
+  const row = byId('public-crops-row');
+  row.hidden = !row.hidden;
+  if (!row.hidden) byId('public-crops-folder').focus();
+});
+byId('public-crops-go').addEventListener('click', function () { tryToast(importPublicCrops); });
 byId('export-net').addEventListener('click', function () {
   tryToast(async function () {
     const found = await postJSON('/api/training/net-crops', {});
