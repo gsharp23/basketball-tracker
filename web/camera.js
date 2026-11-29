@@ -298,6 +298,9 @@ function drawSuggestions() {
     return el('div', { class: 's-item' }, [
       el('div', { onclick: go, style: 'cursor: pointer' }, [el('div', {}, s.words),
         el('div', { class: 'sub small muted' }, clock(s.time_s) + ' · ' + sure + '% sure')]),
+      s.kind !== 'shot' ? el('div', { class: 'acts' }, [
+        el('button', { type: 'button', class: 'btn btn-accept', title: 'It happened like that', onclick: function () { decide(s, 'accept'); } }, 'Accept'),
+        el('button', { type: 'button', class: 'btn btn-outline', title: 'It did not happen', onclick: function () { decide(s, 'reject'); } }, 'Reject')]) :
       el('div', { class: 'acts' }, [
         el('button', { type: 'button', class: 'btn btn-accept' + (s.made === true ? ' guess' : ''), title: 'Accept it as a made shot', onclick: function () { decide(s, 'accept', true); } }, 'Made'),
         el('button', { type: 'button', class: 'btn btn-outline' + (s.made === false ? ' guess' : ''), title: 'Accept it as a missed shot', onclick: function () { decide(s, 'accept', false); } }, 'Missed'),
@@ -310,7 +313,8 @@ async function decide(suggestion, action, made) {
   if (made !== undefined) body.made = made;
   const reply = await tryToast(function () { return postJSON('/api/review/' + enc(cam.stem) + '/suggestion', body); });
   if (!reply) return;
-  toast(action === 'reject' ? 'Rejected: ' + suggestion.words : 'Added as a ' + (made ? 'made' : 'missed') + ' shot', 'good');
+  toast(action === 'reject' ? 'Rejected: ' + suggestion.words
+        : suggestion.kind !== 'shot' ? 'Confirmed: ' + suggestion.words : 'Added as a ' + (made ? 'made' : 'missed') + ' shot', 'good');
   await reload();
 }
 

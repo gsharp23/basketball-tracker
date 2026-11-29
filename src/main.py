@@ -98,8 +98,9 @@ def stage_files(video, stage):
         "jerseys": ([tracks], [data / "jerseys.json"]),
         "tactical": ([tracks, data / "court_frames.json", data / "teams.json", data / "jerseys.json", data / "ball.json"],
                      [data / "positions.json", out / "tactical.mp4"]),
-        "stats": ([tracks, data / "teams.json", data / "jerseys.json", data / "positions.json", config.ROSTER_PATH],
-                  [data / "stats.json", data / "stats.csv"]),
+        "stats": ([tracks, data / "teams.json", data / "jerseys.json", data / "positions.json", config.ROSTER_PATH,
+                   data / "shot_proposals.json"],
+                  [data / "stats.json", data / "stats.csv", data / "ball_possessions.json"]),
     }
     return files[stage]
 
@@ -163,6 +164,8 @@ def run_stage(video, stage, resume, imgsz=None):
         tactical_view.run(video)
     elif stage == "stats":
         stats.run(video, show_table=False)      # the table is printed once, at the very end
+        import ball_possession
+        ball_possession.run(video)              # passes, turnovers, steals and assists from the ball track
 
 
 def free_memory():

@@ -5,7 +5,9 @@ listed least sure first, so the coach's time goes where the models are most like
 in review.json's "suggestions" (review.py): an accepted suggestion becomes a record (a shot, with source "model"), a
 rejected one stays rejected and is never suggested again.
 
-Kinds of suggestion (a new kind is a loader in LOADERS and an accept_<kind> function):
+Kinds of suggestion (a new kind is a loader in LOADERS and an entry in ACCEPTERS):
+    turnover, steal, assist   from ball_possession.py (ball_possessions.json). Accepting one marks it confirmed;
+            rejecting it takes it out of the box score's AST, TO and STL.
     shot    a shot the ball track proposed (ball_stage.py: shot_proposals.json). Accepting it records a shot with
             source "model", "suggested_by": "ball_track" and the proposal's confidence. Made or missed is the
             track's own guess unless the coach says otherwise; the shooter is the player nearest the ball when it
@@ -59,7 +61,29 @@ def shot_suggestions(stem):
     return listed
 
 
-LOADERS = {"shot": shot_suggestions}
+def tracking_suggestions(stem):
+    """Turnovers, steals and assists from ball_possession.py, as suggestions (passes are not asked about)."""
+    import ball_possession
+    data = read(config.DATA_DIR / stem / "ball_possessions.json", {})
+    fps = data.get("fps") or 30
+    listed = []
+    for event in data.get("events") or []:
+        if event["kind"] not in ball_possession.KINDS_IN_REVIEW:
+            continue
+        giver, taker = event["from"], event["to"]
+
+        def name(person):
+            return f"#{person['number']}" if person.get("number") else f"player {person['player']}"
+        words = {"turnover": f"Turnover: {name(giver)} ({giver['team']}) lost it to {name(taker)} ({taker['team']})",
+                 "steal": f"Steal: {name(taker)} ({taker['team']}) took it from {name(giver)} ({giver['team']})",
+                 "assist": f"Assist: {name(giver)} to {name(taker)} ({taker['team']}), who scored"}[event["kind"]]
+        listed.append({"key": key_of(event["kind"], event["id"]), "kind": event["kind"], "id": event["id"],
+                       "frame": event["frame"], "time_s": round(event["frame"] / fps, 2),
+                       "confidence": event.get("confidence", 0), "made": None, "words": words})
+    return listed
+
+
+LOADERS = {"shot": shot_suggestions, "tracking": tracking_suggestions}
 
 
 def coach_shot_times(stem):
@@ -140,7 +164,12 @@ def accept_shot(stem, video, suggestion, made=None):
     return shot
 
 
-ACCEPTERS = {"shot": accept_shot}
+def accept_tracked(stem, video, suggestion, made=None):
+    """A turnover, steal or assist the coach confirms: it is counted as confirmed (ball_possession.counted_events)."""
+    return {}
+
+
+ACCEPTERS = {"shot": accept_shot, "turnover": accept_tracked, "steal": accept_tracked, "assist": accept_tracked}
 
 
 def act(stem, video, key, action, made=None):
@@ -164,10 +193,11 @@ def act(stem, video, key, action, made=None):
             made_record = ACCEPTERS[suggestion["kind"]](stem, video, suggestion, made)
         except shots.Problem as problem:
             raise review.Problem(str(problem))
-        entry["shot_id"] = made_record.get("id")
-        entry["made"] = made_record.get("made")
-        entry["model_said"] = suggestion.get("made")
-        record = review.load(stem)          # accept_shot saved review.json too
+        if suggestion["kind"] == "shot":
+            entry["shot_id"] = made_record.get("id")
+            entry["made"] = made_record.get("made")
+            entry["model_said"] = suggestion.get("made")
+            record = review.load(stem)          # accept_shot saved review.json too
     record["suggestions"][key] = entry
     review.save(stem, record)
     return entry
