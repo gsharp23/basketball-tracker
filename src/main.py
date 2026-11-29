@@ -4,6 +4,7 @@
 
 The stages, in order
     detect     detect_track.py    find and follow the players (the long one: hours for a full game)
+    ball       ball_stage.py      follow the ball, fill short gaps, suggest the shots (seconds)
     court      court_mapper.py    work out where the court is in every frame
     teams      team_assigner.py   which team each player is on
     jerseys    jersey_id.py       read the jersey numbers (also hours for a full game)
@@ -33,7 +34,7 @@ The log
 Marking the court
     court, tactical and stats need the court to be marked first. That is done once per
     video, by you, in the browser (select_court.py, then select_court_keypoints.py).
-    If it has not been done, the stages that do not need it (detect, teams, jerseys)
+    If it has not been done, the stages that do not need it (detect, ball, teams, jerseys)
     run first, and then you are told exactly which commands to run.
 
 Memory
@@ -51,6 +52,7 @@ import time
 from pathlib import Path
 
 import config
+import ball_stage
 import court_mapper
 import detect_track
 import jersey_id
@@ -58,8 +60,9 @@ import stats
 import tactical_view
 import team_assigner
 
-STAGES = ["detect", "court", "teams", "jerseys", "tactical", "stats"]
+STAGES = ["detect", "ball", "court", "teams", "jerseys", "tactical", "stats"]
 WHAT_IT_DOES = {"detect": "find and follow the players",
+                "ball": "follow the ball and suggest the shots",
                 "court": "work out where the court is in every frame",
                 "teams": "which team each player is on",
                 "jerseys": "read the jersey numbers",
@@ -89,10 +92,11 @@ def stage_files(video, stage):
     tracks = data / "tracks.json"
     files = {
         "detect": ([config.video_path(video)], [tracks]),
+        "ball": ([tracks], [data / "ball.json", data / "shot_proposals.json"]),
         "court": ([tracks, data / "court_setup.json", data / "court_calibration.json"], [data / "court_frames.json"]),
         "teams": ([tracks], [data / "teams.json"]),
         "jerseys": ([tracks], [data / "jerseys.json"]),
-        "tactical": ([tracks, data / "court_frames.json", data / "teams.json", data / "jerseys.json"],
+        "tactical": ([tracks, data / "court_frames.json", data / "teams.json", data / "jerseys.json", data / "ball.json"],
                      [data / "positions.json", out / "tactical.mp4"]),
         "stats": ([tracks, data / "teams.json", data / "jerseys.json", data / "positions.json", config.ROSTER_PATH],
                   [data / "stats.json", data / "stats.csv"]),
@@ -147,6 +151,8 @@ def run_stage(video, stage, resume, imgsz=None):
                      f"To really start again:  delete the folder {detect_track.parts_dir(video)} and run this again.")
         # When we get here without resume, doing it (again) from the first frame is what is wanted.
         detect_track.run(video, resume=resume, start_again=not resume, imgsz=imgsz)
+    elif stage == "ball":
+        ball_stage.run(video)
     elif stage == "court":
         court_mapper.run(video, resume=resume)
     elif stage == "teams":
@@ -189,7 +195,7 @@ def stage_order(video):
 def court_instructions(video):
     """What to tell the coach when the court has not been marked."""
     lines = [f"STOPPED: the court has not been marked for {video} yet, so the players cannot be placed on it.",
-             "Detection, teams and jersey numbers are done and saved. Now do this, in this order",
+             "Detection, the ball, teams and jersey numbers are done and saved. Now do this, in this order",
              "(each command prints an address like http://127.0.0.1:7860; open it in your browser):", ""]
     for number, step in enumerate(court_mapper.setup_missing(video), 1):
         lines.append(f"  {number}. {step}")

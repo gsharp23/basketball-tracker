@@ -67,6 +67,7 @@ async function reload() {
   cam.review = review;
   if (cam.current) cam.current = cam.shots.find(function (s) { return s.id === cam.current.id; }) || null;
   drawList();
+  drawSuggestions();
   drawMarks();
   drawCard();
   drawDone();
@@ -285,6 +286,41 @@ byId('reject').addEventListener('click', reject);
 byId('add-made').addEventListener('click', function () { location.href = tagLink({ made: '1' }); });
 byId('add-miss').addEventListener('click', function () { location.href = tagLink({ made: '0' }); });
 
+/* ---- the models' suggestions (suggestions.py): accept as made or missed, or reject ---- */
+
+function drawSuggestions() {
+  const waiting = (cam.review && cam.review.suggestions) || [];
+  byId('s-box').hidden = !waiting.length;
+  const holder = byId('s-items');
+  holder.replaceChildren.apply(holder, waiting.map(function (s) {
+    const sure = Math.round((s.confidence || 0) * 100);
+    const go = function () { seek(s.time_s); };
+    return el('div', { class: 's-item' }, [
+      el('div', { onclick: go, style: 'cursor: pointer' }, [el('div', {}, s.words),
+        el('div', { class: 'sub small muted' }, clock(s.time_s) + ' · ' + sure + '% sure')]),
+      el('div', { class: 'acts' }, [
+        el('button', { type: 'button', class: 'btn btn-accept' + (s.made === true ? ' guess' : ''), title: 'Accept it as a made shot', onclick: function () { decide(s, 'accept', true); } }, 'Made'),
+        el('button', { type: 'button', class: 'btn btn-outline' + (s.made === false ? ' guess' : ''), title: 'Accept it as a missed shot', onclick: function () { decide(s, 'accept', false); } }, 'Missed'),
+        el('button', { type: 'button', class: 'btn btn-outline', title: 'Not a shot', onclick: function () { decide(s, 'reject'); } }, 'Reject')])]);
+  }));
+}
+
+async function decide(suggestion, action, made) {
+  const body = { key: suggestion.key, action: action };
+  if (made !== undefined) body.made = made;
+  const reply = await tryToast(function () { return postJSON('/api/review/' + enc(cam.stem) + '/suggestion', body); });
+  if (!reply) return;
+  toast(action === 'reject' ? 'Rejected: ' + suggestion.words : 'Added as a ' + (made ? 'made' : 'missed') + ' shot', 'good');
+  await reload();
+}
+
+byId('s-reject-rest').addEventListener('click', async function () {
+  const reply = await tryToast(function () { return postJSON('/api/review/' + enc(cam.stem) + '/suggestion', { action: 'reject_rest' }); });
+  if (!reply) return;
+  toast('Rejected the suggestions that were left.', 'good');
+  await reload();
+});
+
 /* ---- done ---- */
 
 function drawDone() {
@@ -293,10 +329,12 @@ function drawDone() {
   const button = byId('mark-done');
   button.textContent = review.done ? 'Reviewed ✓ · undo' : 'Mark the game reviewed';
   button.className = 'btn ' + (review.done ? 'btn-outline' : 'btn-red');
-  button.disabled = !review.done && review.counts.pending > 0;
+  button.disabled = !review.done && (review.counts.pending > 0 || (review.counts.suggestions || 0) > 0);
   byId('done-words').textContent = review.done
     ? 'Step 5 done' + (review.done_at ? ' · ' + review.done_at : '') + ' · ' + review.counts.made + ' made, ' + review.counts.missed + ' missed'
-    : review.counts.pending ? review.counts.pending + ' still waiting: accept, fix or reject them first.' : review.counts.shots + ' shots · nothing waiting';
+    : review.counts.pending ? review.counts.pending + ' still waiting: accept, fix or reject them first.'
+    : review.counts.suggestions ? review.counts.suggestions + ' suggestions still waiting: accept or reject them first.'
+    : review.counts.shots + ' shots · nothing waiting';
 }
 
 byId('mark-done').addEventListener('click', async function () {

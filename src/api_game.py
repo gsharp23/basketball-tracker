@@ -38,6 +38,7 @@ import cv2
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
+import ball_stage
 import config
 import court_mapper
 import dash_common
@@ -227,6 +228,20 @@ def not_ready_words(stem):
     return "The players' positions are made at the court steps of processing. Mark the court below, then process the game."
 
 
+def ball_line(stem):
+    """{"summary", "words"} from data/<stem>/ball.json, or None when the ball stage has not run."""
+    path = config.DATA_DIR / stem / "ball.json"
+    if not path.is_file():
+        return None
+    try:
+        found = config.load_json(path).get("summary")
+    except (OSError, ValueError, SystemExit):
+        return None
+    if not isinstance(found, dict) or not found.get("looked"):
+        return None
+    return {"summary": found, "words": ball_stage.seen_words(found)}
+
+
 # ---------------------------------------------------------------- the routes
 
 @router.get("/{stem}/summary")
@@ -234,7 +249,8 @@ def summary(stem: str):
     """Everything the Game screen shows: library.game_summary(stem) plus
     "seconds" (the video's length), "watch" ({"url", "kind", "scale"}: the video to play), "sprints"
     ({colour group: {number: count}}), "positions_ready" (is the live court's table there?),
-    "estimate" (how long processing would take here, in words)."""
+    "estimate" (how long processing would take here, in words), "ball" (the ball stage's summary and its line,
+    "Ball seen in 71% of frames (54% detected, 17% filled)", or None before the ball stage has run)."""
     video = need_game(stem)
     try:
         result = library.game_summary(stem)
@@ -246,6 +262,7 @@ def summary(stem: str):
     result["sprints"] = cached["sprints"] if cached else {}
     result["positions_ready"] = cached is not None
     result["estimate"] = laptop_estimate(result["seconds"])
+    result["ball"] = ball_line(stem)
     return result
 
 

@@ -25,7 +25,8 @@ def test_the_coaches_own_shots_are_accepted_and_suggestions_wait(data):
     shots = [shot(1), shot(2, False), shot(3, source="model"), shot(4, False, source="model")]
     st = review.state(STEM, shots)
     assert st["accepted"] == [1, 2] and st["pending"] == [3, 4]
-    assert st["counts"] == {"shots": 4, "made": 2, "missed": 2, "pending": 2}
+    assert {key: st["counts"][key] for key in ("shots", "made", "missed", "pending")} == {"shots": 4, "made": 2, "missed": 2, "pending": 2}
+    assert st["counts"]["suggestions"] == 0 and st["suggestions"] == []
     assert not st["done"]
 
 

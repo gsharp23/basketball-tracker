@@ -66,7 +66,7 @@ MODEL_NAME = "player_detector.pt"  # the file name the Colab worker expects in m
 # Files only the coach writes on this laptop: never replaced by Colab's copy.
 COACH_FILES = {"game_info.json", "shots.json", "possessions.json"}
 # Plain words for the pipeline's stages, as Colab names them in its progress line.
-STAGE_WORDS = {"detect": "finding the players", "court": "mapping the court", "teams": "sorting the players into teams",
+STAGE_WORDS = {"detect": "finding the players", "ball": "following the ball", "court": "mapping the court", "teams": "sorting the players into teams",
                "jerseys": "reading the jersey numbers", "tactical": "drawing the court view", "stats": "working out the stats"}
 FINISHED_STATES = ("done", "needs_court")
 
@@ -345,7 +345,7 @@ def video_for(stem):
 
 
 def stage_from(line):
-    """("jerseys", 4, 6) from Colab's progress line "Stage 4 of 6: jerseys - read 40 of 600 frames"."""
+    """("jerseys", 5, 7) from Colab's progress line "Stage 5 of 7: jerseys - read 40 of 600 frames"."""
     found = re.match(r"Stage (\d+) of (\d+): (\w+)", str(line or ""))
     return (found[3], int(found[1]), int(found[2])) if found else ("", 0, 0)
 

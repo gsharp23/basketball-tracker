@@ -274,7 +274,7 @@ def stages_done(local):
 
 
 def progress_line(lines):
-    """One plain line from what main.py printed so far: "Stage 1 of 6: detect - frame 300 of 6000 (5%) ..."."""
+    """One plain line from what main.py printed so far: "Stage 1 of 7: detect - frame 300 of 6000 (5%) ..."."""
     progress = read_progress(lines)
     if not progress["step"]:
         return "starting", None

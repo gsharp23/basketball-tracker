@@ -104,6 +104,7 @@ function showHead() {
   parts.push(fmtLength(summary.seconds));
   if (info.processed_on) parts.push('processed on ' + (info.processed_on === 'colab' ? 'Colab' : 'the laptop'));
   if (row.points_from === 'tags') parts.push('score from the tagged shots');
+  if (summary.ball) parts.push(summary.ball.words);
   const line = [parts.join(' · '), ' · ',
     el('a', { href: '#', onclick: function (event) { event.preventDefault(); openForm('score-form', 'score-us'); } }, typed ? 'Change the final score' : 'Set final score')];
   const labels = summary.teams.labels;
@@ -773,7 +774,7 @@ function showHeat(player) {
 
 /* ================================ processing (the run of main.py) ================================ */
 
-const STEP_WORDS = { detect: 'Finding the players', court: 'Mapping the court', teams: 'Sorting the players into teams',
+const STEP_WORDS = { detect: 'Finding the players', ball: 'Following the ball', court: 'Mapping the court', teams: 'Sorting the players into teams',
                      jerseys: 'Reading the jersey numbers', tactical: 'Drawing the court view', stats: 'Working out the stats' };
 
 function watchProcessing() {
