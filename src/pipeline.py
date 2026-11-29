@@ -363,9 +363,9 @@ def home(season=None):
 
     season: show one season's games (a season id or "unassigned"); None or "all" lists every game (the old answer).
     "games" and "summary" are that season's; the strip and Next up stay on the one game that needs the coach most,
-    whatever its season, so a job waiting in another season is never hidden."""
-    if downloader.link_new_videos():         # a nightly file that matches a scheduled game joins it before we read
-        downloader.forget_index()
+    whatever its season, so a job waiting in another season is never hidden.
+    It never links new clips itself (downloader.link_new_videos runs in the minute sweep and on Refresh in Settings):
+    "clips_checked" says when the clips folder was last looked at, so Home answers at once when the drive sleeps."""
     groups, rows, games = all_games()
     game = current_game(games)
     chosen = pick_season(season)
@@ -377,7 +377,8 @@ def home(season=None):
             "downloading": any(g["video"]["active"] for g in games),
             "waiting": any(g["video"]["state"] in ("waiting", "queued") for g in games),
             "new_videos": api_process.new_videos(rows), "clips_folder": groups["clips_folder"], "clips_warnings": groups["clips_warnings"],
-            "colab": colab_line(games), "colab_url": drive_link.PROCESS_NOTEBOOK_URL}
+            "colab": colab_line(games), "colab_url": drive_link.PROCESS_NOTEBOOK_URL,
+            "clips_checked": downloader.checked()}
 
 
 def colab_line(games):
