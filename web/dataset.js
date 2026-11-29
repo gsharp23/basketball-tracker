@@ -164,6 +164,7 @@ function showVersions() {
       el('td', {}, built),
       el('td', {}, [String(version.pictures), test]),
       el('td', { title: (version.games || []).join(', ') }, (version.games || []).length + ' · ' + (version.gyms === null || version.gyms === undefined ? '?' : version.gyms)),
+      el('td', {}, (version.seasons || []).map(seasonWords).join(', ') || '—'),
       el('td', {}, version.variations),
       el('td', {}, model),
       el('td', {}, version.zip_url
@@ -173,10 +174,45 @@ function showVersions() {
   }));
 }
 
+/* ---- the games and their seasons: training mixes every season; the filter only changes this list ---- */
+
+function seasonWords(id) {
+  if (id === 'unassigned') return 'No season';
+  const season = (data.seasons || []).find(function (row) { return row.id === id; });
+  return seasonName(season ? season.name : id);
+}
+
+function showGames() {
+  const select = byId('ds-season');
+  const wanted = select.value || 'all';
+  const options = [el('option', { value: 'all' }, 'All seasons')].concat((data.seasons || []).map(function (season) {
+    return el('option', { value: season.id }, 'Season ' + seasonName(season.name));
+  }));
+  if (data.games.some(function (row) { return row.season_id === 'unassigned'; })) options.push(el('option', { value: 'unassigned' }, 'No season'));
+  select.replaceChildren(...options);
+  select.value = Array.from(select.options).some(function (option) { return option.value === wanted; }) ? wanted : 'all';
+  const shown = data.games.filter(function (row) { return select.value === 'all' || row.season_id === select.value; });
+  const rows = shown.map(function (row) {
+    return el('tr', {}, [
+      el('td', {}, [row.words, row.is_test ? el('span', { class: 'chip chip-red', style: 'margin-left: 6px' }, 'test game') : null]),
+      el('td', {}, seasonWords(row.season_id)),
+      el('td', {}, row.date ? fmtDate(row.date) : ''),
+      el('td', { class: 'num' }, String(row.checked)), el('td', { class: 'num' }, String(row.unchecked)), el('td', { class: 'num' }, String(row.boxes))]);
+  });
+  byId('ds-games').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: 6, class: 'hint' }, 'No game of this season has pictures yet.'))]));
+  const checked = shown.reduce(function (sum, row) { return sum + row.checked; }, 0);
+  byId('ds-games-line').textContent = select.value === 'all'
+    ? plural(data.games.length, 'game') + ' · ' + plural(data.checked, 'checked picture') + '. The next version uses every season together.'
+    : plural(shown.length, 'game') + ' · ' + plural(checked, 'checked picture') + ' in this season, of ' + data.checked + ' in all. The next version still uses every season.';
+}
+
+byId('ds-season').addEventListener('change', showGames);
+
 /* ---- the page ---- */
 
 function showAll() {
   showSplit();
+  showGames();
   showVariations();
   showVersions();
   showBuild(data.build);

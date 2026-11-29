@@ -280,9 +280,35 @@ def next_up(game):
             "url": step["url"], "stem": game["stem"] or game["pending_stem"], "step": step["key"]}
 
 
-def summary(games):
-    """The three cards at the top of Home: the season record, the last result, how many games are in the pipeline."""
-    current_id = library.current_season_id()
+def season_choices():
+    """Every season for the season pickers, newest first: [{"id", "name", "start", "current"}]."""
+    seasons = library.load_seasons()["seasons"]
+    listed = [{"id": key, "name": row["name"], "start": row["start"], "current": bool(row["current"])} for key, row in seasons.items()]
+    listed.sort(key=lambda row: row["start"], reverse=True)
+    return listed
+
+
+def pick_season(season):
+    """The season a page asked for: a season id, UNASSIGNED, or "all"/None (every game, the answer before seasons were
+    split). An id that is no longer a season becomes the current season."""
+    if season in (None, "", "all"):
+        return "all"
+    if season == library.UNASSIGNED:
+        return season
+    return season if season in library.load_seasons()["seasons"] else library.current_season_id()
+
+
+def in_season(games, season):
+    """The games (and fixtures) of one season; every game for "all". Never blends two seasons."""
+    if season == "all":
+        return list(games)
+    return [game for game in games if (game.get("season_id") or library.UNASSIGNED) == season]
+
+
+def summary(games, season_id=None):
+    """The three cards at the top of Home: the season record, the last result, how many games are in the pipeline.
+    season_id: the season the cards are about (default the current one); games should be that season's games."""
+    current_id = season_id or library.current_season_id()
     try:
         schedule = library.schedule_rows(current_id)
     except library.Problem:
@@ -290,7 +316,7 @@ def summary(games):
     record = library.record_of(schedule)
     margins = [row["points_us"] - row["points_them"] for row in schedule if row.get("points_us") is not None and row.get("points_them") is not None]
     margin = round(sum(margins) / len(margins), 1) if margins else None
-    season = library.load_seasons()["seasons"].get(current_id, {})
+    season = library.load_seasons()["seasons"].get(current_id) or ({"name": "No season"} if current_id == library.UNASSIGNED else {})
     scored = [row for row in schedule if row.get("points_us") is not None and row.get("points_them") is not None]
     points = {"for": sum(row["points_us"] for row in scored), "against": sum(row["points_them"] for row in scored), "games": len(scored)}
     played = [game for game in games if game["result"]]
@@ -308,14 +334,23 @@ def summary(games):
             "pipeline": {"count": len(in_pipeline), "words": breakdown, "counts": counts}}
 
 
-def home():
-    """Everything the Home page shows in one answer."""
+def home(season=None):
+    """Everything the Home page shows in one answer.
+
+    season: show one season's games (a season id or "unassigned"); None or "all" lists every game (the old answer).
+    "games" and "summary" are that season's; the strip and Next up stay on the one game that needs the coach most,
+    whatever its season, so a job waiting in another season is never hidden."""
     if downloader.link_new_videos():         # a nightly file that matches a scheduled game joins it before we read
         downloader.forget_index()
     groups, rows, games = all_games()
     game = current_game(games)
-    return {"games": games, "current": game["stem"] or game["pending_stem"] if game else None, "current_game": game,
-            "next_up": next_up(game), "summary": summary(games), "downloading": any(g["video"]["active"] for g in games),
+    chosen = pick_season(season)
+    shown = in_season(games, chosen)
+    return {"games": shown, "season": chosen, "seasons": season_choices(), "games_total": len(games),
+            "duplicates": library.duplicate_games(),
+            "current": game["stem"] or game["pending_stem"] if game else None, "current_game": game,
+            "next_up": next_up(game), "summary": summary(shown, None if chosen == "all" else chosen),
+            "downloading": any(g["video"]["active"] for g in games),
             "waiting": any(g["video"]["state"] in ("waiting", "queued") for g in games),
             "new_videos": api_process.new_videos(rows), "clips_folder": groups["clips_folder"], "clips_warnings": groups["clips_warnings"],
             "colab": colab_line(games), "colab_url": drive_link.PROCESS_NOTEBOOK_URL}
@@ -338,12 +373,13 @@ def colab_line(games):
     return {"words": "Colab is idle. A game goes to Colab once its court is marked.", "kind": "grey", "url": None, "button": None}
 
 
-def side():
-    """The small lines at the foot of the sidebar: the season and its record (cheap: no Drive, no pipeline)."""
-    current_id = library.current_season_id()
-    season = library.load_seasons()["seasons"].get(current_id, {})
+def side(season=None):
+    """The sidebar's season line: the chosen season (default the current one) and its record (cheap: no Drive, no pipeline)."""
+    chosen = pick_season(season)
+    current_id = library.current_season_id() if chosen == "all" else chosen
+    row = library.load_seasons()["seasons"].get(current_id) or ({"name": "No season"} if current_id == library.UNASSIGNED else {})
     try:
         record = library.record_of(library.schedule_rows(current_id))["text"]
     except library.Problem:
         record = ""
-    return {"season": season.get("name", ""), "record": record}
+    return {"season": row.get("name", ""), "season_id": current_id, "record": record}

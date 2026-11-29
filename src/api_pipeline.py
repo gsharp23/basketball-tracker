@@ -1,7 +1,9 @@
 """The pipeline routes: the Home page, the full schedule, the downloads and "Add a game" (web/home.html, games.html,
 settings.html#add-game).
 
-    GET  /api/pipeline                     pipeline.home(): "games" (every game, newest first, each with its six steps),
+    GET  /api/pipeline?season=<id>         pipeline.home(): "games" (one season's games, newest first, each with its six
+                                           steps; every game with no ?season= or season=all), "season", "seasons",
+                                           "duplicates" (videos hidden as copies of another game),
                                            "current", "next_up", "summary", "downloading", "new_videos", "colab"...
     GET  /api/pipeline/side                the sidebar's foot: {"season", "record"}
     GET  /api/pipeline/downloads           {"downloads": {stem: downloader.status}, "active": bool}  (Home polls this)
@@ -41,13 +43,13 @@ def guard(action):
 
 
 @router.get("")
-def home():
-    return guard(pipeline.home)
+def home(season: str = None):
+    return guard(lambda: pipeline.home(season))
 
 
 @router.get("/side")
-def side():
-    return guard(pipeline.side)
+def side(season: str = None):
+    return guard(lambda: pipeline.side(season))
 
 
 @router.get("/downloads")

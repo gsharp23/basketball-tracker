@@ -19,19 +19,125 @@ function rowWords(row) {
          ' · #' + (row.number || '?') + (row.name ? ' ' + row.name : '') + ' · ' + periodWords(row.period);
 }
 
+// The season the screen is about (the sidebar's picker, remembered) and what it shows: one game, or the season totals.
+const scope = { season: null, mode: urlParam('view') === 'season' ? 'season' : 'game', games: [] };
+
 async function start() {
-  const list = await api('/api/stats/games');
+  const choices = await seasonChoices();
+  const listed = await api('/api/stats/games');
+  scope.games = listed.games;
+  scope.season = await pickedSeason();
+  // A link to one game (?game=) opens that game's season.
+  const linked = scope.games.find(function (g) { return g.stem === urlParam('game'); });
+  if (linked && linked.season_id !== scope.season) {
+    scope.season = linked.season_id;
+    rememberSeason(scope.season);
+    document.querySelectorAll('select.season-pick').forEach(function (select) { select.value = scope.season; });
+    showSideRecord(scope.season);
+  }
+  const head = document.querySelector('.st-head');
+  head.insertBefore(seasonSelect(choices, scope.season, { id: 'stats-season-pick' }), byId('game-pick'));
+  const scopeSeg = el('div', { class: 'seg', id: 'f-scope', role: 'group', 'aria-label': 'Show' }, [
+    el('button', { type: 'button', 'data-v': 'game', class: scope.mode === 'game' ? 'on' : null }, 'One game'),
+    el('button', { type: 'button', 'data-v': 'season', class: scope.mode === 'season' ? 'on' : null }, 'Season totals')]);
+  head.insertBefore(scopeSeg, byId('game-pick'));
+  scopeSeg.addEventListener('click', function (event) {
+    const b = event.target.closest('button');
+    if (!b) return;
+    for (const other of this.children) other.classList.toggle('on', other === b);
+    scope.mode = b.dataset.v;
+    show().catch(function (problem) { empty(problem.message); });
+  });
+  byId('game-pick').addEventListener('change', function () { load(this.value); });
+  onSeasonPicked(function (id) { scope.season = id; fillGames(); show().catch(function (problem) { empty(problem.message); }); });
+  fillGames();
+  await show();
+}
+
+// The game picker: the chosen season's games only (a test clip only when a link asked for it).
+function fillGames() {
   const pick = byId('game-pick');
-  const wanted = urlParam('game') || (list.games.find(function (g) { return g.shots; }) || list.games[0] || {}).stem;
-  pick.replaceChildren.apply(pick, list.games.map(function (g) {
+  const fromUrl = urlParam('game');
+  const games = scope.games.filter(function (g) { return g.season_id === scope.season && (!g.test_clip || g.stem === fromUrl); });
+  const wanted = (games.find(function (g) { return g.stem === fromUrl; }) || games.find(function (g) { return g.shots; }) || games[0] || {}).stem;
+  pick.replaceChildren.apply(pick, games.map(function (g) {
     return el('option', { value: g.stem, selected: g.stem === wanted }, g.title + (g.shots ? ' · ' + g.shots + ' shots' : ''));
   }));
-  pick.addEventListener('change', function () { load(this.value); });
-  if (!wanted) { empty('No game yet. Add one in Settings.'); return; }
-  await load(wanted);
+}
+
+async function show() {
+  const pick = byId('game-pick');
+  pick.hidden = scope.mode === 'season';
+  if (scope.mode === 'season') { await showSeason(); return; }
+  byId('st-season').hidden = true;
+  if (!pick.value) {
+    byId('st-score').replaceChildren();
+    byId('st-line').textContent = 'Court-first · tagged shots';
+    empty('No game with a video in this season yet. Pick another season, or add a game in Settings.');
+    return;
+  }
+  await load(pick.value);
+}
+
+function madeTried(part) {
+  part = part || {};
+  if (!part.tried) return '–';
+  return part.made + '/' + part.tried + (part.pct === null || part.pct === undefined ? '' : ' · ' + part.pct + '%');
+}
+function oneDecimal(value) { return value === null || value === undefined ? '–' : String(value); }
+
+// Season totals: GET /api/stats/season/<id>. Only that season's games are added up.
+async function showSeason() {
+  const box = byId('st-season');
+  byId('st-empty').hidden = true;
+  byId('st-main').hidden = true;
+  byId('st-tables').hidden = true;
+  box.hidden = false;
+  box.replaceChildren(el('div', { class: 'hint' }, 'Adding up the season...'));
+  history.replaceState(null, '', withParams('stats.html', { view: 'season' }));
+  const asked = scope.season;
+  let d;
+  try {
+    d = await api('/api/stats/season/' + enc(asked));
+  } catch (problem) {
+    box.replaceChildren(el('div', { class: 'callout callout-red' }, problem.message));
+    return;
+  }
+  if (scope.mode !== 'season' || scope.season !== asked) return;     // the coach moved on while it was adding up
+  const name = d.season.id === 'unassigned' ? 'No season' : 'Season ' + seasonName(d.season.name);
+  byId('st-line').textContent = 'Season totals · ' + name + ' · ' + plural(d.games_count, 'game') + ' with a video · this season only';
+  byId('st-score').replaceChildren(el('div', { class: 'who' }, ['Record', el('span', { class: 'small muted' }, 'typed final scores')]),
+                                   el('span', { class: 'n' }, d.record.text || '0–0'));
+  const tagged = d.tagged_points || 0;
+  const strip = el('div', { class: 'st-strip', style: 'margin: 0 0 14px' }, [
+    ['Points per game', oneDecimal(d.points_per_game)], ['Allowed per game', oneDecimal(d.allowed_per_game)],
+    ['Field goals', madeTried(d.field_goals)], ['Threes', madeTried(d.threes)], ['Free throws', madeTried(d.free_throws)],
+    ['Tagged points', String(tagged)]].map(function (pair) { return el('span', {}, [pair[0] + ' ', el('b', {}, pair[1])]); }));
+  const head = el('tr', {}, ['#', 'Player', 'GP', 'PTS', 'PPG', 'FG', '3PT', 'FT', 'Distance / game'].map(function (h) { return el('th', {}, h); }));
+  const rows = d.players.map(function (p) {
+    const feet = p.distance_per_game_ft;
+    return el('tr', {}, [el('td', {}, p.number), el('td', {}, p.name || el('span', { class: 'muted' }, 'Not on the roster')),
+      el('td', {}, String(p.games)), el('td', {}, String(p.points)), el('td', {}, oneDecimal(p.points_per_game)),
+      el('td', {}, madeTried(p.field_goals)), el('td', {}, madeTried(p.threes)), el('td', {}, madeTried(p.free_throws)),
+      el('td', {}, feet ? (feet >= 528 ? (feet / 5280).toFixed(1) + ' mi' : feet + ' ft') : '–')]);
+  });
+  rows.push(el('tr', { class: 'tot' }, [el('td', {}, ''), el('td', {}, 'Team'), el('td', {}, String(d.games_count)), el('td', {}, String(tagged)),
+    el('td', {}, d.games_count ? (tagged / d.games_count).toFixed(1) : '–'), el('td', {}, madeTried(d.field_goals)),
+    el('td', {}, madeTried(d.threes)), el('td', {}, madeTried(d.free_throws)), el('td', {}, '')]));
+  const counted = d.games.length
+    ? 'Games counted: ' + d.games.map(function (g) { return (g.opponent ? 'vs ' + g.opponent : g.stem) + (g.date ? ' (' + g.date + ')' : ''); }).join(' · ')
+    : 'No game with a video in this season yet.';
+  box.replaceChildren(
+    el('div', { class: 'card-head middle' }, [el('h2', { class: 'card-title-small' }, name + ' totals'),
+      d.season.id !== 'unassigned' ? el('a', { class: 'card-link-right', href: withParams('players.html', { season: d.season.id }) }, 'Players page →') : null]),
+    strip,
+    el('div', { class: 'table-wrap' }, el('table', { class: 'table box', style: 'width: 100%' }, [el('thead', {}, head), el('tbody', {}, rows)])),
+    el('div', { class: 'small muted', style: 'margin-top: 10px' }, counted),
+    d.provisional ? el('div', { class: 'small muted' }, 'Some courts were marked with stand-in clicks, so shot positions are rough.') : null);
 }
 
 function empty(text) {
+  byId('st-season').hidden = true;
   byId('st-empty-text').textContent = text;
   byId('st-empty').hidden = false;
   byId('st-main').hidden = true;
@@ -47,6 +153,7 @@ async function load(stem) {
     return;
   }
   byId('st-empty').hidden = true;
+  byId('st-season').hidden = true;
   byId('st-main').hidden = false;
   byId('st-tables').hidden = false;
   st.player = '';

@@ -1,4 +1,6 @@
-/* Home: the season at a glance and the game-to-stats pipeline. Data: GET /api/pipeline (pipeline.home()).
+/* Home: the season at a glance and the game-to-stats pipeline. Data: GET /api/pipeline?season=<id> (pipeline.home()).
+   The schedule and the summary cards are the chosen season's (the dropdown on the schedule, the same choice as the
+   sidebar's picker); the strip and Next up stay on the game that needs the coach most, whatever its season.
    The three summary cards, the six-step strip of the current game, the one Next up action, the schedule of every
    game (the rows come from sched.js, shared with the full schedule) and the Colab line at the foot. */
 
@@ -69,6 +71,10 @@ function showNextUp(next, game) {
 function showSchedule(games) {
   const body = byId('schedule-rows');
   body.replaceChildren();
+  if (!games.length && home.games_total) {
+    body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, 'No game in this season. Pick another season above.')));
+    return;
+  }
   if (!games.length) {
     body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, ['No game yet. ', el('a', { href: 'settings.html#add-game' }, 'Add a game'), ' in Settings, or let the nightly download bring one.'])));
     return;
@@ -118,8 +124,20 @@ function showNewVideos(items) {
     el('div', { class: 'table-wrap' }, el('table', { class: 'table', style: 'width: 100%' }, el('tbody', {}, rows))));
 }
 
+// The season dropdown on the schedule card (made once; pickSeason keeps it and the sidebar's picker the same).
+async function showSeasonPick(season) {
+  const holder = byId('sched-season');
+  if (!holder || holder.dataset.done) return;
+  holder.dataset.done = '1';
+  holder.replaceChildren(seasonSelect(await seasonChoices(), season, { id: 'home-season-pick' }));
+}
+
+onSeasonPicked(function () { load().catch(function (problem) { toast(problem.message, 'bad'); }); });
+
 async function load() {
-  home = await api('/api/pipeline');
+  const season = await pickedSeason();
+  home = await api('/api/pipeline?season=' + encodeURIComponent(season));
+  showSeasonPick(season).catch(function () {});
   const brand = await api('/api/branding').catch(function () { return {}; });
   const who = [brand.school_name, brand.mascot].filter(Boolean).join(' ') || TEAM_WORDS;
   byId('home-line').textContent = 'Game-to-stats pipeline · ' + who + (home.summary.season.name ? ' · Season ' + seasonName(home.summary.season.name) : '');
