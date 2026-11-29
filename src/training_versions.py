@@ -7,6 +7,7 @@ these functions; they also work from the command line:
 
     python src/training_versions.py --status                          what a new version would hold
     python src/training_versions.py --build [--variation light blur]  build the next version (default: the usual four)
+                                    [--season 2026-27]                one season's pictures only (default: all)
     python src/training_versions.py --try-model detector_v1.pt [--video clips/test.mp4]
                                                                       run a model on a clip and measure frames per second
 
@@ -23,6 +24,11 @@ Files, all under data/_training/ (never in git; the shape is shared with the Upl
                             blur, zoom) and a copy of version.json
     versions/v<n>/version.json   {"built", "counts", "split", "augmentations", "test_game", "games", "gyms", "megabytes"}
 models/<name>.json          a model's score card, written by the notebook; try-model adds "speed_fps" and "tried_on"
+
+One season at a time: a version is built from ONE season's games (a season id) or from "all" seasons. Only checked
+pictures from games in that season go into the zip; version.json says which ("season": the id or "all",
+"seasons_included": the seasons of the games in it). A single season needs MIN_SEASON_PICTURES checked pictures
+(fewer and the Build button stays locked with the reason); "all" keeps the old minimum, MIN_PICTURES.
 
 Only CHECKED pictures go into a version: a picture the coach looked at and agreed with (a checked picture with
 no boxes is a useful example of what is not there). Unchecked and skipped pictures stay out.
@@ -63,7 +69,9 @@ SHORT_WORDS = {"light": "Dark", "blur": "blur", "zoom": "zoom", "tilt": "tilt", 
 # three parts over the game: 14 T, 3 V and 3 E in every 20 stretches.
 BLOCKS = 20
 PATTERN = "TTTVTTTETTTVTTTETTVE"
-MIN_PICTURES = 10
+MIN_PICTURES = 10              # "all" seasons
+MIN_SEASON_PICTURES = 120      # one season on its own
+ALL = "all"
 
 # The speed test looks at this many frames, the pipeline's way (every 3rd frame).
 TRY_FRAMES = 60
@@ -326,13 +334,80 @@ def file_name(entry):
     return f"{entry['game']}_{int(entry['frame']):06d}"
 
 
-def plan_version(augmentations=None):
+# ---------------------------------------------------------------- one season at a time
+
+def game_season(stem, known=None):
+    """A game's season id ("unassigned" when it has none, or its season is gone)."""
+    import library
+    known = known if known is not None else library.load_seasons()["seasons"]
+    try:
+        season_id = library.game_info(str(stem))["season_id"]
+    except (OSError, KeyError, ValueError):
+        return library.UNASSIGNED
+    return season_id if season_id in known else library.UNASSIGNED
+
+
+def season_words(season):
+    """"All seasons", "No season", or the season's name ("2026-27") for a version's line and the lock reason."""
+    import library
+    if season in (None, "", ALL):
+        return "All seasons"
+    if season == library.UNASSIGNED:
+        return "No season"
+    row = library.load_seasons()["seasons"].get(season)
+    return row["name"] if row else str(season)
+
+
+def pick_season(season):
+    """The build's season: a season id, "unassigned", or "all" (also for None and a season that is gone)."""
+    import library
+    if season in (None, "", ALL):
+        return ALL
+    if season == library.UNASSIGNED or season in library.load_seasons()["seasons"]:
+        return season
+    return ALL
+
+
+def in_season(entries, season):
+    """The entries of the games in one season; every entry for "all"."""
+    if season == ALL:
+        return list(entries)
+    import library
+    known = library.load_seasons()["seasons"]
+    seasons = {}
+    return [entry for entry in entries
+            if seasons.setdefault(entry["game"], game_season(entry["game"], known)) == season]
+
+
+def lock_reason(season, checked):
+    """Why "Build" stays locked for this season with this many checked pictures, or None when it can be built."""
+    if season == ALL:
+        if checked < MIN_PICTURES:
+            return (f"Only {checked} pictures are checked so far. Check at least {MIN_PICTURES} on the Annotate screen "
+                    "before building a version (a useful model needs a few hundred).")
+        return None
+    if checked < MIN_SEASON_PICTURES:
+        return (f"Only {checked} confirmed pictures in {season_words(season)}. Pick All seasons or confirm "
+                f"{MIN_SEASON_PICTURES - checked} more.")
+    return None
+
+
+def version_label(info):
+    """"v4 · 2026-27 · 148 pictures" (an old version with no "season" was built from every season)."""
+    pictures = (info.get("counts") or {}).get("pictures", info.get("pictures"))
+    return f"v{info['number']} · {season_words(info.get('season') or ALL)} · {pictures} pictures"
+
+
+def plan_version(augmentations=None, season=ALL):
     """What the next version would hold, without building it: the split, the counts, the words for the page.
 
-    Returns {"number", "checked", "games", "gyms", "split", "boxes": {class: n}, "augmentations", "training_pictures"}.
+    season: a season id or "all"; only checked pictures from that season's games count.
+    Returns {"number", "checked", "games", "gyms", "split", "boxes": {class: n}, "augmentations", "training_pictures",
+    "season", "season_words", "seasons_included", "locked_reason"}.
     """
     project = load_project()
-    checked = checked_entries(load_labels())
+    season = pick_season(season)
+    checked = in_season(checked_entries(load_labels()), season)
     parts, split = split_entries(checked, project["test_game"])
     wanted = set(augmentations if augmentations is not None else default_augmentations())
     chosen = [item["key"] for item in VARIATIONS if item["key"] in wanted]       # in the checklist's order
@@ -344,6 +419,9 @@ def plan_version(augmentations=None):
     games = sorted({entry["game"] for entry in checked})
     return {"number": next_version_number(), "checked": len(checked), "games": games, "gyms": gyms_of(games),
             "split": split, "boxes": boxes, "augmentations": chosen, "classes": project["classes"],
+            "season": season, "season_words": season_words(season),
+            "seasons_included": sorted({game_season(game) for game in games}),
+            "locked_reason": lock_reason(season, len(checked)),
             # every training picture is also shown changed, once per variation: a rough size of what the model sees
             "training_pictures": split["counts"]["train"] * (1 + len(chosen))}
 
@@ -358,21 +436,21 @@ def variation_words(keys):
     return ", ".join(words) if words else "None"
 
 
-def build_version(augmentations=None):
-    """Build the next version: data/_training/versions/v<n>/dataset.zip and version.json.
+def build_version(augmentations=None, season=ALL):
+    """Build the next version from one season's checked pictures (a season id) or every season's ("all"):
+    data/_training/versions/v<n>/dataset.zip and version.json.
 
     A generator, so the caller can show progress. It yields {"done", "total", "seconds_left"} while it packs,
     {"checking": True} while it reads the zip back, and last of all {"result": version.json's contents}.
     Raises ValueError with a plain message when there is too little to build from.
     """
-    plan = plan_version(augmentations)
+    plan = plan_version(augmentations, season)
     project = load_project()
     classes = project["classes"]
-    checked = checked_entries(load_labels())
+    checked = in_season(checked_entries(load_labels()), plan["season"])
     parts, split = split_entries(checked, project["test_game"])
-    if plan["checked"] < MIN_PICTURES:
-        raise ValueError(f"Only {plan['checked']} pictures are checked so far. Check at least {MIN_PICTURES} on the "
-                         "Annotate screen before building a version (a useful model needs a few hundred).")
+    if plan["locked_reason"]:
+        raise ValueError(plan["locked_reason"])
     empty = [name for name in ("train", "val", "test") if not parts[name]]
     if empty:
         raise ValueError(f"Too few checked pictures to fill the \"{empty[0]}\" part. Check more pictures first.")
@@ -390,6 +468,7 @@ def build_version(augmentations=None):
     zip_path = folder / "dataset.zip"
     built = datetime.now().isoformat(timespec="seconds")
     yaml = (f"# Hoops Tracker dataset version {number}, built {built}.\n"
+            f"# Season: {plan['season_words']}\n"
             f"# {split['explanation']}\n"
             + "".join(f"# {name}: {len(parts[name])} pictures\n" for name in parts)
             + "# No \"path\" line: the folders below are looked for next to this file.\n"
@@ -426,7 +505,8 @@ def build_version(augmentations=None):
             archive.writestr("conditions.csv", conditions.getvalue())
             info = {"built": built, "counts": dict(split["counts"], pictures=total, boxes=boxes), "split": split,
                     "augmentations": plan["augmentations"], "test_game": split["test_game"], "games": plan["games"],
-                    "gyms": plan["gyms"], "classes": classes}
+                    "gyms": plan["gyms"], "classes": classes,
+                    "season": plan["season"], "seasons_included": plan["seasons_included"]}
             archive.writestr("version.json", json.dumps(info, indent=2))
         # Read every file in the zip back and check it (a failing disk has damaged files before). Only a zip that
         # passes gets its real name, so a damaged one is never left to be sent anywhere.
@@ -528,6 +608,7 @@ def main():
     parser.add_argument("--build", action="store_true", help="build the next dataset version")
     parser.add_argument("--variation", nargs="*", default=None,
                         help="with --build: the variation keys to tick: " + " ".join(item["key"] for item in VARIATIONS))
+    parser.add_argument("--season", default=ALL, help="with --status/--build: one season's id, or all (the default)")
     parser.add_argument("--try-model", metavar="NAME", help="run this model (a .pt file in models/) on a clip and measure its speed")
     parser.add_argument("--video", default=config.DEFAULT_VIDEO, help="with --try-model: the clip (default clips/test.mp4)")
     parser.add_argument("--frames", type=int, default=TRY_FRAMES, help="with --try-model: how many frames to look at")
@@ -536,8 +617,8 @@ def main():
         parser.error("say what to do: --status, --build or --try-model NAME")
     try:
         if args.status:
-            plan = plan_version()
-            print(f"Version {plan['number']} would hold {plan['checked']} checked pictures from {len(plan['games'])} game(s), "
+            plan = plan_version(season=args.season)
+            print(f"{plan['season_words']}: version {plan['number']} would hold {plan['checked']} checked pictures from {len(plan['games'])} game(s), "
                   f"{plan['gyms']} gym(s): train {plan['split']['counts']['train']}, check {plan['split']['counts']['val']}, "
                   f"test {plan['split']['counts']['test']}.")
             print("Boxes: " + ", ".join(f"{name} {count}" for name, count in plan["boxes"].items()))
@@ -545,7 +626,7 @@ def main():
             for row in list_versions():
                 print(f"  v{row['number']}: {row['counts']['pictures']} pictures, built {row['built']}, variations {variation_words(row['augmentations'])}")
         if args.build:
-            for step in build_version(args.variation):
+            for step in build_version(args.variation, args.season):
                 if "done" in step:
                     print(f"  {step['done']} of {step['total']} pictures packed", flush=True)
             result = step["result"]

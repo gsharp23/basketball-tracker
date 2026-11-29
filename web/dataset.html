@@ -32,6 +32,7 @@
       </div>
       <div class="head-side">
         <button class="btn btn-dark" id="build-button" type="button">Build version</button>
+        <div class="small muted" id="build-lock" hidden style="max-width: 320px"></div>
       </div>
     </div>
 
@@ -71,12 +72,12 @@
       <div class="small muted" id="build-detail"></div>
     </section>
 
-    <!-- The games behind the checked pictures, with their season. Training mixes every season on purpose; the season
-         filter only changes this list. -->
+    <!-- The games behind the checked pictures, with their season. The season box picks what the next version is
+         built from (one season, or All seasons); it starts on the season picked in the sidebar. -->
     <section class="card" id="ds-games-card">
       <div class="card-head middle">
         <h2 class="card-title">Games in the pictures</h2>
-        <label class="small muted">Season <select id="ds-season" class="season-pick-ds" aria-label="Show the games of one season"></select></label>
+        <label class="small muted">Season <select id="ds-season" class="season-pick-ds" aria-label="The season the next version is built from"></select></label>
       </div>
       <div class="small muted" id="ds-games-line"></div>
       <div class="table-wrap">
@@ -92,7 +93,7 @@
       <div class="table-wrap">
         <table class="table" style="min-width: 760px">
           <thead>
-            <tr><th>Version</th><th>Built</th><th>Pictures</th><th>Games · gyms</th><th>Seasons</th><th>Variations</th><th>Trained model</th><th></th></tr>
+            <tr><th>Version</th><th>Built</th><th>Pictures</th><th>Games · gyms</th><th>Seasons in it</th><th>Variations</th><th>Trained model</th><th></th></tr>
           </thead>
           <tbody id="version-rows"></tbody>
         </table>

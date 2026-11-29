@@ -64,10 +64,10 @@ building = {"running": False, "done": 0, "total": 0, "seconds_left": None, "chec
 sending = {"running": False, "step": "", "done": 0, "total": 0, "result": None, "error": None}
 
 
-def run_build(augmentations):
+def run_build(augmentations, season=tv.ALL):
     building.update(running=True, done=0, total=0, seconds_left=None, checking=False, result=None, error=None)
     try:
-        for step in tv.build_version(augmentations):
+        for step in tv.build_version(augmentations, season):
             if "result" in step:
                 building["result"] = version_row(step["result"], tv.model_cards())
             else:
@@ -156,7 +156,7 @@ def run_send(version, base, length, drive):
             sending["step"] = f"Copying the model to start from, {base}, to Drive..."
             copy_with_progress(tv.models_dir() / base, home / "models" / base, sending)
             copied_base = True
-        seasons = seasons_of(version)
+        seasons = version.get("seasons_included") or seasons_of(version)
         config.save_json(training / "request.json",
                          {"dataset_version": version["number"], "base": base, "length": length,
                           "season": season, "seasons_included": seasons,
@@ -201,13 +201,17 @@ def version_row(info, cards):
             "variations": tv.variation_words(info.get("augmentations", [])), "augmentations": info.get("augmentations", []),
             "split": info.get("split", {}), "test_game": info.get("test_game"), "megabytes": info.get("megabytes"),
             "model": model, "zip_url": "/files/data/" + zip_file if zip_file else None,
+            "season": info.get("season") or tv.ALL, "seasons_included": info.get("seasons_included") or info.get("seasons") or seasons_of(info),
+            "label": tv.version_label(info),
             "zip_path": windows_name(info["zip_path"]) if info.get("has_zip") else None}
 
 
-def dataset_reply():
+def dataset_reply(season=None):
+    """The Dataset screen. season: the season the next version is built from (the sidebar's pick; "all" for every
+    season): the plan, its counts and its lock reason are that season's."""
     entries = tv.load_labels()
     project = tv.load_project()
-    plan = tv.plan_version()
+    plan = tv.plan_version(season=tv.pick_season(season))
     games = []
     known = library.load_seasons()["seasons"]
     for row in tv.games_of(entries):
@@ -217,13 +221,14 @@ def dataset_reply():
     cards = tv.model_cards()
     versions = []
     for info in tv.list_versions():
-        versions.append(dict(version_row(info, cards), seasons=info.get("seasons") or seasons_of(info)))
-    # Training mixes every season's checked pictures on purpose; the seasons are listed so the screen can filter the view.
+        row = version_row(info, cards)
+        versions.append(dict(row, seasons=row["seasons_included"]))
+    # A version is built from one season's checked pictures (or "all"): the plan above is for plan["season"].
     seasons = [{"id": key, "name": row["name"], "start": row["start"], "current": bool(row["current"])} for key, row in known.items()]
     seasons.sort(key=lambda row: row["start"], reverse=True)
     return {"project": project, "games": games, "checked": plan["checked"], "plan": plan, "seasons": seasons,
             "variations": tv.VARIATIONS, "versions": versions,
-            "build": building, "min_pictures": tv.MIN_PICTURES}
+            "build": building, "min_pictures": tv.MIN_PICTURES, "min_season_pictures": tv.MIN_SEASON_PICTURES}
 
 
 def game_season(stem, known=None):
@@ -237,9 +242,9 @@ def game_season(stem, known=None):
 
 
 @router.get("/dataset")
-def dataset():
+def dataset(season: str = None):
     try:
-        return dataset_reply()
+        return dataset_reply(season)
     except (ValueError, OSError) as problem:
         raise HTTPException(400, str(problem))
 
@@ -261,7 +266,8 @@ def set_test_game(body: dict):
 
 @router.post("/build")
 def build(body: dict):
-    """Build the next version with these variations ticked: body {"augmentations": ["light", "blur", ...]}."""
+    """Build the next version with these variations ticked, from one season's pictures:
+    body {"augmentations": ["light", "blur", ...], "season": "<season id>" or "all" (the default)}."""
     if building["running"]:
         raise HTTPException(409, "A version is being built already. Wait for it to finish.")
     keys = {item["key"] for item in tv.VARIATIONS}
@@ -269,12 +275,15 @@ def build(body: dict):
     if not isinstance(wanted, list):
         wanted = tv.default_augmentations()
     chosen = [key for key in wanted if key in keys]
+    season = tv.pick_season(body.get("season") if isinstance(body, dict) else None)
     try:
-        tv.plan_version(chosen)     # the plain checks happen in the thread; this only confirms the labels can be read
+        plan = tv.plan_version(chosen, season)     # the other checks happen in the thread
     except (ValueError, OSError) as problem:
         raise HTTPException(400, str(problem))
+    if plan["locked_reason"]:
+        raise HTTPException(400, plan["locked_reason"])
     building["running"] = True          # before the thread starts: a build that ends first must not leave this on
-    threading.Thread(target=run_build, args=(chosen,), daemon=True).start()
+    threading.Thread(target=run_build, args=(chosen, season), daemon=True).start()
     return {"started": True}
 
 

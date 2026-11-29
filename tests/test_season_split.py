@@ -1,6 +1,6 @@
 """Seasons kept apart (the season-separation build): Home, Games and Stats show one season at a time, the season totals
 never blend two seasons, a second copy of a game is hidden (never deleted), and the Dataset screen knows each game's
-season while training still mixes them. Everything happens in a temp folder (the pretend laptop of test_colab_gate).
+season (since Item 3 a version is built from one season, see test_training_seasons). Everything happens in a temp folder (the pretend laptop of test_colab_gate).
 Run:  /home/gshar/venvs/hoops-tracker/bin/python -m pytest -q tests
 """
 import sys
