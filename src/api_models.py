@@ -209,12 +209,31 @@ def dataset_reply():
     project = tv.load_project()
     plan = tv.plan_version()
     games = []
+    known = library.load_seasons()["seasons"]
     for row in tv.games_of(entries):
-        games.append(dict(row, **game_words(row["game"]), is_test=row["game"] == project["test_game"]))
+        season_id = game_season(row["game"], known)
+        games.append(dict(row, **game_words(row["game"]), is_test=row["game"] == project["test_game"], season_id=season_id,
+                          season_name=known[season_id]["name"] if season_id in known else "No season"))
     cards = tv.model_cards()
-    return {"project": project, "games": games, "checked": plan["checked"], "plan": plan,
-            "variations": tv.VARIATIONS, "versions": [version_row(info, cards) for info in tv.list_versions()],
+    versions = []
+    for info in tv.list_versions():
+        versions.append(dict(version_row(info, cards), seasons=info.get("seasons") or seasons_of(info)))
+    # Training mixes every season's checked pictures on purpose; the seasons are listed so the screen can filter the view.
+    seasons = [{"id": key, "name": row["name"], "start": row["start"], "current": bool(row["current"])} for key, row in known.items()]
+    seasons.sort(key=lambda row: row["start"], reverse=True)
+    return {"project": project, "games": games, "checked": plan["checked"], "plan": plan, "seasons": seasons,
+            "variations": tv.VARIATIONS, "versions": versions,
             "build": building, "min_pictures": tv.MIN_PICTURES}
+
+
+def game_season(stem, known=None):
+    """A game's season id, "unassigned" when it has none (or its season is gone)."""
+    known = known if known is not None else library.load_seasons()["seasons"]
+    try:
+        season_id = library.game_info(str(stem))["season_id"]
+    except (OSError, KeyError, ValueError):
+        return library.UNASSIGNED
+    return season_id if season_id in known else library.UNASSIGNED
 
 
 @router.get("/dataset")

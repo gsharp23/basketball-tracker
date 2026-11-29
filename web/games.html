@@ -22,6 +22,7 @@
       <div class="subtitle" id="games-line">Every game, with where it is in the pipeline.</div>
     </div>
     <div class="head-side">
+      <span id="games-season"></span>
       <button class="btn btn-outline btn-sm" id="refresh" type="button">Refresh</button>
       <a class="btn btn-outline btn-sm" href="home.html">Back to Home</a>
     </div>
@@ -37,6 +38,8 @@
 
   <!-- a video in a season folder (clips\2025-2026) with the same name as one in the clips folder itself: left out -->
   <div class="callout" id="clips-note" hidden></div>
+  <!-- videos marked as a second copy of another game (game_info "duplicate_of"): hidden from the list, never deleted -->
+  <div class="small muted" id="dup-note" hidden style="margin: -6px 0 10px"></div>
 
   <!-- "New videos downloaded": the videos in the clips folder (the nightly download, or one saved by hand) that are
        not added as a game yet, newest first; "Add this game" opens Settings > Add a game with the video chosen and the

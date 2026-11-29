@@ -579,3 +579,12 @@ a.pipe-step:hover { border-color: var(--line-strong); color: var(--ink); }
 html.static .site-header .search { display: none; }
 .static-hidden { display: none !important; }
 .static-plain { text-decoration: none; cursor: default; color: inherit; }
+
+/* The season picker (sidebar, Home's schedule, Stats): one remembered choice for Home, Games and Stats. */
+.side-season-pick { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px 12px; }
+.side-season-pick:empty { display: none; }
+.side-season-pick .season-pick { width: 100%; }
+select.season-pick { min-height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--raised);
+                     color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+select.season-pick:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-color: var(--red); }
+.sched-season { margin-left: 12px; }

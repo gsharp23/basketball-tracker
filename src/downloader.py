@@ -423,6 +423,8 @@ def unclaimed_videos():
         info = library.game_info(stem)
         if info.get("opponent") or info.get("opponent_id") or info.get("season_id") not in (None, "", library.UNASSIGNED):
             continue
+        if info.get("duplicate_of"):          # a second copy of a game that is already linked
+            continue
         found.append(stem)
     return found
 

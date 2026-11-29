@@ -1,6 +1,9 @@
 """Court-first Stats (web/stats.html, pipeline step 6). Built from the tagged shots (shots.json) and the game's info.
 
-    GET /api/stats/games          the games that have a video, newest first, with how many shots are tagged
+    GET /api/stats/games          the games that have a video, newest first, with how many shots are tagged and their
+                                  "season_id" (?season=<id> for one season's games; copies of another game left out)
+    GET /api/stats/season/{id}    one season's totals, never blended with another season: record, points, shooting,
+                                  and every player's season line (library.season_summary; "unassigned" allowed)
     GET /api/stats/{stem}         the game: court, video to play clips from, every shot as a row (shot_chart),
                                   zones and box score per team, play-by-play, the score from the tagged shots
 """
@@ -18,17 +21,52 @@ router = APIRouter(prefix="/api/stats")
 
 
 @router.get("/games")
-def games():
+def games(season: str = None):
     found = []
+    known = library.load_seasons()["seasons"]
     for path in dash_common.video_files():
         stem = path.stem
         info = library.game_info(stem)
+        if info.get("duplicate_of"):
+            continue                    # a second copy of a game: its stats are the other game's
+        season_id = info.get("season_id") if info.get("season_id") in known else library.UNASSIGNED
+        if season and season != "all" and season_id != season:
+            continue
         data = dash_common.read_json(config.DATA_DIR / stem / "shots.json", {})
         count = len(data.get("shots", [])) if isinstance(data, dict) else 0
         found.append({"stem": stem, "opponent": info.get("opponent") or "", "date": info.get("date") or "", "shots": count,
+                      "season_id": season_id, "test_clip": bool(info.get("test_clip")),
                       "title": (f"vs {info['opponent']}" if info.get("opponent") else stem) + (f" · {info['date']}" if info.get("date") else "")})
     found.sort(key=lambda game: (game["shots"] > 0, game["date"]), reverse=True)
     return {"games": found}
+
+
+@router.get("/season/{season_id}")
+def season_totals(season_id: str):
+    """One season's totals (Stats > Season totals). Only that season's games count; test clips and copies never do."""
+    try:
+        summary = library.season_summary(season_id)
+    except library.Problem as error:
+        raise HTTPException(400, str(error))
+    roster = summary["season"].get("roster") or {}
+    names = roster.get("players") or {}
+    players = [dict(player) for player in summary["players"]]
+    seen = {player["number"] for player in players}
+    for number, name in names.items():          # the whole roster is listed, a player with no game yet too
+        if number not in seen:
+            players.append({"number": number, "name": name, "games": 0, "points": 0, "points_per_game": None,
+                            "field_goals": {"made": 0, "tried": 0, "pct": None}, "threes": {"made": 0, "tried": 0, "pct": None},
+                            "free_throws": {"made": 0, "tried": 0, "pct": None}, "seen_s": 0, "distance_ft": 0,
+                            "distance_per_game_ft": None})
+    games = [{"stem": row["stem"], "date": row["date"], "opponent": row["opponent"], "result": row["result"],
+              "points_us": row["points_us"], "points_them": row["points_them"], "points_from": row["points_from"]}
+             for row in summary["games"]]
+    return {"season": {key: summary["season"].get(key) for key in ("id", "name", "start", "current")},
+            "games": games, "games_count": summary["games_count"], "record": summary["record"],
+            "points_per_game": summary["points_per_game"], "allowed_per_game": summary["allowed_per_game"],
+            "field_goals": summary["field_goals"], "threes": summary["threes"], "free_throws": summary["free_throws"],
+            "tagged_points": sum(player["points"] for player in summary["players"]),
+            "players": players, "leaders": summary["leaders"], "provisional": summary["provisional"]}
 
 
 def rows_of(stem, video):

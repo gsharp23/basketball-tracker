@@ -61,7 +61,7 @@ SQUADS = ("black", "red", "both")   # our two squads; a player can be on both, a
 
 # Every key of game_info.json, with its value before the coach types anything.
 INFO_DEFAULTS = {"season_id": None, "opponent_id": None, "opponent": "", "date": "", "home": None, "our_team": None,
-                 "score_us": None, "score_them": None, "processed_on": None, "test_clip": False, "squad": "",
+                 "score_us": None, "score_them": None, "processed_on": None, "test_clip": False, "duplicate_of": None, "squad": "",
                  "conditions": {"gym": "", "light": "", "camera": ""}}
 LIGHTS = ("", "good", "dim")
 PROCESSED_ON = (None, "laptop", "colab")
@@ -656,6 +656,17 @@ def check_info(stem, changes):
         clean["processed_on"] = changes["processed_on"]
     if "test_clip" in changes:
         clean["test_clip"] = bool(changes["test_clip"])
+    if "duplicate_of" in changes:
+        # A second copy of a game already in the clips folder: hidden from every list and total, never deleted.
+        target = str(changes["duplicate_of"] or "").strip() or None
+        if target is not None:
+            if target == stem:
+                raise Problem("A game cannot be a duplicate of itself.")
+            if not video_of(target):
+                raise Problem("The game it is a copy of is not in the clips folder.")
+            if game_info(target).get("duplicate_of"):
+                raise Problem("That game is itself marked as a copy: pick the game it is a copy of.")
+        clean["duplicate_of"] = target
     if "squad" in changes:
         squad = str(changes["squad"] or "").lower()
         if squad not in ("", "black", "red"):
@@ -714,14 +725,18 @@ def list_games():
     return games
 
 
-def games_in(season_id=None, team_id=None, include_test=False):
+def games_in(season_id=None, team_id=None, include_test=False, include_duplicates=False):
     """The games of a season (UNASSIGNED for the ones without), or against a team, oldest first.
 
     Test clips (game_info "test_clip") are left out unless include_test is True: no stats screen or
-    Dashboard count ever sees them; the Games library lists them in their own group."""
+    Dashboard count ever sees them; the Games library lists them in their own group.
+    A video marked as a copy of another game (game_info "duplicate_of") is left out unless include_duplicates:
+    the same game must never be listed or counted twice."""
     found = []
     for game in list_games():
         if game["info"]["test_clip"] and not include_test:
+            continue
+        if game["info"].get("duplicate_of") and not include_duplicates:
             continue
         if season_id is not None and game["season_id"] != season_id:
             continue
@@ -730,6 +745,13 @@ def games_in(season_id=None, team_id=None, include_test=False):
         found.append(game)
     found.sort(key=lambda game: (game["info"]["date"], game["name"]))
     return found
+
+
+def duplicate_games():
+    """The videos marked as a second copy of another game: [{"stem", "video", "duplicate_of"}]. Kept on disk, never
+    deleted; left out of every list and total (games_in). Clear one with PUT /api/games/<stem>/info {"duplicate_of": null}."""
+    return [{"stem": game["name"], "video": game["video"], "duplicate_of": game["info"]["duplicate_of"]}
+            for game in list_games() if game["info"].get("duplicate_of")]
 
 
 # ---------------------------------------------------------------- the schedule (the season's fixtures)

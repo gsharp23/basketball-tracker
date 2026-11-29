@@ -266,6 +266,8 @@ def games_per(key):
     """{season id or team id: how many games}, from the game infos."""
     counts = {}
     for game in library.list_games():
+        if game["info"].get("duplicate_of"):
+            continue
         value = game["season_id"] if key == "season_id" else game["info"]["opponent_id"]
         counts[value] = counts.get(value, 0) + 1
     return counts

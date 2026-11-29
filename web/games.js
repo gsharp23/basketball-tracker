@@ -1,5 +1,6 @@
 /* The full schedule: every game (newest first) with its date, opponent, home or away, result, the six dots, the video
-   pill, the status and the jump to its current step. Data: GET /api/pipeline (the same answer as Home); the rows
+   pill, the status and the jump to its current step, for the chosen season (the sidebar's picker, remembered).
+   Data: GET /api/pipeline?season=<id> (the same answer as Home); the rows
    come from sched.js. Above the table, "New videos downloaded" lists the videos in the clips folder that are not a
    game yet; "Add this game" opens Settings > Add a game with that video chosen. The old games.html#add and #edit
    go to Settings too. */
@@ -106,8 +107,10 @@ function showRows() {
       ? el('a', { class: 'muted', href: withParams('settings.html', { game: game.stem }) + '#add-game' }, 'Edit') : null));
     body.appendChild(row);
   });
-  if (!reply.games.length) {
+  if (!reply.games.length && !reply.games_total) {
     body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, ['No game yet. The nightly download puts the videos in the clips folder; or ', el('a', { href: 'settings.html#add-game' }, 'add a game'), ' in Settings.'])));
+  } else if (!shown.length && !searchText && filter === 'all') {
+    body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, 'No game in this season. Pick another season above or in the sidebar.')));
   } else if (!shown.length) {
     body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, searchText ? 'No game matches "' + searchText + '".' : 'No game in this group.')));
   }
@@ -116,8 +119,30 @@ function showRows() {
   if (row) { row.classList.add('hilite'); row.scrollIntoView({ block: 'center' }); }
 }
 
+// The videos hidden because they are a second copy of another game (kept on disk).
+function showDuplicates() {
+  const note = byId('dup-note');
+  const items = reply.duplicates || [];
+  note.hidden = !items.length;
+  note.replaceChildren(...(items.length ? [el('span', {}, 'Hidden as copies of another game (the videos are kept): ')].concat(items.map(function (item, index) {
+    return el('span', {}, (index ? ' · ' : '') + item.stem + ' = ' + item.duplicate_of);
+  })) : []));
+}
+
+async function showSeasonPick(season) {
+  const holder = byId('games-season');
+  if (!holder || holder.dataset.done) return;
+  holder.dataset.done = '1';
+  holder.replaceChildren(seasonSelect(await seasonChoices(), season, { id: 'games-season-pick' }));
+}
+
+onSeasonPicked(function () { filter = 'all'; load().catch(function (problem) { toast(problem.message, 'bad'); }); });
+
 async function load() {
-  reply = await api('/api/pipeline');
+  const season = await pickedSeason();
+  reply = await api('/api/pipeline?season=' + encodeURIComponent(season));
+  showSeasonPick(season).catch(function () {});
+  showDuplicates();
   const brand = await api('/api/branding').catch(function () { return {}; });
   const who = [brand.school_name, brand.mascot].filter(Boolean).join(' ') || TEAM_WORDS;
   byId('games-line').textContent = who + (reply.summary.season.name ? ' · Season ' + seasonName(reply.summary.season.name) : '') + ' · ' + plural(reply.games.length, 'game');

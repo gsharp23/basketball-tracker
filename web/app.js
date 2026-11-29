@@ -275,6 +275,66 @@ function withGame(page, name) { return withParams(page, { game: name || urlParam
 function withSeason(page, id) { return withParams(page, { season: id || urlParam('season') || remembered('season') }); }
 function withTeam(page, id) { return withParams(page, { team: id || urlParam('team') }); }
 
+/* ---- the season picker: one choice for Home, Games and Stats, remembered in this browser ---- */
+
+// The sidebar has a season picker (and Home's schedule and Stats have one too). They all share the remembered
+// 'hoops.season': picking a season on one screen keeps it on every screen. A screen that redraws itself registers
+// with onSeasonPicked(listener); any other screen reloads when the season changes.
+let seasonChoicesAsked = null;
+const seasonListeners = [];
+
+// GET /api/seasons once per page: {current, seasons: [{id, name, start, current, games}] newest first, unassigned: count}.
+function seasonChoices() {
+  if (!seasonChoicesAsked) seasonChoicesAsked = api('/api/seasons').catch(function (problem) { seasonChoicesAsked = null; throw problem; });
+  return seasonChoicesAsked;
+}
+
+// The season to show: ?season= first, else the one remembered in this browser, else the current season.
+async function pickedSeason() {
+  const reply = await seasonChoices();
+  const wanted = urlParam('season') || remembered('season');
+  if (wanted === 'unassigned' && reply.unassigned) return wanted;
+  if (wanted && reply.seasons.some(function (season) { return season.id === wanted; })) return wanted;
+  return reply.current;
+}
+
+function onSeasonPicked(listener) { seasonListeners.push(listener); }
+
+// Choose a season everywhere: remember it, set every picker on the page, then redraw (or reload) the screen.
+function pickSeason(id) {
+  rememberSeason(id);
+  if (urlParam('season')) {
+    const address = new URL(location.href);
+    address.searchParams.set('season', id);
+    history.replaceState(null, '', address);
+  }
+  document.querySelectorAll('select.season-pick').forEach(function (select) { select.value = id; });
+  showSideRecord(id);
+  if (!seasonListeners.length) { location.reload(); return; }
+  seasonListeners.forEach(function (listener) { listener(id); });
+}
+
+// A <select class="season-pick">: every season, newest first ("· current" on the current one), and "No season" when
+// some game has none. Changing it calls pickSeason.
+function seasonSelect(reply, picked, attrs) {
+  const options = reply.seasons.map(function (season) {
+    return el('option', { value: season.id, selected: season.id === picked }, 'Season ' + seasonName(season.name) + (season.current ? ' · current' : ''));
+  });
+  if (reply.unassigned || picked === 'unassigned') options.push(el('option', { value: 'unassigned', selected: picked === 'unassigned' }, 'No season (' + (reply.unassigned || 0) + ')'));
+  const select = el('select', Object.assign({ class: 'season-pick', 'aria-label': 'Season' }, attrs || {}), options);
+  select.addEventListener('change', function () { pickSeason(select.value); });
+  return select;
+}
+
+// The record line under the sidebar's picker, for the chosen season.
+function showSideRecord(id) {
+  const holder = document.getElementById('side-season');
+  if (!holder || STATIC) return;
+  api('/api/pipeline/side' + (id ? '?season=' + encodeURIComponent(id) : '')).then(function (info) {
+    holder.replaceChildren(el('b', {}, (info.season_id === 'unassigned' ? 'No season' : 'Season ' + seasonName(info.season)) + (info.record ? ' · ' + info.record : '')));
+  }).catch(function () {});
+}
+
 /* ---- the brand block, shared by the top bar and the sidebar ---- */
 
 // The emblem is web/img/emblem.png, served at /img/emblem.png and never tracked by git (pictures stay out of the
@@ -385,17 +445,21 @@ function renderSidebar(active) {
   const back = current === 'training' && active !== 'improve'
     ? el('div', { class: 'side-sub' }, [el('a', { href: 'improve.html', class: 'step-link sub' }, '← back to the six steps')]) : null;
   const season = el('div', { class: 'side-season', id: 'side-season' }, '');
+  // The season picker under the emblem: Home, Games and Stats show the season chosen here (remembered).
+  const picker = el('div', { class: 'side-season-pick', id: 'side-season-pick' });
   if (!STATIC) {
-    api('/api/pipeline/side').then(function (info) {
-      season.replaceChildren(el('b', {}, 'Season ' + seasonName(info.season) + (info.record ? ' · ' + info.record : '')));
-    }).catch(function () {});
+    Promise.all([seasonChoices(), pickedSeason()]).then(function (got) {
+      picker.replaceChildren(el('label', { class: 'side-sub-title', for: 'side-season-select' }, 'Season'),
+                             seasonSelect(got[0], got[1], { id: 'side-season-select' }));
+      setTimeout(function () { showSideRecord(got[1]); }, 0);
+    }).catch(function () { setTimeout(function () { showSideRecord(null); }, 0); });
   }
   const foot = el('div', { class: 'side-foot' }, [
     el('div', { class: 'side-sub-title' }, 'Settings'),
     el('a', { class: 'side-card', href: 'settings.html#add-game' }, [el('b', {}, 'Add a game manually'), el('span', {}, 'Fallback if it isn\'t picked up automatically')]),
     el('a', { href: 'settings.html', class: 'step-link' + (current === 'settings' ? ' active' : '') }, [icon('gear', 18), 'Settings']),
     season]);
-  aside.replaceChildren(...[brandBlock()].concat(tabs, [back, el('div', { class: 'grow' }), foot]).filter(Boolean));
+  aside.replaceChildren(...[brandBlock(), picker].concat(tabs, [back, el('div', { class: 'grow' }), foot]).filter(Boolean));
 }
 
 /* ---- the court drawings: one half court as the shooter sees it, hoop at the top ---- */
