@@ -130,6 +130,8 @@ def score(number, model_name):
     config.save_json(card_path, card, indent=2)
     words = ", ".join(f"{name} {value:.2f}" for name, value in per_class.items())
     print(f"  Score {map50:.2f} ({words}). Written into version {number} and the model's card.", flush=True)
+    import status_page
+    status_page.write()
     print("=== Scoring is done", flush=True)
     return scored
 

@@ -925,6 +925,44 @@ What was tested, and what was not:
   with the ball, from more than one game and gym, is the usual starting
   point.
 
+### Model upgrades (November 2026)
+
+Eleven changes on top of the training above. Everything that needs a graphics
+card runs on Colab; the laptop only prepares files and reads results.
+
+| Item | What it does | Where | Colab notebook (T4) |
+|---|---|---|---|
+| 1 to 4 | Detector settings, ball labels, ball stage, jersey digits model | `src/ball_stage.py`, `src/jersey_crops.py` | `train_detector.ipynb`, `train_jerseys.ipynb` (5 to 15 min) |
+| 5 | A locked test set (60 pictures, 20 with the ball), so every version is scored on the same pictures; "Re-pick test set" on Dataset | `src/training_versions.py`, `src/model_score.py` | |
+| 6 | Tiled ball search on Colab (640 tiles, 20% overlap, `sahi`); `tiled_ball.json` says how many more frames have the ball | `src/tiled_ball.py` | `process_games.ipynb` |
+| 7 | Label assist on Colab with Grounding DINO: first boxes from words, marked GD on Annotate | `src/label_assist_colab.py` | `auto_label.ipynb` (10 to 30 min) |
+| 8 | SAM 3 ball experiment on a 5-minute slice, with a decision rule | `docs/sam3_ball.md` | `sam3_ball_experiment.ipynb` (15 to 40 min) |
+| 9 | Made or missed from the ball track (the rim rule), and a net classifier for the unsure ones | `src/shot_outcome.py` | `train_net_classifier.ipynb` (5 to 10 min) |
+| 10 | Who has the ball: passes, turnovers, steals and assists, as AST, TO and STL "from tracking" until confirmed on Camera | `src/ball_possession.py` | |
+| 11 | "Import public jersey crops" and "Suggest the landmarks" on Mark the court | `src/jersey_crops.py`, `src/court_suggest.py` | `train_court_keypoints.ipynb` (10 to 20 min) |
+
+Every model output is a suggestion. Shots, turnovers, steals and assists
+from tracking wait in the Camera review queue; a hand-tagged possession
+always wins over a tracked one.
+
+**Public datasets.** The four Roboflow Universe datasets named in the plan
+(made_basket, hoop-shot-detection, basketball-jersey-numbers-ocr and
+basketball-court-detection-2) were not downloaded, because their licences
+could not be read. The code paths are there: read the licence on its
+Universe page yourself, and only if it allows training use, download it and
+point the import (or the notebook) at it.
+
+**Not installed on the laptop:** `torch`, `sahi`, `autodistill` and SAM 3's
+weights. They are installed on Colab by the notebooks (the list is
+`config.COLAB_PACKAGES`). SAM 3's weights are gated: ask Meta for access on
+Hugging Face with your own account.
+
+**`docs/status.md`** is rewritten by `src/status_page.py` whenever a version
+is built or scored and whenever a game finishes: the detector in use, every
+version with its scores per class and picture count, the games and their
+step, and the made/miss agreement. It has no player names or pictures.
+Commit it with the code so the copy in GitHub stays current.
+
 ---
 
 ## What was measured

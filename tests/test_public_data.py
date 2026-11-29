@@ -165,3 +165,24 @@ def test_the_export_writes_pose_labels(tmp_path, monkeypatch):
     parts = (tmp_path / "court_keypoints" / "labels" / "g1_100.txt").read_text().split()
     assert len(parts) == 5 + 3 * len(model) and parts[0] == "0"
     assert sum(1 for i in range(len(model)) if parts[5 + 3 * i + 2] == "2") == 6
+
+
+# ---------------------------------------------------------------- docs/status.md
+
+def test_the_status_page_has_no_names_and_lists_the_games(tmp_path, monkeypatch):
+    import status_page
+    monkeypatch.setattr(status_page, "version_rows", lambda: [(2, 480, "yes", "detector_v2.pt", 0.61, {"Ball": 0.42, "Player": 0.9})])
+    monkeypatch.setattr(status_page, "model_rows", lambda: [("detector_v2.pt", "2026-11-20", 2, {"Ball": 0.42, "Player": 0.9})])
+    monkeypatch.setattr(status_page, "game_rows", lambda: [("game1", "finished", "7 of 7")])
+    monkeypatch.setattr(status_page, "detector_line", lambda: "detector_v2.pt")
+    monkeypatch.setattr(status_page, "agreement_line", lambda stems: "made/miss agreement 90% on 30 reviewed shots")
+    path = status_page.write(tmp_path / "status.md")
+    text = path.read_text()
+    assert "| v2 | 480 | yes | detector_v2.pt | 0.61 | 42% | 90% |" in text
+    assert "| game1 | finished | 7 of 7 |" in text
+    assert "agreement 90%" in text and "Detector in use:** detector_v2.pt" in text
+
+
+def test_the_status_page_is_left_alone_by_the_tests():
+    import status_page
+    assert status_page.write() is None

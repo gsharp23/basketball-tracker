@@ -264,6 +264,8 @@ def run(video=config.DEFAULT_VIDEO, redo_from=None, imgsz=None):
         print(f"    '{stage}' finished in {nice_time(time.time() - stage_started)}")
 
     print_summary(video, time.time() - started)
+    import status_page
+    status_page.write()              # docs/status.md: this game's step, for GitHub
 
 
 # ---------------------------------------------------------------- the summary at the end

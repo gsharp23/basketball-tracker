@@ -592,6 +592,8 @@ def build_version(augmentations=None):
         temp.unlink(missing_ok=True)        # left over only when the build failed or was broken off
     info["megabytes"] = round(zip_path.stat().st_size / 1e6, 1)
     config.save_json(folder / "version.json", info, indent=2)
+    import status_page
+    status_page.write()              # docs/status.md lists the new version
     yield {"result": dict(info, number=number, zip_path=str(zip_path))}
 
 
