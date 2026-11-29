@@ -1,23 +1,30 @@
-# basketball-tracker
+# Hoops Tracker
 
-Hoops Tracker turns a game video into a box score, a shot chart and a play-by-play for a youth basketball team, from a laptop with no GPU.
+Hoops Tracker is a basketball video analysis tool that turns recorded youth basketball games into player statistics, shot charts, and play-by-play reports. It runs from a standard Windows laptop without requiring a dedicated GPU.
 
-Drop the game video in a folder and the app takes it from there. It finds the video, has you click the court lines once, sends the game to a free Google Colab notebook that detects the players, referees, hoop and ball, and brings the results back. You then confirm the model's calls on a review screen (accept, fix or reject each suggested shot) and the stats are final. Every correction is kept and used to train a better detector on your own gym footage.
+Simply place a game video in the input folder, and Hoops Tracker handles the analysis workflow. The application processes the video using a Google Colab notebook, where computer vision models identify players, officials, the basket, and potential shots. Once processing is complete, the results are returned to the application for review.
 
-**What you get per game**
+Coaches can review each suggested shot, correct mistakes, and approve the final statistics. These corrections are saved to help improve future detection using footage from their own gym.
 
-- Box score per player: points, rebounds, assists, steals, blocks, turnovers, fouls, FG / 3P / FT
-- Shot chart with made and missed shots and the scoring zones
-- Play-by-play, with a link from every stat and every shot to that moment in the video
-- Season, team and player views, and a read-only export you can put on the web for parents
+## Features
 
-**What it is not**
+- **Player Statistics:** Points, rebounds, assists, steals, blocks, turnovers, fouls, and shooting percentages.
+- **Shot Charts:** Visual breakdowns of made and missed shots by court location.
+- **Play-by-Play:** Game events linked directly to their corresponding moments in the video.
+- **Season Tracking:** Team, season, and individual player statistics.
+- **Web Export:** Read-only game and season reports that can be shared with parents.
 
-- Not automatic end to end. Jersey numbers and made or miss are model suggestions that a coach confirms.
-- Not live. A 72-minute game takes roughly 45 minutes on Colab after you press Run all.
-- Not tracking the ball reliably yet. Shots are proposed by the model and confirmed by hand.
+## Current Limitations
 
-Python, Ultralytics YOLO, ByteTrack, OpenCV, EasyOCR, FastAPI, plain HTML/CSS/JS. Runs on Windows with WSL (Ubuntu); the heavy work runs on Colab.
+- **Human Review Required:** Jersey numbers and shot outcomes are model-generated suggestions that must be confirmed by a coach.
+- **Processing Time:** Not a live-analysis tool. A 72-minute game takes approximately 45 minutes to process in Google Colab.
+- **Ball Tracking:** Reliable ball tracking is still under development. Shot detection relies on model suggestions and manual verification.
+
+## Technology Stack
+
+Python, Ultralytics YOLO, ByteTrack, OpenCV, EasyOCR, FastAPI, HTML, CSS, and JavaScript.
+
+Environment: Windows with WSL (Ubuntu). Video processing runs through a free Google Colab notebook.
 
 ---
 
