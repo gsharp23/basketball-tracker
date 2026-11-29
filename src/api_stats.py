@@ -4,12 +4,18 @@
                                   "season_id" (?season=<id> for one season's games; copies of another game left out)
     GET /api/stats/season/{id}    one season's totals, never blended with another season: record, points, shooting,
                                   and every player's season line (library.season_summary; "unassigned" allowed)
-    GET /api/stats/{stem}         the game: court, video to play clips from, every shot as a row (shot_chart),
-                                  zones and box score per team, play-by-play, the score from the tagged shots
+                                  Games with early stats (pipeline.early_of: stats.json is back but the boxes or
+                                  the shots are not checked yet) are not counted: "early" {"count", "games"} lists them
+    GET /api/stats/{stem}         the game: "early" (pipeline.early_of, None when the stats are checked), court, video to play clips from, every shot as a row (shot_chart),
+                                  zones and box score per team, play-by-play, the score from the tagged shots.
+                                  The box score's AST, TO and STL and the play-by-play's passes and turnovers come
+                                  from the ball track (ball_possession.py), "from tracking" until the coach confirms
+                                  them on Camera; the coach's hand-tagged possessions win where both exist.
 """
 from fastapi import APIRouter, HTTPException
 
 import api_tag
+import ball_possession
 import config
 import dash_common
 import library
@@ -44,8 +50,11 @@ def games(season: str = None):
 @router.get("/season/{season_id}")
 def season_totals(season_id: str):
     """One season's totals (Stats > Season totals). Only that season's games count; test clips and copies never do."""
+    import pipeline
     try:
-        summary = library.season_summary(season_id)
+        early = [{"stem": game["name"], "opponent": game["info"].get("opponent") or "", "date": game["info"].get("date") or ""}
+                 for game in library.games_in(season_id=season_id) if pipeline.early_of(game["name"])]
+        summary = library.season_summary(season_id, leave_out=[game["stem"] for game in early])
     except library.Problem as error:
         raise HTTPException(400, str(error))
     roster = summary["season"].get("roster") or {}
@@ -66,7 +75,8 @@ def season_totals(season_id: str):
             "points_per_game": summary["points_per_game"], "allowed_per_game": summary["allowed_per_game"],
             "field_goals": summary["field_goals"], "threes": summary["threes"], "free_throws": summary["free_throws"],
             "tagged_points": sum(player["points"] for player in summary["players"]),
-            "players": players, "leaders": summary["leaders"], "provisional": summary["provisional"]}
+            "players": players, "leaders": summary["leaders"], "provisional": summary["provisional"],
+            "early": {"count": len(early), "games": early}}
 
 
 def rows_of(stem, video):
@@ -101,6 +111,60 @@ def rows_of(stem, video):
     return rows, who, watch
 
 
+def tracked_parts(stem, who):
+    """The ball track's events the box score counts, and the words that say where AST, TO and STL come from."""
+    events = ball_possession.counted_events(stem)
+    counts = ball_possession.box_counts(stem)
+    confirmed = sum(1 for event in events if event["confirmed"])
+    review_kinds = [event for event in events if event["kind"] in ball_possession.KINDS_IN_REVIEW]
+    if not review_kinds:
+        words = ""
+    elif confirmed >= len(review_kinds):
+        words = "AST, TO and STL confirmed on Camera"
+    else:
+        words = "AST, TO and STL from tracking until you confirm them on Camera"
+    return {"events": events, "counts": counts, "confirmed": confirmed, "words": words}
+
+
+def add_tracked(box, counts, team):
+    """Put AST, TO and STL on a box score's lines (and its totals) for one team."""
+    totals = {"ast": 0, "to": 0, "stl": 0}
+    have = {str(line["number"] or "?") for line in box["players"]}
+    for (label, number) in counts:
+        if label == team and number not in have:           # a player with a turnover but no shot still has a line
+            box["players"].append(shot_chart.finish_line(shot_chart.empty_line(number, "")))
+            have.add(number)
+    for line in box["players"]:
+        found = counts.get((team, str(line["number"] or "?")), {})
+        for key in totals:
+            line[key] = found.get(key, 0)
+    for (label, number), found in counts.items():
+        if label == team:
+            for key in totals:
+                totals[key] += found[key]
+    box["totals"].update(totals)
+
+
+def with_events(pbp, events, who):
+    """The play-by-play with the tracked passes, turnovers, steals and assists between the shots, each with the
+    score as it stood."""
+    rows = [dict(row, row_kind="shot") for row in pbp]
+    for event in events:
+        team = event["to"]["team"] if event["kind"] == "steal" else event["from"]["team"]
+        rows.append({"row_kind": event["kind"], "time_s": event["time_s"], "watch_time": event["time_s"],
+                     "us": team == who["our_team"], "team": team, "period": None, "confirmed": event["confirmed"],
+                     "from_number": event["from"].get("number"), "to_number": event["to"].get("number"),
+                     "event_key": f"{event['kind']}:{event['id']}"})
+    rows.sort(key=lambda row: (row.get("time_s") or 0, row["row_kind"] != "shot"))
+    us = them = 0
+    for row in rows:
+        if row["row_kind"] == "shot":
+            us, them = row["score_us"], row["score_them"]
+        else:
+            row["score_us"], row["score_them"] = us, them
+    return rows
+
+
 @router.get("/{stem}")
 def game(stem: str):
     video = api_tag.need_video(stem)
@@ -113,9 +177,15 @@ def game(stem: str):
     ours = [row for row in rows if row["us"]]
     theirs = [row for row in rows if not row["us"]]
     pbp = shot_chart.play_by_play(rows, who["our_team"])
-    return {"stem": stem, "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
+    tracked = tracked_parts(stem, who)
+    box = {"us": shot_chart.box_score(ours, {str(k): v for k, v in roster.items()}), "them": shot_chart.box_score(theirs)}
+    add_tracked(box["us"], tracked["counts"], who["our_team"])
+    add_tracked(box["them"], tracked["counts"], who["their_team"])
+    import pipeline
+    return {"stem": stem, "early": pipeline.early_of(stem), "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
             "court": library.court_of(stem), "watch": watch, "our_team": who["our_team"], "their_team": who["their_team"],
             "shots": rows, "zones": {"us": shot_chart.zones(ours), "them": shot_chart.zones(theirs)},
-            "box": {"us": shot_chart.box_score(ours, {str(k): v for k, v in roster.items()}), "them": shot_chart.box_score(theirs)},
-            "play_by_play": pbp, "score": {"us": pbp[-1]["score_us"] if pbp else 0, "them": pbp[-1]["score_them"] if pbp else 0,
+            "box": box, "tracking": {"events": len(tracked["events"]), "confirmed": tracked["confirmed"],
+                                     "words": tracked["words"]},
+            "play_by_play": with_events(pbp, tracked["events"], who), "score": {"us": pbp[-1]["score_us"] if pbp else 0, "them": pbp[-1]["score_them"] if pbp else 0,
                                            "typed_us": info.get("score_us"), "typed_them": info.get("score_them")}}

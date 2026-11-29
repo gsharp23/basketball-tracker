@@ -9,6 +9,10 @@ What is in here
     PROJECT_ROOT, CLIPS_DIR, MODELS_DIR, DATA_DIR, OUTPUTS_DIR, CROPS_DIR   folders
     ROSTER_PATH, DEFAULT_VIDEO                                              files
     PLAYER_MODEL, YOLOV8N_MODEL          model weight files
+    LAPTOP_MODEL, COLAB_BASE_MODEL       the small base model for the laptop, the bigger one for Colab
+    LAPTOP_IMGSZ, COLAB_IMGSZ            picture width the detector runs at: 640 on the laptop, 1280 on Colab
+    COLAB_TILED_BALL                     on Colab, also look for the ball in 640-pixel tiles (sahi)
+    on_colab()                           True inside the Colab worker (it sets HOOPS_ON_COLAB=1)
     detector_path()                      the model the pipeline finds players with (the dashboard's choice)
     CLASS_NAMES                          class numbers of the downloaded player model
     FRAME_STRIDE                         look at every 3rd frame by default
@@ -56,12 +60,39 @@ DEFAULT_VIDEO = "clips/test.mp4"
 
 # Basketball-trained model: finds players, referees, hoop (and, unreliably, the ball).
 PLAYER_MODEL = MODELS_DIR / "player_detector.pt"
-# Official small model: fast, but only knows "person".
-YOLOV8N_MODEL = MODELS_DIR / "yolov8n.pt"
+# The base models. The project began CPU-only, so everything pointed at the smallest one. Now there are two:
+# LAPTOP_MODEL is the only base the laptop ever loads (any detect that runs on the laptop, Try on a clip included);
+# COLAB_BASE_MODEL is what the training notebook starts from ("Fresh model") and what a game processed on Colab falls
+# back to when no trained detector is there. Nothing on the laptop path opens the Colab one.
+LAPTOP_MODEL = "yolov8n.pt"
+COLAB_BASE_MODEL = "yolov8m.pt"
+# Official small model: fast, but only knows "person" (and "sports ball").
+YOLOV8N_MODEL = MODELS_DIR / LAPTOP_MODEL
+
+# Picture width the detector runs at. The ball is about 10 pixels wide at 640, so on Colab (a graphics card) the
+# frames are shrunk only to 1280. The laptop stays at 640: 1280 is about four times slower per frame on a CPU.
+LAPTOP_IMGSZ = 640
+COLAB_IMGSZ = 1280
+# On Colab only: also look for the ball in 640-pixel tiles of the frame (the sahi package), which keeps a small ball
+# at its own size. The laptop never imports sahi.
+COLAB_TILED_BALL = True
+
+# Packages only the Colab notebooks install (their %pip lines name the same ones). requirements.txt, the laptop's
+# list, never has them, and nothing the laptop runs imports them. The tests stand in for them.
+COLAB_PACKAGES = {
+    "sahi": "sahi>=0.11",                                        # process_games.ipynb: the tiled ball search
+    "autodistill": "autodistill>=0.1",                           # auto_label.ipynb: Label assist
+    "autodistill-grounding-dino": "autodistill-grounding-dino>=0.1",
+}
 
 # Class numbers used by player_detector.pt. (detect_track.py matches classes by NAME, so a model
 # trained by the dashboard, with other numbers and "Referee" for "Ref", works the same way.)
 CLASS_NAMES = {0: "Ball", 1: "Clock", 2: "Hoop", 3: "Overlay", 4: "Player", 5: "Ref", 6: "Scoreboard"}
+
+
+def on_colab():
+    """True when this program runs inside the Colab worker (colab_worker.py sets HOOPS_ON_COLAB=1 for main.py)."""
+    return os.environ.get("HOOPS_ON_COLAB", "").strip() == "1"
 
 
 def detector_path():
@@ -80,6 +111,36 @@ def detector_path():
     if name and name.endswith(".pt") and "/" not in name and "\\" not in name:
         return MODELS_DIR / name
     return PLAYER_MODEL
+
+# The jersey digits model (colab/train_jerseys.ipynb): models/jersey_v<N>.pt, trained on our own players' crops.
+# jersey_id.py reads our team's numbers with the newest one and keeps EasyOCR for the opponent.
+JERSEY_MODEL_PREFIX = "jersey_v"
+JERSEY_CROP_SIZE = 64          # the crops it is trained on and reads, in pixels (square)
+# Models in models/ that are not player detectors (kept off the detector lists of the Models screen).
+SIDE_MODEL_PREFIXES = ("jersey_v", "net_v", "court_keypoints_v")
+
+
+def is_side_model(name):
+    """True for a models/ file that is not a player detector: the jersey digits, net or court landmark models."""
+    return str(name).startswith(SIDE_MODEL_PREFIXES)
+
+
+def numbered_models(prefix, folder=None):
+    """[(N, path)] of models/<prefix><N>.pt, oldest first."""
+    folder = folder or MODELS_DIR
+    found = []
+    for path in folder.glob(f"{prefix}*.pt") if folder.is_dir() else []:
+        tail = path.stem[len(prefix):]
+        if tail.isdigit():
+            found.append((int(tail), path))
+    return sorted(found)
+
+
+def jersey_model_path():
+    """The newest models/jersey_v<N>.pt, or None when there is none (then EasyOCR reads every number)."""
+    found = numbered_models(JERSEY_MODEL_PREFIX)
+    return found[-1][1] if found else None
+
 
 # Look at every 3rd frame (about 10 per second). Every frame would take 3x as long.
 FRAME_STRIDE = 3

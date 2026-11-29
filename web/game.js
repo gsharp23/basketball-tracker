@@ -104,6 +104,7 @@ function showHead() {
   parts.push(fmtLength(summary.seconds));
   if (info.processed_on) parts.push('processed on ' + (info.processed_on === 'colab' ? 'Colab' : 'the laptop'));
   if (row.points_from === 'tags') parts.push('score from the tagged shots');
+  if (summary.ball) parts.push(summary.ball.words);
   const line = [parts.join(' · '), ' · ',
     el('a', { href: '#', onclick: function (event) { event.preventDefault(); openForm('score-form', 'score-us'); } }, typed ? 'Change the final score' : 'Set final score')];
   const labels = summary.teams.labels;
@@ -773,7 +774,7 @@ function showHeat(player) {
 
 /* ================================ processing (the run of main.py) ================================ */
 
-const STEP_WORDS = { detect: 'Finding the players', court: 'Mapping the court', teams: 'Sorting the players into teams',
+const STEP_WORDS = { detect: 'Finding the players', ball: 'Following the ball', court: 'Mapping the court', teams: 'Sorting the players into teams',
                      jerseys: 'Reading the jersey numbers', tactical: 'Drawing the court view', stats: 'Working out the stats' };
 
 function watchProcessing() {
@@ -977,7 +978,7 @@ async function loadCourt() {
   byId('court-body').hidden = court.ready && !courtOpened;
   byId('court-folded-words').textContent = (court.stand_in_court
     ? 'Court marked with stand-in clicks: every position is provisional until you do step 2 yourself.'
-    : 'Court marked. Every position-based number uses it.')
+    : 'Court marked' + (court.court_source === 'model' ? ', with landmarks the model suggested and you checked' : '') + '. Every position-based number uses it.')
     + (court.ignored !== null && court.ignored !== undefined ? ' Ignored ' + court.ignored.toLocaleString() + ' detections outside the court.' : '');
   byId('court-provisional').hidden = !court.stand_in_court;
   const holder = byId('court-steps');

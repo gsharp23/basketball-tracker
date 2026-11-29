@@ -5,15 +5,18 @@ about four places to add a game, two differently named Colab buttons, and no war
 
 ## Where you add a game
 
-| Before | After |
+**The one place is Settings > Add a game** (`settings.html#add-game`). Editing a game's details opens the same panel
+with the game picked (`settings.html?game=<stem>#add-game`).
+
+| Screen | What it does now |
 | --- | --- |
-| **Games screen** (Processing & training): "+ Add a game video" opens the panel (where to copy the video, Refresh, the video, season, opponent, date, home/away, score, squad, test clip). | **The one place.** The button says "+ Add a game". Every other screen links here: `games.html#add`. Edit on a game (`?game=<stem>#edit`) opens the same panel. |
-| **Season screen**: "Add a game" opens its own form (a game on the schedule, with or without a video). | The "Add a game" button is a link to the Games screen's panel. The form stays only for **Edit** on a schedule row and, through a small link under the schedule ("put on the schedule"), for a future game with no video yet. **Question for Guy:** do you want that no-video schedule entry at all? If not, that link and the form's add path can go too. |
-| **Season screen**: a second, hidden copy of the Games panel ("A video's game") that nothing opened any more. | Removed. (A game being processed on this laptop shows a row from the shared code; its Edit now links to the Games screen.) |
-| **Upload** (training): "A new video? Copy it into the clips folder and press Refresh." | Links to "Add a game" on the Games screen; Refresh stays. |
-| **Process a game** with no game: "Add a game video first (Games tab)." | A link: "No game yet. Add a game first." |
-| **Dashboard** card when every game is done: "Add a game video". | "Add a game" (same link as before, `games.html#add`). |
-| **Seasons** and **Squad** hints pointed at the Season screen's form. | Point at the Games screen. |
+| **Games screen** (Full schedule) | A "+ Add a game" button at the top links to Settings > Add a game. "Add this game" on a new video and Edit on a row go there too. The old addresses `games.html#add` and `games.html#edit` still work: they send you to Settings. |
+| **Home** | "Add this game" on a new video, Edit details, and the empty schedule all link to Settings > Add a game. |
+| **Season screen** | The "Add a game" button links to Settings > Add a game. Its own form stays only for **Edit** on a schedule row and for a future game with no video yet. |
+| **Upload** (training), **Process a game**, **Dashboard**, the sidebar's "Add a game manually" | Link to Settings > Add a game. |
+
+Saving a new game opens the game page at the court card (step 2, Mark the court). Saving an edit stays in Settings.
+A test (`tests/test_one_add_place.py`) fails if any link in `web/` or `src/` points to `games.html#add` again.
 
 Not touched: the game page's own small forms (Name the opponent, Set final score, our team's colour) edit one
 game; they do not add one.
@@ -36,7 +39,7 @@ one folder down are listed like the others). Then:
    from the name (blank when the name does not say). Check them, pick the season, home or away, save.
 4. **Mark the court** · saving a new game opens the game page at the court card: the checklist shows step 2 as
    next. Click the court lines on a few pictures (about ten minutes). Editing a game that was already added stays
-   on the Games screen as before.
+   in Settings.
 5. **Send to Colab** · the checklist's step 3 button once the court is marked (the same button on the game's row).
 6. **Run all in Colab** · step 4's "Open Colab"; press Run all there.
 7. **Results back** · the app checks Drive every minute and pulls the stats in; the game shows up under Game analysis.

@@ -21,6 +21,10 @@
         el('span', { class: 'pipe-no' }, step.state === 'done' ? icon('check', 13) : String(step.number)), words]);
       const body = [head, el('div', { class: 'pipe-label' }, step.label), el('div', { class: 'pipe-detail' }, step.detail)];
       if (step.state === 'current' && step.button) body.push(el('a', { class: 'btn btn-red btn-sm', href: step.url, style: 'align-self: flex-start; margin-top: 4px' }, step.button));
+      // Step 6 is not done, but Colab's box score is back: "Early stats" opens it with a banner (numbers can change).
+      if (step.key === 'stats' && step.state !== 'done' && game.early) {
+        body.push(el('a', { class: 'btn btn-outline btn-sm', href: game.early.url, title: game.early.words, style: 'align-self: flex-start; margin-top: 4px' }, 'Early stats'));
+      }
       return el('li', { class: 'pipe-step ' + step.state }, body);
     }));
   }

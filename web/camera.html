@@ -60,6 +60,12 @@
 .q-item .sq.made { background: var(--green); }
 .q-item .sq.pending { background: transparent; box-shadow: 0 0 0 2px #f5c518 inset; border-radius: 50%; }
 .q-item .sub { font-size: 11px; color: var(--muted); }
+.s-list { border-top: 1px solid var(--line); max-height: 40%; overflow-y: auto; }
+.s-list .lbl { display: flex; justify-content: space-between; align-items: center; }
+.s-item { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 8px 16px; font-size: 13px; }
+.s-item .acts { display: flex; gap: 4px; }
+.s-item .acts .btn { padding: 2px 8px; font-size: 12px; }
+.s-item .btn.guess { outline: 2px solid var(--green); }
 .q-foot { padding: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
 @media (max-width: 1000px) { .cam { grid-template-columns: 1fr; } .queue { border-left: 0; border-top: 1px solid var(--line); } }
 </style>
@@ -130,6 +136,11 @@
       <div class="q-add">
         <button class="btn btn-accept" type="button" id="add-made">+ Made</button>
         <button class="btn btn-outline" type="button" id="add-miss">+ Miss</button>
+      </div>
+      <div class="q-list s-list" id="s-box" hidden>
+        <div class="lbl"><span>Suggested by the ball track · least sure first</span>
+          <button class="btn btn-outline" type="button" id="s-reject-rest">Reject the rest</button></div>
+        <div id="s-items"></div>
       </div>
       <div class="q-list"><div class="lbl">Shots · in game order</div><div id="q-items"></div></div>
       <div class="q-foot">

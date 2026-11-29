@@ -66,7 +66,7 @@ MODEL_NAME = "player_detector.pt"  # the file name the Colab worker expects in m
 # Files only the coach writes on this laptop: never replaced by Colab's copy.
 COACH_FILES = {"game_info.json", "shots.json", "possessions.json"}
 # Plain words for the pipeline's stages, as Colab names them in its progress line.
-STAGE_WORDS = {"detect": "finding the players", "court": "mapping the court", "teams": "sorting the players into teams",
+STAGE_WORDS = {"detect": "finding the players", "ball": "following the ball", "court": "mapping the court", "teams": "sorting the players into teams",
                "jerseys": "reading the jersey numbers", "tactical": "drawing the court view", "stats": "working out the stats"}
 FINISHED_STATES = ("done", "needs_court")
 
@@ -345,7 +345,7 @@ def video_for(stem):
 
 
 def stage_from(line):
-    """("jerseys", 4, 6) from Colab's progress line "Stage 4 of 6: jerseys - read 40 of 600 frames"."""
+    """("jerseys", 5, 7) from Colab's progress line "Stage 5 of 7: jerseys - read 40 of 600 frames"."""
     found = re.match(r"Stage (\d+) of (\d+): (\w+)", str(line or ""))
     return (found[3], int(found[1]), int(found[2])) if found else ("", 0, 0)
 
@@ -426,7 +426,9 @@ def copy_with_progress(source, target, job):
 
 
 def send_plan(stem, root, top=None):
-    """What a send would copy: [(source, target)] for the video (unless it is there already) and the model (once).
+    """What a send would copy: [(source, target)] for the video (unless it is there already) and the models (once):
+    the player finder, the newest jersey digits model (models/jersey_vN.pt) and the newest net classifier
+    (models/net_vN.pt), each with its card.
 
     root is the place the game goes to; top is the Drive folder (the model lives there, shared by every season)."""
     top = top or root
@@ -439,6 +441,16 @@ def send_plan(stem, root, top=None):
     model = config.detector_path()
     if not any((place / "models" / MODEL_NAME).exists() for place in (top, root)) and model.exists():
         todo.append((model, top / "models" / MODEL_NAME))
+    # The jersey digits model and the net classifier go the same way (Colab reads our team's numbers with the
+    # first and calls the unsure shots with the second), once each, by their own names.
+    import shot_outcome
+    for side in (config.jersey_model_path(), shot_outcome.net_model_path()):
+        if side is None or any((place / "models" / side.name).exists() for place in (top, root)):
+            continue
+        todo.append((side, top / "models" / side.name))
+        card = side.with_suffix(".json")
+        if card.is_file():
+            todo.append((card, top / "models" / card.name))
     return video, todo
 
 

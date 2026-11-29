@@ -1,11 +1,15 @@
 /* The Dataset screen (3 · Dataset): the split, the variations checklist, "Build version N" and the versions table.
-   Everything comes from GET /api/models/dataset (src/api_models.py); the build runs inside the dashboard and the
-   page asks every second how far it is. */
+   Everything comes from GET /api/models/dataset?season=<id> (src/api_models.py); the build runs inside the dashboard
+   and the page asks every second how far it is.
+   A version is built from ONE season's checked pictures, or from "All seasons". The season box above the games list
+   picks it; it starts on the season picked in the sidebar. A single season needs data.min_season_pictures checked
+   pictures: fewer and the Build button stays locked, with the reason under it (data.plan.locked_reason). */
 
 renderSidebar('dataset');
 
 
 let data = null;            // the last answer of /api/models/dataset
+let buildSeason = null;     // the season the next version is built from: a season id, 'unassigned' or 'all'
 let stopPolling = null;
 
 /* ---- the split card ---- */
@@ -28,6 +32,11 @@ function showSplit() {
   } else {
     words.textContent = split.explanation;
   }
+  // the locked test set: the same pictures score every version
+  const locked = data.test_set || {};
+  byId('test-set-line').textContent = locked.words
+    ? locked.words + (data.test_set_locked ? '.' : '. The first build locks these test pictures.') : '';
+  byId('test-set-row').hidden = !data.test_set_locked;
   // the checkbox and the game list
   const keep = byId('keep-game');
   keep.checked = Boolean(data.project.test_game);
@@ -54,6 +63,15 @@ async function saveTestGame(game) {
     showAll();
   });
 }
+
+byId('repick-test-set').addEventListener('click', async function () {
+  if (!confirm('Pick new test pictures? Versions scored before this cannot be compared with new ones any more.')) return;
+  await tryToast(async function () {
+    data = await postJSON('/api/models/test-set/repick', {});
+    showAll();
+    toast('New test set: ' + data.test_set.words + '.', 'good');
+  });
+});
 
 byId('keep-game').addEventListener('change', function () {
   if (byId('keep-game').checked) {
@@ -105,8 +123,11 @@ function showBuild(state) {
   const card = byId('build-card');
   const running = state && state.running;
   card.hidden = !running && !(state && state.error);
-  byId('build-button').disabled = Boolean(running);
-  byId('build-button').textContent = running ? 'Building...' : 'Build version ' + data.plan.number;
+  const locked = data.plan.locked_reason;
+  byId('build-button').disabled = Boolean(running || locked);
+  byId('build-button').textContent = running ? 'Building...' : 'Build version ' + data.plan.number + ' · ' + seasonWords(data.plan.season);
+  byId('build-lock').textContent = locked || '';
+  byId('build-lock').hidden = !locked || Boolean(running);
   if (!state) return;
   if (running) {
     const share = state.total ? state.done / state.total : 0;
@@ -124,11 +145,8 @@ function showBuild(state) {
 }
 
 async function startBuild() {
-  if (data.checked < data.min_pictures) {
-    toast('Only ' + plural(data.checked, 'picture') + ' checked so far. Check at least ' + data.min_pictures + ' on 2 · Annotate first.', 'bad');
-    return;
-  }
-  const ok = await tryToast(function () { return postJSON('/api/models/build', { augmentations: tickedVariations() }); });
+  if (data.plan.locked_reason) { toast(data.plan.locked_reason, 'bad'); return; }
+  const ok = await tryToast(function () { return postJSON('/api/models/build', { augmentations: tickedVariations(), season: data.plan.season }); });
   if (!ok) return;
   watchBuild();
 }
@@ -158,9 +176,11 @@ function showVersions() {
       ? el('a', { href: 'models.html' }, 'Model ' + version.model.label + (version.model.ball === null ? '' : ' · ' + version.model.ball + '%'))
       : el('span', { class: 'muted' }, 'Not trained');
     const built = version.built ? fmtDate(version.built.slice(0, 10)) : '';
-    const test = version.test_game ? el('div', { class: 'small muted' }, 'test game kept aside') : null;
+    const test = version.test_set_size
+      ? el('div', { class: 'small muted' }, 'scored on ' + plural(version.test_set_size, 'picture'))
+      : (version.test_game ? el('div', { class: 'small muted' }, 'test game kept aside') : null);
     return el('tr', {}, [
-      el('td', { class: 'num' }, 'v' + version.number),
+      el('td', { class: 'num' }, [version.label || 'v' + version.number, version.imgsz ? el('div', { class: 'small muted' }, version.imgsz + ' px') : null]),
       el('td', {}, built),
       el('td', {}, [String(version.pictures), test]),
       el('td', { title: (version.games || []).join(', ') }, (version.games || []).length + ' · ' + (version.gyms === null || version.gyms === undefined ? '?' : version.gyms)),
@@ -174,9 +194,10 @@ function showVersions() {
   }));
 }
 
-/* ---- the games and their seasons: training mixes every season; the filter only changes this list ---- */
+/* ---- the games and their seasons: the season box picks what the next version is built from ---- */
 
 function seasonWords(id) {
+  if (!id || id === 'all') return 'All seasons';
   if (id === 'unassigned') return 'No season';
   const season = (data.seasons || []).find(function (row) { return row.id === id; });
   return seasonName(season ? season.name : id);
@@ -184,7 +205,7 @@ function seasonWords(id) {
 
 function showGames() {
   const select = byId('ds-season');
-  const wanted = select.value || 'all';
+  const wanted = data.plan.season || 'all';
   const options = [el('option', { value: 'all' }, 'All seasons')].concat((data.seasons || []).map(function (season) {
     return el('option', { value: season.id }, 'Season ' + seasonName(season.name));
   }));
@@ -197,16 +218,20 @@ function showGames() {
       el('td', {}, [row.words, row.is_test ? el('span', { class: 'chip chip-red', style: 'margin-left: 6px' }, 'test game') : null]),
       el('td', {}, seasonWords(row.season_id)),
       el('td', {}, row.date ? fmtDate(row.date) : ''),
-      el('td', { class: 'num' }, String(row.checked)), el('td', { class: 'num' }, String(row.unchecked)), el('td', { class: 'num' }, String(row.boxes))]);
+      el('td', { class: 'num' }, String(row.checked)),
+      el('td', { class: 'num' }, row.test_set ? el('span', { class: 'chip chip-red', title: 'Pictures of this game in the locked test set' }, 'Test set ' + row.test_set) : '—'),
+      el('td', { class: 'num' }, String(row.unchecked)), el('td', { class: 'num' }, String(row.boxes))]);
   });
-  byId('ds-games').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: 6, class: 'hint' }, 'No game of this season has pictures yet.'))]));
+  byId('ds-games').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: 7, class: 'hint' }, 'No game of this season has pictures yet.'))]));
   const checked = shown.reduce(function (sum, row) { return sum + row.checked; }, 0);
+  const all = data.games.reduce(function (sum, row) { return sum + row.checked; }, 0);
   byId('ds-games-line').textContent = select.value === 'all'
-    ? plural(data.games.length, 'game') + ' · ' + plural(data.checked, 'checked picture') + '. The next version uses every season together.'
-    : plural(shown.length, 'game') + ' · ' + plural(checked, 'checked picture') + ' in this season, of ' + data.checked + ' in all. The next version still uses every season.';
+    ? plural(data.games.length, 'game') + ' · ' + plural(all, 'checked picture') + '. The next version uses every season together.'
+    : plural(shown.length, 'game') + ' · ' + plural(checked, 'checked picture') + ' in this season, of ' + all + ' in all. The next version uses this season only.';
 }
 
-byId('ds-season').addEventListener('change', showGames);
+// Another season for the next version: read the plan again for it (the counts, the split and the lock change).
+byId('ds-season').addEventListener('change', function () { buildSeason = byId('ds-season').value || 'all'; load(); });
 
 /* ---- the page ---- */
 
@@ -221,7 +246,8 @@ function showAll() {
 
 async function load() {
   try {
-    data = await getJSON('/api/models/dataset');
+    if (buildSeason === null) buildSeason = await pickedSeason().catch(function () { return 'all'; });
+    data = await getJSON(withParams('/api/models/dataset', { season: buildSeason }));
   } catch (problem) {
     toast(problem.message, 'bad');
     byId('split-words').textContent = problem.message;

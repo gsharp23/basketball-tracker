@@ -16,6 +16,9 @@ settings.html#add-game).
                                            Without one the game goes on the season's schedule (library.add_fixture) and
                                            its download starts that moment (downloader.start) under the name the nightly
                                            download would give it. Returns {"stem", "video", "new_game", "download", "next"}.
+    POST /api/pipeline/clips/refresh       Refresh in Settings > Add a game: read the clips folder now and link a nightly
+                                           file to its scheduled game (downloader.link_new_videos). Returns {"linked",
+                                           "clips_checked"}. Home itself never does this (it only says when it was done).
     GET  /api/pipeline/{stem}              one game's pipeline (404 when there is no such game)
 """
 import threading
@@ -133,6 +136,15 @@ def add_game(body):
 @router.post("/add")
 def add(body: dict):
     return guard(lambda: add_game(body if isinstance(body, dict) else {}))
+
+
+@router.post("/clips/refresh")
+def refresh_clips():
+    def look():
+        linked = downloader.link_new_videos()
+        downloader.forget_index()
+        return {"linked": len(linked), "clips_checked": downloader.checked()}
+    return guard(look)
 
 
 @router.get("/{stem}")

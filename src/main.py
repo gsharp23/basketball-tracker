@@ -4,6 +4,7 @@
 
 The stages, in order
     detect     detect_track.py    find and follow the players (the long one: hours for a full game)
+    ball       ball_stage.py      follow the ball, fill short gaps, suggest the shots (seconds)
     court      court_mapper.py    work out where the court is in every frame
     teams      team_assigner.py   which team each player is on
     jerseys    jersey_id.py       read the jersey numbers (also hours for a full game)
@@ -33,7 +34,7 @@ The log
 Marking the court
     court, tactical and stats need the court to be marked first. That is done once per
     video, by you, in the browser (select_court.py, then select_court_keypoints.py).
-    If it has not been done, the stages that do not need it (detect, teams, jerseys)
+    If it has not been done, the stages that do not need it (detect, ball, teams, jerseys)
     run first, and then you are told exactly which commands to run.
 
 Memory
@@ -51,6 +52,7 @@ import time
 from pathlib import Path
 
 import config
+import ball_stage
 import court_mapper
 import detect_track
 import jersey_id
@@ -58,8 +60,9 @@ import stats
 import tactical_view
 import team_assigner
 
-STAGES = ["detect", "court", "teams", "jerseys", "tactical", "stats"]
+STAGES = ["detect", "ball", "court", "teams", "jerseys", "tactical", "stats"]
 WHAT_IT_DOES = {"detect": "find and follow the players",
+                "ball": "follow the ball and suggest the shots",
                 "court": "work out where the court is in every frame",
                 "teams": "which team each player is on",
                 "jerseys": "read the jersey numbers",
@@ -75,6 +78,9 @@ def parse_args():
     parser.add_argument("--force", action="store_true", help="do every stage again")
     parser.add_argument("--from", dest="from_stage", choices=STAGES, metavar="STAGE",
                         help="do this stage again, and the later stages that use its results: " + ", ".join(STAGES))
+    parser.add_argument("--imgsz", type=int, default=None,
+                        help=f"picture width for the detect stage (the Colab worker passes {config.COLAB_IMGSZ}; "
+                             "default: the model's card, else 640)")
     return parser.parse_args()
 
 
@@ -86,13 +92,15 @@ def stage_files(video, stage):
     tracks = data / "tracks.json"
     files = {
         "detect": ([config.video_path(video)], [tracks]),
+        "ball": ([tracks], [data / "ball.json", data / "shot_proposals.json"]),
         "court": ([tracks, data / "court_setup.json", data / "court_calibration.json"], [data / "court_frames.json"]),
         "teams": ([tracks], [data / "teams.json"]),
         "jerseys": ([tracks], [data / "jerseys.json"]),
-        "tactical": ([tracks, data / "court_frames.json", data / "teams.json", data / "jerseys.json"],
+        "tactical": ([tracks, data / "court_frames.json", data / "teams.json", data / "jerseys.json", data / "ball.json"],
                      [data / "positions.json", out / "tactical.mp4"]),
-        "stats": ([tracks, data / "teams.json", data / "jerseys.json", data / "positions.json", config.ROSTER_PATH],
-                  [data / "stats.json", data / "stats.csv"]),
+        "stats": ([tracks, data / "teams.json", data / "jerseys.json", data / "positions.json", config.ROSTER_PATH,
+                   data / "shot_proposals.json"],
+                  [data / "stats.json", data / "stats.csv", data / "ball_possessions.json"]),
     }
     return files[stage]
 
@@ -133,8 +141,9 @@ def stage_status(video, stage):
 
 # ---------------------------------------------------------------- running the stages
 
-def run_stage(video, stage, resume):
-    """Run one stage by calling its own run() function. resume=True continues saved progress."""
+def run_stage(video, stage, resume, imgsz=None):
+    """Run one stage by calling its own run() function. resume=True continues saved progress.
+    imgsz is the picture width for the detect stage (None: the model's card, else 640)."""
     if stage == "detect":
         if not resume and half_done(video, "detect"):
             sys.exit("The detection of this video was stopped part-way and its progress is saved.\n"
@@ -142,7 +151,9 @@ def run_stage(video, stage, resume):
                      f"To carry on with it:    python src/main.py --video {video}\n"
                      f"To really start again:  delete the folder {detect_track.parts_dir(video)} and run this again.")
         # When we get here without resume, doing it (again) from the first frame is what is wanted.
-        detect_track.run(video, resume=resume, start_again=not resume)
+        detect_track.run(video, resume=resume, start_again=not resume, imgsz=imgsz)
+    elif stage == "ball":
+        ball_stage.run(video)
     elif stage == "court":
         court_mapper.run(video, resume=resume)
     elif stage == "teams":
@@ -153,6 +164,8 @@ def run_stage(video, stage, resume):
         tactical_view.run(video)
     elif stage == "stats":
         stats.run(video, show_table=False)      # the table is printed once, at the very end
+        import ball_possession
+        ball_possession.run(video)              # passes, turnovers, steals and assists from the ball track
 
 
 def free_memory():
@@ -185,7 +198,7 @@ def stage_order(video):
 def court_instructions(video):
     """What to tell the coach when the court has not been marked."""
     lines = [f"STOPPED: the court has not been marked for {video} yet, so the players cannot be placed on it.",
-             "Detection, teams and jersey numbers are done and saved. Now do this, in this order",
+             "Detection, the ball, teams and jersey numbers are done and saved. Now do this, in this order",
              "(each command prints an address like http://127.0.0.1:7860; open it in your browser):", ""]
     for number, step in enumerate(court_mapper.setup_missing(video), 1):
         lines.append(f"  {number}. {step}")
@@ -203,7 +216,7 @@ def nice_time(seconds):
     return f"{seconds / 3600:.1f} hours"
 
 
-def run(video=config.DEFAULT_VIDEO, redo_from=None):
+def run(video=config.DEFAULT_VIDEO, redo_from=None, imgsz=None):
     """Run every stage that is not already done.
 
     redo_from: do this stage again. The later stages that use its results then see
@@ -234,7 +247,7 @@ def run(video=config.DEFAULT_VIDEO, redo_from=None):
         print(f"\n{title}" + ("\n    carrying on where it stopped" if status == "half" else ""), flush=True)
         stage_started = time.time()
         try:
-            run_stage(video, stage, resume=(status == "half"))
+            run_stage(video, stage, resume=(status == "half"), imgsz=imgsz)
         except KeyboardInterrupt:
             sys.exit(f"\nStopped by Ctrl+C in the '{stage}' stage. To carry on, run this:\n"
                      f"  python src/main.py --video {video}")
@@ -251,6 +264,8 @@ def run(video=config.DEFAULT_VIDEO, redo_from=None):
         print(f"    '{stage}' finished in {nice_time(time.time() - stage_started)}")
 
     print_summary(video, time.time() - started)
+    import status_page
+    status_page.write()              # docs/status.md: this game's step, for GitHub
 
 
 # ---------------------------------------------------------------- the summary at the end
@@ -328,4 +343,4 @@ if __name__ == "__main__":
     args = parse_args()
     config.require_video(args.video)        # before the log, so a mistyped name does not make a folder
     start_log(args.video)
-    run(args.video, redo_from=STAGES[0] if args.force else args.from_stage)
+    run(args.video, redo_from=STAGES[0] if args.force else args.from_stage, imgsz=args.imgsz)

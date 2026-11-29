@@ -1105,6 +1105,15 @@ def jersey_votes(stem):
     return {str(key): (entry.get("votes") or {}) for key, entry in tracks.items() if isinstance(entry, dict)}
 
 
+def jersey_readers(stem):
+    """{tracking id: "digits model" | "OCR"}: which reader gave each id its number (jersey_id.py); older
+    jerseys.json files say nothing, and those ids are left out."""
+    jerseys = read_file(config.DATA_DIR / stem / "jerseys.json", {})
+    tracks = jerseys.get("tracks") if isinstance(jerseys, dict) and isinstance(jerseys.get("tracks"), dict) else {}
+    return {str(key): entry["reader"] for key, entry in tracks.items()
+            if isinstance(entry, dict) and entry.get("number") and entry.get("reader")}
+
+
 def roster_map(stem, label, names, merges, rows_numbers):
     """Where each number read on our team belongs: {number read: roster number, or None for unmatched}.
 
@@ -1189,9 +1198,11 @@ def player_rows(stem, label, names, merges=None, with_unmatched=False):
                 row["paint_pct"] = round(((row["paint_pct"] or 0) * seen_before + stat["paint_pct"] * mine) / (seen_before + mine)) if (seen_before + mine) else stat["paint_pct"]
             row["two_places"] = row["two_places"] or bool(stat.get("two_places_frames"))
             row["tracking_ids"] += stat.get("tracking_ids", [])
+    readers = jersey_readers(stem)
     rows = []
     for row in folded.values():
         shots_here = row.pop("shots")
+        row["read_by"] = sorted({readers[str(track_id)] for track_id in row["tracking_ids"] if str(track_id) in readers})
         rows.append(dict(score_tiles(shots_here), **row))
     if not with_unmatched:
         rows = [row for row in rows if not row["unmatched"]]
@@ -1305,7 +1316,8 @@ def season_players(rows, names, merges=None, with_unmatched=False):
 
     Each: {"number", "name", "games" (games the number was seen or shot in), "points", "points_per_game",
     "field_goals", "threes", "free_throws" ({made, tried, pct}), "seen_s", "distance_ft", "distance_per_game_ft",
-    "unmatched" (a number no roster player explains; only with with_unmatched), "read_as"}.
+    "unmatched" (a number no roster player explains; only with with_unmatched), "read_as", "read_by" (which
+    readers found the number: "digits model", "OCR")}.
     merges: the season roster's merges (see player_rows).
     """
     totals = {}
@@ -1318,7 +1330,8 @@ def season_players(rows, names, merges=None, with_unmatched=False):
             total = totals.setdefault(player["number"], {
                 "number": player["number"], "name": player["name"], "games": 0, "points": 0, "seen_s": 0.0, "distance_ft": 0.0,
                 "field_goals": {"made": 0, "tried": 0}, "threes": {"made": 0, "tried": 0}, "free_throws": {"made": 0, "tried": 0},
-                "unmatched": player["unmatched"], "read_as": []})
+                "unmatched": player["unmatched"], "read_as": [], "read_by": []})
+            total["read_by"] = sorted(set(total["read_by"]) | set(player.get("read_by", [])))
             total["read_as"] = sorted(set(total["read_as"]) | set(player.get("read_as", [])), key=lambda n: int(n) if n.isdigit() else 0)
             total["games"] += 1
             total["points"] += player["points"]
@@ -1364,7 +1377,7 @@ def leaders_of(players):
     return leaders
 
 
-def season_summary(season_id):
+def season_summary(season_id, leave_out=()):
     """Everything the Season page shows (UNASSIGNED for the games in no season).
 
     {"season": {"id", "name", "start", "current", "roster"}, "games": [game_row...] oldest first (the videos),
@@ -1376,8 +1389,11 @@ def season_summary(season_id):
      "shots": {"count", "marks" (folded, for the season shot map), "court", "shares": area_shares},
      "players": season_players (the Players page), "leaders": leaders_of,
      "provisional": True when any game's court was marked with stand-in clicks}
+
+    leave_out: stems of games not to count at all (Stats > Season totals leaves out the games with early stats).
     """
     seasons = load_seasons()["seasons"]
+    leave_out = set(leave_out or ())
     if season_id == UNASSIGNED:
         season = {"id": UNASSIGNED, "name": "Unassigned", "start": "", "current": False, "roster": {"name": "", "players": {}},
                   "schedule": []}
@@ -1385,8 +1401,10 @@ def season_summary(season_id):
     else:
         season = dict(season_or_problem(seasons, season_id), id=season_id)
         names = season["roster"]["players"]
-    rows = [game_row(game) for game in games_in(season_id=season_id)]
+    rows = [game_row(game) for game in games_in(season_id=season_id) if game["name"] not in leave_out]
     schedule = schedule_rows(season_id)          # the fixtures, with the videos' rows where linked
+    if leave_out:
+        schedule = [row for row in schedule if row.get("stem") not in leave_out]
     our_shots, marks = [], []
     for row in rows:
         who = sides(row["stem"])

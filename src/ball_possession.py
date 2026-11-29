@@ -1,0 +1,231 @@
+"""Who has the ball, from the ball track: possession, passes, turnovers, steals and assists (item 10). No new model.
+
+    python src/ball_possession.py --video clips/test.mp4
+
+(The spec named this src/possessions.py, but that file already holds the possessions the coach tags by hand on the
+Tag page. This is the tracked side, kept apart: it writes ball_possessions.json, not possessions.json.)
+
+From data/<video>/positions.json (court feet: the players and, from the ball stage, the ball), teams.json (who is
+on which team), jerseys.json (their numbers) and shot_proposals.json (the shots, with made or missed from
+shot_outcome.py), it works out:
+
+    POSSESSION   the player whose foot point is nearest the ball, with the ball within HOLD_FT (4 ft), for at
+                 least HOLD_FRAMES (10) frames in a row. Loose ball otherwise. One player's holds with breaks of
+                 DRIBBLE_BREAK_FRAMES (20) frames or less between them are one possession (dribbling).
+    PASS         the ball goes from one player to a teammate, with no shot in between.
+    TURNOVER     it goes to a player of the other team, with no shot in between.
+    STEAL        a turnover where the player who took it was within STEAL_FT (6 ft) of the one who lost it.
+    ASSIST       a pass whose receiver scores (a made shot) within ASSIST_FRAMES (90) frames of the catch, holding
+                 the ball until the shot with no break longer than DRIBBLE_BREAK_FRAMES.
+
+Writes data/<video>/ball_possessions.json
+    {"video", "fps", "made_by": "ball_track",
+     "holds": [{"player", "team", "number", "start", "end"}]              (frames of the game video)
+     "events": [{"id", "frame", "kind": "pass" | "turnover" | "steal" | "assist",
+                 "from": {"player", "team", "number"}, "to": {...}, "confidence"}]}
+Every event is a SUGGESTION: the box score's AST, TO and STL count them "from tracking" until the coach confirms
+or rejects them in the Camera review queue (turnovers, steals and assists are listed there). Where the coach
+tagged a possession by hand with an outcome (possessions.json), the hand tag wins: a tracked turnover inside a hand
+possession that the coach says was scored or missed is not counted.
+"""
+import argparse
+import math
+
+import config
+
+HOLD_FT = 4.0
+HOLD_FRAMES = 10
+DRIBBLE_BREAK_FRAMES = 20
+STEAL_FT = 6.0
+ASSIST_FRAMES = 90
+KINDS_IN_REVIEW = ("turnover", "steal", "assist")
+
+
+def read(path, default):
+    try:
+        value = config.load_json(path)
+    except (OSError, ValueError, SystemExit):
+        return default
+    return value if isinstance(value, type(default)) else default
+
+
+# ---------------------------------------------------------------- who holds the ball
+
+def nearest_holder(entry):
+    """(player id, distance) of the player nearest the ball in one positions.json frame, or None."""
+    ball = entry.get("ball")
+    players = entry.get("players") or []
+    if not ball or not players:
+        return None
+    best = min(players, key=lambda p: math.dist((p["x"], p["y"]), (ball["x"], ball["y"])))
+    return best["id"], math.dist((best["x"], best["y"]), (ball["x"], ball["y"]))
+
+
+def holds_of(frames, stride=1, hold_ft=HOLD_FT, hold_frames=HOLD_FRAMES, break_frames=DRIBBLE_BREAK_FRAMES):
+    """The possessions: [{"player", "start", "end"}] in frame order, holds of one player with short breaks joined."""
+    runs = []
+    current = None
+    for entry in sorted(frames, key=lambda e: e["frame"]):
+        found = nearest_holder(entry)
+        holder = found[0] if found and found[1] <= hold_ft else None
+        frame = entry["frame"]
+        if current and holder == current["player"] and frame - current["end"] <= stride:
+            current["end"] = frame
+            continue
+        if current:
+            runs.append(current)
+        current = {"player": holder, "start": frame, "end": frame} if holder is not None else None
+    if current:
+        runs.append(current)
+    runs = [run for run in runs if run["end"] - run["start"] + stride >= hold_frames]
+    joined = []
+    for run in runs:
+        if joined and joined[-1]["player"] == run["player"] and run["start"] - joined[-1]["end"] <= break_frames:
+            joined[-1]["end"] = run["end"]
+        else:
+            joined.append(dict(run))
+    return joined
+
+
+def spot_of(frames_by_number, player, frame):
+    entry = frames_by_number.get(frame) or {}
+    for spot in entry.get("players") or []:
+        if spot["id"] == player:
+            return spot["x"], spot["y"]
+    return None
+
+
+# ---------------------------------------------------------------- the events
+
+def events_of(holds, team_of, number_of, shots, frames_by_number, assist_frames=ASSIST_FRAMES,
+              break_frames=DRIBBLE_BREAK_FRAMES, steal_ft=STEAL_FT):
+    """Passes, turnovers, steals and assists from the holds. shots: [{"frame", "made"}] (the moment the ball left
+    the shooter's hands, from shot_proposals.json)."""
+    def who(player):
+        return {"player": player, "team": team_of(player), "number": number_of(player)}
+
+    events = []
+    for before, after in zip(holds, holds[1:]):
+        if before["player"] == after["player"]:
+            continue                        # the same player again after a long loose ball: nothing changed hands
+        if any(before["start"] <= shot["frame"] <= after["start"] for shot in shots):
+            continue                        # a shot came in between: a rebound, not a pass or a turnover
+        giver, taker = who(before["player"]), who(after["player"])
+        if giver["team"] is None or taker["team"] is None:
+            continue
+        gap = after["start"] - before["end"]
+        sure = round(max(0.3, 1 - gap / 60), 2)          # a long loose ball between the two: less sure
+        if giver["team"] == taker["team"]:
+            event = {"frame": after["start"], "kind": "pass", "from": giver, "to": taker, "confidence": sure}
+            made = [shot for shot in shots if shot.get("made") is True
+                    and after["start"] <= shot["frame"] <= min(after["start"] + assist_frames, after["end"] + break_frames)]
+            events.append(event)
+            if made:
+                events.append({"frame": made[0]["frame"], "kind": "assist", "from": giver, "to": taker,
+                               "confidence": round(sure * 0.9, 2)})
+            continue
+        lost_at, taken_at = spot_of(frames_by_number, before["player"], before["end"]), \
+            spot_of(frames_by_number, after["player"], before["end"])
+        close = lost_at is not None and taken_at is not None and math.dist(lost_at, taken_at) <= steal_ft
+        events.append({"frame": after["start"], "kind": "steal" if close else "turnover", "from": giver, "to": taker,
+                       "confidence": sure})
+    events.sort(key=lambda e: (e["frame"], e["kind"]))
+    for number, event in enumerate(events, 1):
+        event["id"] = number
+    return events
+
+
+def build(positions, teams, jerseys, proposals, fps=30, stride=1):
+    """ball_possessions.json's contents from the four files' contents. No files."""
+    frames = positions.get("frames") or []
+    by_number = {entry["frame"]: entry for entry in frames}
+    labels = {str(k): (v or {}).get("label") for k, v in (teams.get("teams") or {}).items()}
+
+    def team_of(player):
+        side = (teams.get("tracks") or {}).get(str(player))
+        return labels.get(str(side)) if side is not None else None
+
+    def number_of(player):
+        entry = (jerseys.get("tracks") or {}).get(str(player))
+        return (entry or {}).get("number") if isinstance(entry, dict) else None
+
+    holds = holds_of(frames, stride)
+    shots = [{"frame": p["frame"], "made": p.get("made")} for p in proposals.get("proposals") or []]
+    events = events_of(holds, team_of, number_of, shots, by_number)
+    return {"fps": fps, "made_by": "ball_track",
+            "holds": [dict(hold, team=team_of(hold["player"]), number=number_of(hold["player"])) for hold in holds],
+            "events": events}
+
+
+def run(video=config.DEFAULT_VIDEO):
+    folder = config.data_dir(video)
+    positions = read(folder / "positions.json", {})
+    if not positions.get("frames"):
+        print("  No positions yet: who had the ball is worked out after the court view (tactical) stage.")
+        empty = {"video": video, "made_by": "ball_track", "holds": [], "events": [], "note": "no positions"}
+        config.save_json(folder / "ball_possessions.json", empty, indent=1)
+        return empty
+    tracks = read(folder / "tracks.json", {})
+    result = build(positions, read(folder / "teams.json", {}), read(folder / "jerseys.json", {}),
+                   read(folder / "shot_proposals.json", {}), fps=tracks.get("fps") or 30, stride=tracks.get("stride") or 1)
+    result["video"] = video
+    config.save_json(folder / "ball_possessions.json", result, indent=1)
+    counts = {kind: sum(1 for e in result["events"] if e["kind"] == kind) for kind in ("pass", "turnover", "steal", "assist")}
+    print(f"  Ball possession from tracking: {len(result['holds'])} holds, {counts['pass']} passes, "
+          f"{counts['turnover'] + counts['steal']} turnovers ({counts['steal']} steals), {counts['assist']} assists")
+    return result
+
+
+# ---------------------------------------------------------------- what the screens use
+
+def hand_windows(stem):
+    """The coach's hand-tagged possessions with an outcome: [(start_s, end_s, outcome)]."""
+    found = read(config.DATA_DIR / stem / "possessions.json", {}).get("possessions") or []
+    return [(p.get("start_s", 0), p.get("end_s", 0), p.get("outcome")) for p in found if p.get("outcome")]
+
+
+def counted_events(stem):
+    """The tracked events the box score counts: not rejected by the coach, and not over-ruled by a hand-tagged
+    possession. Each with "time_s" and "confirmed" (accepted in the review queue)."""
+    import review
+    data = read(config.DATA_DIR / stem / "ball_possessions.json", {})
+    fps = data.get("fps") or 30
+    done = review.load(stem).get("suggestions") or {}
+    windows = hand_windows(stem)
+    kept = []
+    for event in data.get("events") or []:
+        key = f"{event['kind']}:{event['id']}"
+        if done.get(key, {}).get("action") == "rejected":
+            continue
+        time_s = round(event["frame"] / fps, 2)
+        if event["kind"] in ("turnover", "steal"):
+            if any(start <= time_s <= end and outcome != "turnover" for start, end, outcome in windows):
+                continue                       # the coach says this possession was a shot: the hand tag wins
+        kept.append(dict(event, time_s=time_s, confirmed=done.get(key, {}).get("action") == "accepted"))
+    return kept
+
+
+def box_counts(stem):
+    """{(team, number): {"ast", "to", "stl"}} from the counted events."""
+    counts = {}
+
+    def line(person):
+        return counts.setdefault((person["team"], str(person.get("number") or "?")), {"ast": 0, "to": 0, "stl": 0})
+    for event in counted_events(stem):
+        if event["kind"] == "assist":
+            line(event["from"])["ast"] += 1
+        elif event["kind"] in ("turnover", "steal"):
+            line(event["from"])["to"] += 1
+            if event["kind"] == "steal":
+                line(event["to"])["stl"] += 1
+    return counts
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Possession, passes, turnovers, steals and assists from the ball track.")
+    parser.add_argument("--video", default=config.DEFAULT_VIDEO, help="video file (default clips/test.mp4)")
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    run(parse_args().video)

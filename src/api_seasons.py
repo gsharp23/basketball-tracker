@@ -35,7 +35,7 @@ router = APIRouter(prefix="/api/seasons")
 LAPTOP_HOURS_PER_VIDEO_MINUTE = 0.5
 
 # Plain words for each stage of main.py, for the status of a running game.
-STEP_WORDS = {"detect": "finding the players", "court": "mapping the court", "teams": "sorting the players into teams",
+STEP_WORDS = {"detect": "finding the players", "ball": "following the ball", "court": "mapping the court", "teams": "sorting the players into teams",
               "jerseys": "reading the jersey numbers", "tactical": "drawing the court view", "stats": "working out the stats"}
 
 RECENT_GAMES = 8
@@ -58,7 +58,7 @@ def laptop_estimate(seconds):
 
 
 def running_words(progress):
-    """"step 2 of 6, reading the jersey numbers · 57% · about 5 min left" from a job's progress."""
+    """"step 5 of 7, reading the jersey numbers · 57% · about 5 min left" from a job's progress."""
     words = []
     if progress.get("step"):
         words.append(f"step {progress['step_number']} of {progress['step_count']}, {STEP_WORDS.get(progress['step'], progress['step'])}")

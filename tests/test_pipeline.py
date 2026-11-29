@@ -19,6 +19,7 @@ import config          # noqa: E402
 import dash_common     # noqa: E402
 import downloader      # noqa: E402
 import library         # noqa: E402
+import main            # noqa: E402
 import pipeline        # noqa: E402
 
 
@@ -33,7 +34,7 @@ def states(game):
 
 def finish_everything(stem, monkeypatch):
     """Pretend Colab's results are back: every stage of main.py done (dash_common.list_games reads the stage statuses)."""
-    monkeypatch.setattr(dash_common, "stage_statuses", lambda video: {stage: "done" for stage in ("detect", "court", "teams", "jerseys", "tactical", "stats")})
+    monkeypatch.setattr(dash_common, "stage_statuses", lambda video: {stage: "done" for stage in main.STAGES})
     dash_common._status_cache.clear()
     folder = config.DATA_DIR / stem
     folder.mkdir(parents=True, exist_ok=True)

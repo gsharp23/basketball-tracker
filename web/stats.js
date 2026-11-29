@@ -14,7 +14,15 @@ function pctWords(value) { return value === null || value === undefined ? '–' 
 function clock(seconds) { seconds = Math.max(0, seconds || 0); return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0'); }
 function kindOf(row) { return row.kind === 'free throw' ? 'FT' : (row.worth || 2) + 'PT'; }
 function periodWords(p) { return /^\d$/.test(p) ? 'Q' + p : p; }
+function eventWords(row) {
+  const from = '#' + (row.from_number || '?'), to = '#' + (row.to_number || '?');
+  const words = { pass: 'Pass ' + from + ' to ' + to, turnover: 'Turnover by ' + from, steal: 'Steal by ' + to + ' from ' + from,
+                  assist: 'Assist ' + from + ' to ' + to }[row.row_kind] || row.row_kind;
+  return words + (row.confirmed ? '' : ' (from tracking)');
+}
+
 function rowWords(row) {
+  if (row.row_kind && row.row_kind !== 'shot') return eventWords(row);
   return (row.made ? 'Made ' : 'Missed ') + kindOf(row) + (row.zone && row.zone !== 'Free throws' ? ' ' + row.zone.toLowerCase() : '') +
          ' · #' + (row.number || '?') + (row.name ? ' ' + row.name : '') + ' · ' + periodWords(row.period);
 }
@@ -104,6 +112,7 @@ async function showSeason() {
     return;
   }
   if (scope.mode !== 'season' || scope.season !== asked) return;     // the coach moved on while it was adding up
+  byId('st-early').hidden = true;
   const name = d.season.id === 'unassigned' ? 'No season' : 'Season ' + seasonName(d.season.name);
   byId('st-line').textContent = 'Season totals · ' + name + ' · ' + plural(d.games_count, 'game') + ' with a video · this season only';
   byId('st-score').replaceChildren(el('div', { class: 'who' }, ['Record', el('span', { class: 'small muted' }, 'typed final scores')]),
@@ -133,10 +142,14 @@ async function showSeason() {
     strip,
     el('div', { class: 'table-wrap' }, el('table', { class: 'table box', style: 'width: 100%' }, [el('thead', {}, head), el('tbody', {}, rows)])),
     el('div', { class: 'small muted', style: 'margin-top: 10px' }, counted),
+    d.early && d.early.count ? el('div', { class: 'small muted', id: 'st-early-count',
+      title: d.early.games.map(function (g) { return (g.opponent ? 'vs ' + g.opponent : g.stem) + (g.date ? ' (' + g.date + ')' : ''); }).join(' · ') },
+      plural(d.early.count, 'game') + ' with early stats, not counted') : null,
     d.provisional ? el('div', { class: 'small muted' }, 'Some courts were marked with stand-in clicks, so shot positions are rough.') : null);
 }
 
 function empty(text) {
+  byId('st-early').hidden = true;
   byId('st-season').hidden = true;
   byId('st-empty-text').textContent = text;
   byId('st-empty').hidden = false;
@@ -155,6 +168,11 @@ async function load(stem) {
   byId('st-empty').hidden = true;
   byId('st-season').hidden = true;
   byId('st-main').hidden = false;
+  // Early stats (stats.html?game=<stem>&early=1): the yellow banner, and the flag kept in the address.
+  const early = st.data.early;
+  byId('st-early').textContent = early ? early.words : '';
+  byId('st-early').hidden = !early;
+  if (early) history.replaceState(null, '', withParams('stats.html', { game: stem, early: '1' }));
   byId('st-tables').hidden = false;
   st.player = '';
   const d = st.data;
@@ -279,7 +297,9 @@ function playClip(row) {
   st.clipStart = Math.max(0, at - BEFORE);
   st.clipEnd = at + AFTER;
   byId('clip-cap').textContent = rowWords(row) + ' · ' + clock(at);
-  byId('clip-camera').href = withParams('camera.html', { game: st.data.stem, shot: String(row.id) });
+  byId('clip-camera').href = row.row_kind && row.row_kind !== 'shot'
+    ? withParams('camera.html', { game: st.data.stem, t: String(Math.floor(at)) })
+    : withParams('camera.html', { game: st.data.stem, shot: String(row.id) });
   byId('clip').hidden = false;
   function go() { video.currentTime = st.clipStart; video.play().catch(function () {}); }
   if (video.readyState >= 1) go(); else video.addEventListener('loadedmetadata', go, { once: true });
@@ -310,26 +330,32 @@ function drawRoster() {
 /* ---- the tables ---- */
 
 function boxTable(box) {
-  const head = el('tr', {}, ['Player', 'PTS', 'FG', 'FG%', '3P', '3P%', 'FT', 'FT%'].map(function (h) { return el('th', {}, h); }));
+  const tracked = st.data.tracking && st.data.tracking.events > 0;
+  const titles = { AST: st.data.tracking ? st.data.tracking.words : '', TO: st.data.tracking ? st.data.tracking.words : '', STL: st.data.tracking ? st.data.tracking.words : '' };
+  const head = el('tr', {}, ['Player', 'PTS', 'FG', 'FG%', '3P', '3P%', 'FT', 'FT%'].concat(tracked ? ['AST', 'TO', 'STL'] : [])
+    .map(function (h) { return el('th', { title: titles[h] || null }, h); }));
   function tr(p, total) {
-    return el('tr', { class: total ? 'tot' : null }, [el('td', {}, total ? 'Totals' : '#' + p.number + (p.name ? ' ' + p.name : '')), el('td', {}, String(p.pts)),
+    const cells = [el('td', {}, total ? 'Totals' : '#' + p.number + (p.name ? ' ' + p.name : '')), el('td', {}, String(p.pts)),
       el('td', {}, p.fgm + '-' + p.fga), el('td', {}, pctWords(p.fg_pct)), el('td', {}, p.tpm + '-' + p.tpa), el('td', {}, pctWords(p.tp_pct)),
-      el('td', {}, p.ftm + '-' + p.fta), el('td', {}, pctWords(p.ft_pct))]);
+      el('td', {}, p.ftm + '-' + p.fta), el('td', {}, pctWords(p.ft_pct))];
+    if (tracked) cells.push(el('td', {}, String(p.ast || 0)), el('td', {}, String(p.to || 0)), el('td', {}, String(p.stl || 0)));
+    return el('tr', { class: total ? 'tot' : null }, cells);
   }
-  const rows = box.players.filter(function (p) { return p.fga || p.fta; }).map(function (p) { return tr(p, false); });
-  return el('div', { class: 'table-wrap' }, el('table', { class: 'table box' }, [el('thead', {}, head), el('tbody', {}, rows.concat([tr(box.totals, true)]))]));
+  const rows = box.players.filter(function (p) { return p.fga || p.fta || p.ast || p.to || p.stl; }).map(function (p) { return tr(p, false); });
+  const note = tracked && st.data.tracking.words ? el('div', { class: 'small muted' }, st.data.tracking.words) : null;
+  return el('div', {}, [el('div', { class: 'table-wrap' }, el('table', { class: 'table box' }, [el('thead', {}, head), el('tbody', {}, rows.concat([tr(box.totals, true)]))])), note]);
 }
 function drawBox() { byId('tab-box').replaceChildren(boxTable(st.data.box.us)); }
 function drawOpp() { byId('tab-opp').replaceChildren(boxTable(st.data.box.them)); }
 function drawPbp() {
   const rows = st.data.play_by_play.map(function (row) {
     return el('tr', { onclick: function () { playClip(row); }, title: 'Watch this shot' }, [
-      el('td', {}, periodWords(row.period) + ' ' + clock(row.watch_time != null ? row.watch_time : row.time_s)),
+      el('td', {}, (row.period ? periodWords(row.period) + ' ' : '') + clock(row.watch_time != null ? row.watch_time : row.time_s)),
       el('td', {}, (row.us ? 'Us' : (st.data.info.opponent || 'Opponent'))),
       el('td', {}, rowWords(row)), el('td', {}, row.score_us + '–' + row.score_them)]);
   });
   byId('tab-pbp').replaceChildren(el('div', { class: 'table-wrap' }, el('table', { class: 'table box pbp' }, [
-    el('thead', {}, el('tr', {}, ['Time', 'Team', 'Shot', 'Score'].map(function (h) { return el('th', {}, h); }))),
+    el('thead', {}, el('tr', {}, ['Time', 'Team', 'Play', 'Score'].map(function (h) { return el('th', {}, h); }))),
     el('tbody', {}, rows.length ? rows : [el('tr', {}, el('td', { colspan: 4 }, 'No shots tagged yet.'))])])));
 }
 

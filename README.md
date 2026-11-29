@@ -88,17 +88,38 @@ Every Reject and Fix on the Camera screen is saved as a correction for the next 
 
 Players are found well (mAP50 about 0.8); the ball is the weak class. The plan to fix it is in `docs/ball_detection_plan.md`.
 
-### What is being added
+### Model upgrades (November 2026)
 
-Work in progress, in this order. Each new call lands in the Camera review queue as a suggestion the coach accepts, fixes or rejects; nothing changes the stats on its own.
+Each new call lands in the Camera review queue as a suggestion the coach accepts, fixes or rejects; nothing changes the stats on its own.
 
-- **Detector**: a bigger base model (`yolo11m`) as a Colab option; a locked test set of 60 pictures that never trains, so every version is scored on the same pictures and the Dashboard chart is a fair comparison.
-- **Ball**: `ball_track.py` (gap filling, smoothing, shot proposals) wired in as its own stage; tiled detection (SAHI) on Colab for the small ball; an experiment with Meta's SAM 3 prompted with "basketball" to track the ball through the video.
-- **Jerseys**: a digit classifier trained on the team's own confirmed jersey crops, replacing OCR for our players, with a public jersey-number dataset folded in.
-- **Labelling**: first boxes drawn by a large zero-shot model (Grounding DINO through autodistill) on Colab, so confirming a batch is correcting instead of drawing.
-- **Shots and passes**: made or missed from the ball's path through the rim (plus a small ball-in-net classifier for the hidden cases); possession, passes, assists, steals and turnovers from the ball track and the team assignment, added to the box score and play-by-play as suggestions.
-- **Court**: a court keypoint model that suggests the landmarks, so marking the court becomes checking it.
-- **Status**: `docs/status.md`, rewritten by the app whenever a version is built or scored, with the detector in use and every version's scores.
+| Item | What it does | Where | Colab notebook (T4) |
+|---|---|---|---|
+| 1 to 4 | Detector settings, ball labels, ball stage, jersey digits model | `src/ball_stage.py`, `src/jersey_crops.py` | `train_detector.ipynb`, `train_jerseys.ipynb` (5 to 15 min) |
+| 5 | A locked test set (60 pictures, 20 with the ball), so every version is scored on the same pictures; "Re-pick test set" on Dataset | `src/training_versions.py`, `src/model_score.py` | |
+| 6 | Tiled ball search on Colab (640 tiles, 20% overlap, `sahi`); `tiled_ball.json` says how many more frames have the ball | `src/tiled_ball.py` | `process_games.ipynb` |
+| 7 | Label assist on Colab with Grounding DINO: first boxes from words, marked GD on Annotate | `src/label_assist_colab.py` | `auto_label.ipynb` (10 to 30 min) |
+| 8 | SAM 3 ball experiment on a 5-minute slice, with a decision rule | `docs/sam3_ball.md` | `sam3_ball_experiment.ipynb` (15 to 40 min) |
+| 9 | Made or missed from the ball track (the rim rule), and a net classifier for the unsure ones | `src/shot_outcome.py` | `train_net_classifier.ipynb` (5 to 10 min) |
+| 10 | Who has the ball: passes, turnovers, steals and assists, as AST, TO and STL "from tracking" until confirmed on Camera | `src/ball_possession.py` | |
+| 11 | "Import public jersey crops" and "Suggest the landmarks" on Mark the court | `src/jersey_crops.py`, `src/court_suggest.py` | `train_court_keypoints.ipynb` (10 to 20 min) |
+
+Every model output is a suggestion. Shots, turnovers, steals and assists
+from tracking wait in the Camera review queue; a hand-tagged possession
+always wins over a tracked one.
+
+**Public datasets.** The four Roboflow Universe datasets named in the plan
+(made_basket, hoop-shot-detection, basketball-jersey-numbers-ocr and
+basketball-court-detection-2) were not downloaded, because their licences
+could not be read. The code paths are there: read the licence on its
+Universe page yourself, and only if it allows training use, download it and
+point the import (or the notebook) at it.
+
+**Not installed on the laptop:** `torch`, `sahi`, `autodistill` and SAM 3's
+weights. They are installed on Colab by the notebooks (the list is
+`config.COLAB_PACKAGES`). SAM 3's weights are gated: ask Meta for access on
+Hugging Face with your own account.
+
+**Status page.** `src/status_page.py` writes the detector in use and every version's scores to `data/_training/status.md` whenever a version is built or scored and whenever a game finishes. It stays out of git because it lists the games by their video names, and those carry the opposing school's name.
 
 ---
 

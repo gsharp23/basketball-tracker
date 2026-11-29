@@ -6,7 +6,8 @@ document says why the ball is missed, what to build, in what order, and how each
 here has been trained or run on the laptop; the numbers marked *estimate* must be measured on Colab first.
 
 What exists already from this plan: `src/ball_track.py` (the gap filler, smoother and shot proposer, with
-`tests/test_ball_track.py`). It is not wired into the pipeline yet; section 3c says how it will be.
+`tests/test_ball_track.py`), wired into the pipeline as the ball stage (`src/ball_stage.py`, section 3c, done).
+Section 6 lists what was added in November 2026 (tiles, Grounding DINO labels, the SAM 3 experiment).
 
 ---
 
@@ -148,9 +149,10 @@ as a new stage; the laptop can run it too, slowly, with the following mode doing
 crop on every frame the ball is followed on, about 25 to 35 minutes. The laptop would take about a day, so the
 Colab route is the practical one, and the laptop route is for a short clip.
 
-### 3c. A track between the frames: `src/ball_track.py`
+### 3c. A track between the frames: `src/ball_track.py` (done)
 
-Written and tested; not yet wired in. What it does (`fill_track`):
+Done, November 2026: wired in as the pipeline's "ball" stage (`src/ball_stage.py`), which writes `ball.json` and
+the shot proposals, with made or missed from `src/shot_outcome.py`. What it does (`fill_track`):
 
 1. Links the detections into chains by motion: a detection joins the chain whose predicted position (last point
    carried on at its speed) it is nearest to, within `MAX_SPEED_PX = 80` pixels per frame times the frames between,
@@ -308,3 +310,17 @@ Each step is useful on its own and measured before the next.
 - **Picture size on the laptop.** A `yolo11s` model at 1280 makes the laptop's full-frame pipeline about four
   times slower than the 640 player model; the plan keeps the ball off the laptop's full-frame path (crops and
   Colab) for that reason. The Settings screen should say so next to the ball model.
+
+## 6. Added in November 2026 (model upgrades, items 6 to 8)
+
+- **Item 6, tiles when searching (3b, the search half).** `src/tiled_ball.py`: on Colab, with
+  `config.COLAB_TILED_BALL` on, each frame is also searched in 640-pixel tiles with 20% overlap (`sahi`), and the
+  ball boxes are merged with the whole-frame ones. `data/<game>/tiled_ball.json` says the share of frames with a
+  ball without tiles and with them, so the gain is measured per game. The laptop never tiles (too slow).
+- **Item 7, labels from a big model.** `src/label_assist_colab.py` and `colab/auto_label.ipynb`: Grounding DINO
+  draws the first boxes from words ("basketball", "referee in striped shirt") on the unchecked training pictures.
+  They come back unconfirmed, marked GD on Annotate; a confirmed picture is never changed.
+- **Item 8, SAM 3 experiment.** `colab/sam3_ball_experiment.ipynb` follows the ball with SAM 3 on a 5-minute
+  slice and compares it with the ball stage and the tiled search. `docs/sam3_ball.md` has the decision rule:
+  switch only if it finds the ball in 15 points more of the frames at under 3 times the graphics card time. Not
+  run yet: SAM 3's weights are gated and need the coach's own access request.

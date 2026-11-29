@@ -11,6 +11,11 @@ What you do on the page
     10 to 14 in total is ideal. A landmark hidden in one picture can be clicked in another.
     Use the basketball lines, not the lines of another sport such as volleyball.
 
+"Suggest the landmarks" (item 11, once a court landmark model is in models/, see court_suggest.py): the model
+    places the points it is sure of on every reference picture. Your own clicks stay as they are. Move any point
+    that is off by choosing it in the list and clicking again, then press "Save and close" as usual.
+    court_calibration.json says "court_source": "model" or "clicks".
+
 What happens with the clicks
     Every click is carried into the "main" reference picture, and ONE court matrix is
     solved from all of them together (court_mapper.solve_court). The table shows how far
@@ -42,6 +47,7 @@ import config
 import court_fit
 import court_mapper
 import court_model
+import court_suggest
 import gyms
 
 DIAGRAM_PX_PER_FT = 10
@@ -179,10 +185,12 @@ def save(video, setup, landmarks, provisional=False):
     calibration = {
         "court": court,
         "landmarks": [{"name": mark["name"], "view": mark["view"], "px": mark["px"],
-                       "court_ft": model[mark["name"]]["court_ft"], "error_ft": error}
+                       "court_ft": model[mark["name"]]["court_ft"], "error_ft": error,
+                       "source": mark.get("source") or court_suggest.SOURCE_CLICKS}
                       for mark, error in zip(landmarks, fit["errors_ft"])],
         "fit": {"count": len(landmarks), "rms_ft": fit["rms_ft"], "max_ft": fit["max_ft"]},
         "warnings": fit["warnings"],
+        "court_source": court_suggest.source_of(landmarks),
     }
     if provisional:
         calibration["provisional"] = True
@@ -357,6 +365,29 @@ def save_gym_session(session, name):
                             "offers it for the next video from there.")
 
 
+def suggest_session(session, reader=None, pictures=None):
+    """ "Suggest the landmarks": the court landmark model places the points it is sure of on every reference
+    picture. The coach's own clicks are kept."""
+    session["zoom"] = None
+    if reader is None:
+        path = court_suggest.model_path()
+        if path is None:
+            return refresh(session, "There is no court landmark model yet. Train colab/train_court_keypoints.ipynb, "
+                                    "bring the model back on the Models screen, then try again. Clicking works as before.")
+        reader = court_suggest.Reader(path)
+    if pictures is None:
+        pictures = {view["frame"]: court_mapper.load_view_picture(session["video"], view) for view in session["setup"]["views"]}
+    try:
+        suggested = court_suggest.suggest(session["setup"], pictures, reader)
+    except Exception as problem:              # a model that will not load or run: the clicks still work
+        return refresh(session, f"The court landmark model did not run ({problem}). Click the landmarks instead.")
+    added = court_suggest.merge(session["landmarks"], suggested)
+    if not added:
+        return refresh(session, "The model was not sure of any more points. Click the landmarks yourself.")
+    return refresh(session, f"The model placed {added} point{'s' if added != 1 else ''}. Check each picture: choose any "
+                            "point that is off in the list and click it again, then press \"Save and close\".")
+
+
 def save_session(session):
     """ "Save and close" was pressed. Saving is refused, with the reason, if there is no court yet."""
     session["zoom"] = None
@@ -396,6 +427,9 @@ def open_page(video, setup, landmarks):
     def on_remove(name):
         return remove(session, name)
 
+    def on_suggest():
+        return suggest_session(session)
+
     def on_save():
         result = save_session(session)
         if session["saved"]:
@@ -432,6 +466,7 @@ def open_page(video, setup, landmarks):
             enlarged = gr.Image(None, label="Enlarged: click exactly on the landmark", interactive=False,
                                 format="jpeg", buttons=[])
         with gr.Row():
+            suggest_button = gr.Button("Suggest the landmarks")
             undo_button = gr.Button("Undo last click")
             remove_button = gr.Button("Remove the chosen landmark from this picture")
             save_button = gr.Button("Save and close", variant="primary")
@@ -452,6 +487,7 @@ def open_page(video, setup, landmarks):
         view_box.input(on_view, view_box, outputs)
         picture.select(on_picture, None, outputs)
         enlarged.select(on_enlarged, landmark_box, outputs)
+        suggest_button.click(on_suggest, None, outputs)
         undo_button.click(on_undo, None, outputs)
         remove_button.click(on_remove, landmark_box, outputs)
         shown = click_tools.close_tab_after(save_button.click(on_save, None, outputs), done, gr)
@@ -485,7 +521,8 @@ def run(video=config.DEFAULT_VIDEO, answers=None):
         if saved.get("provisional"):
             print("The saved landmarks are provisional (not clicked by you), so the page starts empty.")
         else:
-            landmarks = [{"name": mark["name"], "view": mark["view"], "px": mark["px"]}
+            landmarks = [dict({"name": mark["name"], "view": mark["view"], "px": mark["px"]},
+                              **({"source": mark["source"]} if mark.get("source") else {}))
                          for mark in saved["landmarks"] if mark["view"] in views]
             print(f"Starting from the {len(landmarks)} landmarks saved before.")
     if not open_page(video, setup, landmarks):

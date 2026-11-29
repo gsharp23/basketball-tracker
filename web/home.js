@@ -134,6 +134,14 @@ async function showSeasonPick(season) {
 
 onSeasonPicked(function () { load().catch(function (problem) { toast(problem.message, 'bad'); }); });
 
+// "Clips folder last checked 3 min ago": Home never reads the clips drive itself; Refresh is in Settings > Add a game.
+function showClipsChecked(checked) {
+  const line = byId('clips-checked');
+  if (!checked || !checked.stale) { line.hidden = true; return; }
+  line.replaceChildren(checked.words + ' · ', el('a', { href: 'settings.html#add-game', title: 'Read the clips folder again (the Refresh button in Settings > Add a game)' }, 'Refresh'));
+  line.hidden = false;
+}
+
 async function load() {
   const season = await pickedSeason();
   home = await api('/api/pipeline?season=' + encodeURIComponent(season));
@@ -147,6 +155,7 @@ async function load() {
   showNewVideos(home.new_videos || []);
   showSchedule(home.games);
   showColab(home.colab);
+  showClipsChecked(home.clips_checked);
   Sched.watchDownloads(home, function () { load().catch(function () {}); });
 }
 
