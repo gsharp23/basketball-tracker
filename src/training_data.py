@@ -23,7 +23,8 @@ RECORD, one per picture
     {"game": "game1", "frame": 1234, "size": [1920, 1080], "time": 41.2 (seconds into the video),
      "status": "unchecked" | "checked" | "skipped",
      "boxes": [{"cls": "Player", "cx": 612.5, "cy": 300.0, "w": 80.0, "h": 190.0,     (pixels of the full picture)
-                "source": "model" | "coach", "conf": 0.97 or null}],
+                "source": "model" | "coach", "conf": 0.97 or null,
+                "number": "23" (a Player box only, when the coach gave the jersey number; jersey_crops.py)}],
      "conditions": {"light": "good" | "dim", "blur": true | false, "zoom": "wide" | "normal"},
      "queue_reason": "model unsure" | "dim" | "blur" | "small ball" | ""}
     "checked" means the coach looked at the picture and its boxes are right (model boxes included).
@@ -306,10 +307,14 @@ def check_boxes(boxes, size, classes):
         if x2 - x1 < 2 or y2 - y1 < 2:
             continue
         conf = box.get("conf")
-        clean.append({"cls": cls, "cx": round((x1 + x2) / 2, 1), "cy": round((y1 + y2) / 2, 1),
-                      "w": round(x2 - x1, 1), "h": round(y2 - y1, 1),
-                      "source": "model" if box.get("source") == "model" else "coach",
-                      "conf": round(float(conf), 2) if isinstance(conf, (int, float)) else None})
+        tidy = {"cls": cls, "cx": round((x1 + x2) / 2, 1), "cy": round((y1 + y2) / 2, 1),
+                "w": round(x2 - x1, 1), "h": round(y2 - y1, 1),
+                "source": "model" if box.get("source") == "model" else "coach",
+                "conf": round(float(conf), 2) if isinstance(conf, (int, float)) else None}
+        number = str(box.get("number") or "").strip()
+        if cls == "Player" and number.isdigit() and len(number) <= 2:
+            tidy["number"] = number             # the jersey number the coach put on this player (jersey_crops.py)
+        clean.append(tidy)
     return clean
 
 

@@ -35,9 +35,14 @@ function nameCell(player) {
   return el('td', {}, el('a', { class: 'name-link', href: withParams('player.html', { season: season.id, number: player.number }) }, player.name));
 }
 
+function readByWords(player) {
+  const by = player.read_by || [];
+  return by.length ? 'Number read by: ' + by.join(' and ') : '';
+}
+
 function playerRow(player) {
   return el('tr', {}, [
-    el('td', { class: 'num' }, player.number),
+    el('td', { class: 'num', title: readByWords(player) }, player.number),
     nameCell(player),
     el('td', {}, String(player.games)),
     el('td', { class: 'num' }, String(player.points)),

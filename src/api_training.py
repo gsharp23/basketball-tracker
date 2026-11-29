@@ -15,6 +15,9 @@ game and frame number, as in labels.json: /api/training/frame/test/123.
     GET  /api/training/queue?mode=&game=   the unchecked pictures in the order to check them (hard | order | unsure)
     GET  /api/training/frame/{game}/{frame}      one picture: its record, picture URL, neighbours for the filmstrip
     PUT  /api/training/frame/{game}/{frame}      body {"status", "boxes"}: the coach's answer (fast: no picture work)
+    GET  /api/training/jersey-crops         how many jersey crops an export would write: {"crops", "numbers", "words"}
+    POST /api/training/jersey-crops         export them (jersey_crops.py) and, when Drive is connected, put
+                                           jersey_crops.zip in its training/ folder for colab/train_jerseys.ipynb
 
 The picking job runs as a separate program (training_data.py) through the shared job routes, under the
 heavy lock, because it loads the detector: GET /api/jobs/pick_frames says how far it is.
@@ -26,6 +29,7 @@ import dash_common
 import detection_check
 import library
 import main as pipeline      # only for windows_path()
+import jersey_crops
 import training_data as td
 
 router = APIRouter(prefix="/api/training")
@@ -336,3 +340,30 @@ def answer(game: str, frame: int, body: dict):
     except OSError as problem:
         raise HTTPException(503, f"The answer could not be saved ({problem}). Check the data folder and try again.")
     return {"record": record, "counts": td.status_counts(td.records_of(labels))}
+
+
+@router.get("/jersey-crops")
+def jersey_crops_count():
+    try:
+        return jersey_crops.count()
+    except (jersey_crops.Problem, td.Problem) as problem:
+        raise HTTPException(400, str(problem))
+
+
+@router.post("/jersey-crops")
+def jersey_crops_export():
+    import api_models
+    try:
+        found = jersey_crops.export()
+    except (jersey_crops.Problem, td.Problem) as problem:
+        raise HTTPException(400, str(problem))
+    found["drive"] = None
+    drive = api_models.drive_status()
+    if found["crops"] and drive.get("connected"):
+        home, _ = api_models.training_home(drive["path"])
+        try:
+            target = jersey_crops.zip_to(home / "training" / "jersey_crops.zip")
+            found["drive"] = pipeline.windows_path(target)
+        except (OSError, jersey_crops.Problem) as problem:
+            found["drive_error"] = str(problem)
+    return found

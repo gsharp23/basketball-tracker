@@ -187,7 +187,31 @@ async function stopJob() {
 
 /* ---- the page ---- */
 
+async function showCrops() {
+  try {
+    const found = await api('/api/training/jersey-crops');
+    byId('crops-words').textContent = found.words + '.';
+  } catch (problem) {
+    byId('crops-words').textContent = problem.message;
+  }
+}
+
+async function exportCrops() {
+  const button = byId('export-crops');
+  button.disabled = true;
+  button.textContent = 'Exporting...';
+  try {
+    const found = await postJSON('/api/training/jersey-crops', {});
+    byId('crops-words').textContent = found.words + ' exported.';
+    toast('Exported ' + found.words + (found.drive ? '. In Drive: ' + found.drive : found.drive_error ? '. Drive: ' + found.drive_error : ''), 'good');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Export jersey crops';
+  }
+}
+
 async function load() {
+  showCrops();
   info = await api('/api/training/games');
   showGames();
   await showPictures();
@@ -201,4 +225,5 @@ byId('job-stop').addEventListener('click', function () {
   tryToast(stopJob);
 });
 byId('refresh').addEventListener('click', function () { tryToast(load); });
+byId('export-crops').addEventListener('click', function () { tryToast(exportCrops); });
 tryToast(load);

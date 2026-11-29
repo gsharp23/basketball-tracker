@@ -449,12 +449,15 @@ def build_version(augmentations=None):
 # ---------------------------------------------------------------- the models and their score cards
 
 def model_cards():
-    """Every .pt file in models/ with its score card: [{"name", "megabytes", "card": {...} or {}}], name order."""
+    """Every player detector (.pt) in models/ with its score card: [{"name", "megabytes", "card": {...} or {}}], name
+    order. The jersey digits, net and court landmark models (config.is_side_model) are not detectors and are left out."""
     folder = models_dir()
     if not folder.is_dir():
         return []
     rows = []
     for path in sorted(folder.glob("*.pt"), key=lambda path: path.name.lower()):
+        if config.is_side_model(path.name):
+            continue
         card = read_json(path.with_suffix(".json"), {})
         rows.append({"name": path.name, "megabytes": round(path.stat().st_size / 1e6), "card": card if isinstance(card, dict) else {}})
     return rows

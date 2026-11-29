@@ -426,7 +426,8 @@ def copy_with_progress(source, target, job):
 
 
 def send_plan(stem, root, top=None):
-    """What a send would copy: [(source, target)] for the video (unless it is there already) and the model (once).
+    """What a send would copy: [(source, target)] for the video (unless it is there already) and the models (once):
+    the player finder and the newest jersey digits model (models/jersey_vN.pt, with its card).
 
     root is the place the game goes to; top is the Drive folder (the model lives there, shared by every season)."""
     top = top or root
@@ -439,6 +440,13 @@ def send_plan(stem, root, top=None):
     model = config.detector_path()
     if not any((place / "models" / MODEL_NAME).exists() for place in (top, root)) and model.exists():
         todo.append((model, top / "models" / MODEL_NAME))
+    # The jersey digits model goes the same way (Colab reads our team's numbers with it), once, by its own name.
+    jersey = config.jersey_model_path()
+    if jersey is not None and not any((place / "models" / jersey.name).exists() for place in (top, root)):
+        todo.append((jersey, top / "models" / jersey.name))
+        card = jersey.with_suffix(".json")
+        if card.is_file():
+            todo.append((card, top / "models" / card.name))
     return video, todo
 
 

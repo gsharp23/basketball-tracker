@@ -7,6 +7,8 @@
 The Drive folder (made by the coach, filled by the dashboard or by hand)
     models/player_detector.pt      the player finder, uploaded once (without it, the Colab base model yolov8m is used,
                                    see config.COLAB_BASE_MODEL; the notebook puts yolov8m.pt there)
+    models/jersey_vN.pt            the jersey digits model (colab/train_jerseys.ipynb writes it here; the laptop sends
+                                   its newest with a game): our team's numbers are read with it, the opponent's by EasyOCR
     models/easyocr/                the number reader's model files, kept here so they are not
                                    downloaded again in every Colab session
     inbox/<game>.mp4               a game to process

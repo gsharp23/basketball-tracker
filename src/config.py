@@ -104,6 +104,36 @@ def detector_path():
         return MODELS_DIR / name
     return PLAYER_MODEL
 
+# The jersey digits model (colab/train_jerseys.ipynb): models/jersey_v<N>.pt, trained on our own players' crops.
+# jersey_id.py reads our team's numbers with the newest one and keeps EasyOCR for the opponent.
+JERSEY_MODEL_PREFIX = "jersey_v"
+JERSEY_CROP_SIZE = 64          # the crops it is trained on and reads, in pixels (square)
+# Models in models/ that are not player detectors (kept off the detector lists of the Models screen).
+SIDE_MODEL_PREFIXES = ("jersey_v", "net_v", "court_keypoints_v")
+
+
+def is_side_model(name):
+    """True for a models/ file that is not a player detector: the jersey digits, net or court landmark models."""
+    return str(name).startswith(SIDE_MODEL_PREFIXES)
+
+
+def numbered_models(prefix, folder=None):
+    """[(N, path)] of models/<prefix><N>.pt, oldest first."""
+    folder = folder or MODELS_DIR
+    found = []
+    for path in folder.glob(f"{prefix}*.pt") if folder.is_dir() else []:
+        tail = path.stem[len(prefix):]
+        if tail.isdigit():
+            found.append((int(tail), path))
+    return sorted(found)
+
+
+def jersey_model_path():
+    """The newest models/jersey_v<N>.pt, or None when there is none (then EasyOCR reads every number)."""
+    found = numbered_models(JERSEY_MODEL_PREFIX)
+    return found[-1][1] if found else None
+
+
 # Look at every 3rd frame (about 10 per second). Every frame would take 3x as long.
 FRAME_STRIDE = 3
 
