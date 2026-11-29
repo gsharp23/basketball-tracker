@@ -1,9 +1,10 @@
-"""docs/status.md: where the models and the games stand, as a page that can sit in GitHub.
+"""data/_training/status.md: where the models and the games stand, on one page.
 
     python src/status_page.py        write it now
 
 Rewritten by itself whenever a dataset version is built (training_versions.build_version), a model is scored
-(model_score.score) and a game finishes (main.run). Commit it with the code, so the file in GitHub stays current.
+(model_score.score) and a game finishes (main.run). It lives in the data folder, which git never sees, because
+the games are listed by their video names and those carry the opposing school's name: no school name goes to GitHub.
 
 It holds no player names, no jersey numbers and no pictures: only the detector in use, every dataset version with
 its picture count and scores per class, the games with the step each has reached, and the made/miss agreement on
@@ -13,7 +14,7 @@ import datetime
 
 import config
 
-STATUS_PATH = config.PROJECT_ROOT / "docs" / "status.md"
+STATUS_PATH = config.DATA_DIR / "_training" / "status.md"     # never in git (see above)
 
 
 def percent(value):
@@ -128,7 +129,7 @@ def render():
 
 
 def write(path=None):
-    """Rewrite docs/status.md. Never raises: a status page that cannot be written must not stop the real work."""
+    """Rewrite the status page (STATUS_PATH). Never raises: a status page that cannot be written must not stop the real work."""
     import sys
     if path is None and "pytest" in sys.modules:
         return None                      # the tests build versions and run games on made-up data: keep the real page
@@ -139,7 +140,7 @@ def write(path=None):
         path.write_text(text, encoding="utf-8")
         return path
     except Exception as problem:            # noqa: BLE001 - the page is a convenience
-        print(f"  (docs/status.md was not rewritten: {problem})")
+        print(f"  (the status page was not rewritten: {problem})")
         return None
 
 

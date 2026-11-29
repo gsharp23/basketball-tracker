@@ -26,7 +26,7 @@ coach marked in hoops.json). All frames are frames of the game video.
 
 What the coach did with each call is kept (review.json "model_said" next to the shot's "made"; a coach's own tag
 next to the proposal it covers), so agreement() can say "made/miss agreement 84% on 120 reviewed shots"
-(docs/status.md).
+(the status page, data/_training/status.md).
 
     python src/shot_outcome.py --export-net-crops     the rim crops of the reviewed shots, for the net classifier
 """

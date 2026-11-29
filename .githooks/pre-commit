@@ -32,3 +32,5 @@ if [ -n "$blocked" ]; then
     echo "Unstage them with:  git restore --staged <file>"
     exit 1
 fi
+# No real school, mascot, town or player name, read from this laptop's own (untracked) files.
+python3 "$(git rev-parse --show-toplevel)/.githooks/private_names.py" --staged || exit 1

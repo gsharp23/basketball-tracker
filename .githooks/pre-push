@@ -29,5 +29,8 @@ while read local_ref local_sha remote_ref remote_sha; do
         echo "$blocked" | sed 's/^/    /'
         status=1
     fi
+    # No real school, mascot, town or player name in what this push adds (files and commit messages). Older history
+    # is not checked here: it was written before this check existed.
+    python3 "$(git rev-parse --show-toplevel)/.githooks/private_names.py" --push "$local_sha" || status=1
 done
 exit $status

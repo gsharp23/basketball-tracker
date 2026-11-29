@@ -265,7 +265,7 @@ def run(video=config.DEFAULT_VIDEO, redo_from=None, imgsz=None):
 
     print_summary(video, time.time() - started)
     import status_page
-    status_page.write()              # docs/status.md: this game's step, for GitHub
+    status_page.write()              # the status page (data/_training/status.md): this game's step
 
 
 # ---------------------------------------------------------------- the summary at the end

@@ -167,7 +167,7 @@ def test_the_export_writes_pose_labels(tmp_path, monkeypatch):
     assert sum(1 for i in range(len(model)) if parts[5 + 3 * i + 2] == "2") == 6
 
 
-# ---------------------------------------------------------------- docs/status.md
+# ---------------------------------------------------------------- the status page
 
 def test_the_status_page_has_no_names_and_lists_the_games(tmp_path, monkeypatch):
     import status_page

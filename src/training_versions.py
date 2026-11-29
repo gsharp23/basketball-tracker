@@ -675,7 +675,7 @@ def build_version(augmentations=None, season=ALL):
     info["megabytes"] = round(zip_path.stat().st_size / 1e6, 1)
     config.save_json(folder / "version.json", info, indent=2)
     import status_page
-    status_page.write()              # docs/status.md lists the new version
+    status_page.write()              # the status page (data/_training/status.md) lists the new version
     yield {"result": dict(info, number=number, zip_path=str(zip_path))}
 
 
