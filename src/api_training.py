@@ -18,6 +18,10 @@ game and frame number, as in labels.json: /api/training/frame/test/123.
     GET  /api/training/jersey-crops         how many jersey crops an export would write: {"crops", "numbers", "words"}
     POST /api/training/jersey-crops         export them (jersey_crops.py) and, when Drive is connected, put
                                            jersey_crops.zip in its training/ folder for colab/train_jerseys.ipynb
+    GET  /api/training/label-assist         Label assist on Colab: {"waiting" (pictures without first boxes), "back"
+                                           (label files Colab wrote), "drive", "message"}
+    POST /api/training/label-assist/send    copy the waiting pictures to Drive's label_assist/ (label_assist_colab.py)
+    POST /api/training/label-assist/bring   import the boxes colab/auto_label.ipynb wrote, as unconfirmed first boxes
 
 The picking job runs as a separate program (training_data.py) through the shared job routes, under the
 heavy lock, because it loads the detector: GET /api/jobs/pick_frames says how far it is.
@@ -30,6 +34,7 @@ import detection_check
 import library
 import main as pipeline      # only for windows_path()
 import jersey_crops
+import label_assist_colab
 import training_data as td
 
 router = APIRouter(prefix="/api/training")
@@ -86,7 +91,7 @@ def short_record(record):
     return {"game": record["game"], "frame": record["frame"], "time": record.get("time"), "status": record["status"],
             "conditions": record["conditions"], "queue_reason": record["queue_reason"],
             "boxes": len(record["boxes"]),
-            "model_boxes": sum(1 for box in record["boxes"] if box.get("source") == "model")}
+            "model_boxes": sum(1 for box in record["boxes"] if td.is_model_box(box))}
 
 
 def job_state():
@@ -369,3 +374,46 @@ def jersey_crops_export():
         except (OSError, jersey_crops.Problem) as problem:
             found["drive_error"] = str(problem)
     return found
+
+
+# ---------------------------------------------------------------- Label assist: big model on Colab
+
+def label_assist_home():
+    """The Drive training folder, or HTTP 400 with what to do when Drive is not connected."""
+    import api_models
+    drive = api_models.drive_status()
+    if not drive["connected"]:
+        raise HTTPException(400, drive["message"])
+    return api_models.training_home(drive["path"])[0]
+
+
+@router.get("/label-assist")
+def label_assist_state():
+    import api_models
+    labels = plainly(td.load_labels)
+    waiting = sum(1 for _ in label_assist_colab.waiting(labels))
+    drive = api_models.drive_status()
+    back = 0
+    if drive["connected"]:
+        home = api_models.training_home(drive["path"])[0]
+        back = len(list((home / label_assist_colab.FOLDER / "labels").glob("*/*.txt")))
+    return {"waiting": waiting, "back": back, "drive": drive["connected"], "message": drive["message"]}
+
+
+@router.post("/label-assist/send")
+def label_assist_send():
+    home = label_assist_home()
+    try:
+        sent = label_assist_colab.send(home)
+    except (OSError, td.Problem) as problem:
+        raise HTTPException(400, str(problem))
+    return {"pictures": sent["pictures"], "folder": pipeline.windows_path(sent["folder"])}
+
+
+@router.post("/label-assist/bring")
+def label_assist_bring():
+    home = label_assist_home()
+    try:
+        return label_assist_colab.bring(home)
+    except (OSError, td.Problem) as problem:
+        raise HTTPException(400, str(problem))

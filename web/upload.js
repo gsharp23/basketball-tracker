@@ -120,7 +120,9 @@ async function getPictures() {
   const games = chosenGames();
   if (!games.length) { toast('Tick at least one game first.', 'bad'); return; }
   const perGame = Number(byId('per-game').value);
-  const reply = await postJSON('/api/training/upload', { games: games, per_game: perGame, assist: byId('assist').checked });
+  const mode = byId('assist-mode').value;
+  const reply = await postJSON('/api/training/upload', { games: games, per_game: perGame, assist: mode === 'detector' });
+  if (mode === 'colab') toast('When the pictures are taken, press "Send pictures to Drive" under Label assist: big model on Colab.', 'good');
   watchJob(reply.job);
 }
 
@@ -210,8 +212,39 @@ async function exportCrops() {
   }
 }
 
+/* ---- Label assist: big model on Colab ---- */
+
+async function showColabAssist() {
+  const state = await api('/api/training/label-assist');
+  const parts = [plural(state.waiting, 'picture') + ' without first boxes.'];
+  if (state.back) parts.push(plural(state.back, 'label file') + ' back from Colab, ready to bring in.');
+  if (!state.drive) parts.push(state.message);
+  byId('assist-words').textContent = parts.join(' ');
+  byId('assist-send').disabled = !state.drive || !state.waiting;
+  byId('assist-bring').disabled = !state.drive || !state.back;
+}
+
+async function sendForAssist() {
+  const sent = await postJSON('/api/training/label-assist/send', {});
+  toast('Sent ' + plural(sent.pictures, 'picture') + ' to ' + sent.folder + '. Now run colab/auto_label.ipynb.', 'good');
+  await showColabAssist();
+}
+
+async function bringAssist() {
+  const back = await postJSON('/api/training/label-assist/bring', {});
+  let words = plural(back.boxes, 'first box', 'first boxes') + ' on ' + plural(back.pictures, 'picture') + ' brought in';
+  if (back.kept_confirmed) words += '; ' + plural(back.kept_confirmed, 'picture') + ' you already confirmed left as they were';
+  toast(words + '.', 'good');
+  await showColabAssist();
+  await showPictures();
+}
+
+byId('assist-send').addEventListener('click', function () { tryToast(sendForAssist); });
+byId('assist-bring').addEventListener('click', function () { tryToast(bringAssist); });
+
 async function load() {
   showCrops();
+  tryToast(showColabAssist);
   info = await api('/api/training/games');
   showGames();
   await showPictures();

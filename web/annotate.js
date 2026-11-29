@@ -102,6 +102,7 @@ function showPicturePanel() {
   byId('pic-condition').textContent = current ? current.condition_words : '—';
   byId('pic-reason').textContent = current ? current.reason_words : '—';
   byId('pic-test-set').hidden = !(current && current.test_set);
+  byId('pic-first-boxes').textContent = current ? firstBoxesWords(current.record.boxes) : '—';
 }
 
 function showFilmstrip() {
@@ -198,9 +199,21 @@ async function openQueued() {
 
 /* ---- drawing the boxes ---- */
 
+// A first box a model drew: our detector ('model') or Grounding DINO on Colab ('grounding-dino', shown as "GD").
+function isModel(box) { return box.source === 'model' || box.source === 'grounding-dino'; }
+
+function firstBoxesWords(boxes) {
+  const gd = boxes.some(function (box) { return box.source === 'grounding-dino'; });
+  const ours = boxes.some(function (box) { return box.source === 'model'; });
+  if (gd && ours) return 'Grounding DINO (Colab) and our detector';
+  if (gd) return 'Grounding DINO (Colab)';
+  if (ours) return 'Our detector';
+  return 'None';
+}
+
 function shownBoxes() {
   return page.boxes.map(function (box, index) { return { box: box, index: index }; })
-    .filter(function (item) { return page.assist || item.box.source !== 'model'; });
+    .filter(function (item) { return page.assist || !isModel(item.box); });
 }
 
 function pct(value, whole) { return (value / whole * 100) + '%'; }
@@ -210,8 +223,8 @@ function render() {
   if (!page.current) { holder.replaceChildren(); return; }
   holder.replaceChildren(...shownBoxes().map(function (item) {
     const box = item.box, colour = CLASS_COLOURS[box.cls] || '#8a919c';
-    const unsure = box.source === 'model' && (box.conf || 0) < SURE;
-    const label = box.cls + (unsure ? '?' : '') + (box.source === 'model' && box.conf !== null ? ' ' + box.conf.toFixed(2) : '');
+    const unsure = isModel(box) && (box.conf || 0) < SURE;
+    const label = box.cls + (unsure ? '?' : '') + (isModel(box) && box.conf !== null ? ' ' + box.conf.toFixed(2) : '') + (box.source === 'grounding-dino' ? ' GD' : '');
     const node = el('div', {
       class: 'box cls-' + box.cls + (unsure ? ' unsure' : '') + (item.index === page.selected ? ' selected' : ''),
       'data-index': item.index,
@@ -248,7 +261,7 @@ function drawInset() {
   shownBoxes().forEach(function (item) {
     const box = item.box;
     ctx.strokeStyle = CLASS_COLOURS[box.cls] || '#8a919c';
-    ctx.setLineDash(box.source === 'model' && (box.conf || 0) < SURE ? [6, 4] : []);
+    ctx.setLineDash(isModel(box) && (box.conf || 0) < SURE ? [6, 4] : []);
     ctx.strokeRect((box.cx - box.w / 2 - sx) * k, (box.cy - box.h / 2 - sy) * k, box.w * k, box.h * k);
   });
   ctx.setLineDash([]);
@@ -389,7 +402,7 @@ function remember(boxes) {
 }
 
 function boxesToSave() {
-  return page.assist ? page.boxes : page.boxes.filter(function (box) { return box.source !== 'model'; });
+  return page.assist ? page.boxes : page.boxes.filter(function (box) { return !isModel(box); });
 }
 
 async function save(status) {

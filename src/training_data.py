@@ -23,7 +23,8 @@ RECORD, one per picture
     {"game": "game1", "frame": 1234, "size": [1920, 1080], "time": 41.2 (seconds into the video),
      "status": "unchecked" | "checked" | "skipped",
      "boxes": [{"cls": "Player", "cx": 612.5, "cy": 300.0, "w": 80.0, "h": 190.0,     (pixels of the full picture)
-                "source": "model" | "coach", "conf": 0.97 or null,
+                "source": "model" | "grounding-dino" | "coach", "conf": 0.97 or null,
+                (model: our detector's first box; grounding-dino: Label assist on Colab, label_assist_colab.py)
                 "number": "23" (a Player box only, when the coach gave the jersey number; jersey_crops.py)}],
      "conditions": {"light": "good" | "dim", "blur": true | false, "zoom": "wide" | "normal"},
      "queue_reason": "model unsure" | "dim" | "blur" | "small ball" | ""}
@@ -147,7 +148,12 @@ def load_project():
 
 
 def save_project(project):
-    config.save_json(training_dir() / "project.json", project, indent=2)
+    """Write project.json's classes and test game. Keys this file does not know (the locked test set that
+    training_versions.py keeps there) are left as they are."""
+    saved = read_json(training_dir() / "project.json", {})
+    saved = saved if isinstance(saved, dict) else {}
+    saved.update(project)
+    config.save_json(training_dir() / "project.json", saved, indent=2)
 
 
 def set_test_game(game):
@@ -217,6 +223,15 @@ def labels_lock():
     handle = open(training_dir() / "labels.lock", "w")
     fcntl.flock(handle, fcntl.LOCK_EX)
     return handle
+
+
+# Where first boxes come from: our own detector ("model") or Grounding DINO on Colab (label_assist_colab.py).
+MODEL_SOURCES = ("model", "grounding-dino")
+
+
+def is_model_box(box):
+    """True for a first box a model drew (not yet the coach's own)."""
+    return box.get("source") in MODEL_SOURCES
 
 
 def touched_by_coach(record):
@@ -309,7 +324,7 @@ def check_boxes(boxes, size, classes):
         conf = box.get("conf")
         tidy = {"cls": cls, "cx": round((x1 + x2) / 2, 1), "cy": round((y1 + y2) / 2, 1),
                 "w": round(x2 - x1, 1), "h": round(y2 - y1, 1),
-                "source": "model" if box.get("source") == "model" else "coach",
+                "source": box["source"] if box.get("source") in MODEL_SOURCES else "coach",
                 "conf": round(float(conf), 2) if isinstance(conf, (int, float)) else None}
         number = str(box.get("number") or "").strip()
         if cls == "Player" and number.isdigit() and len(number) <= 2:
@@ -366,7 +381,7 @@ def condition_words(conditions):
 def queue_reason(record):
     """Why a picture is shown early in the hard-pictures queue ("" when it is an ordinary one)."""
     width = record["size"][0] or 1
-    model_boxes = [box for box in record["boxes"] if box.get("source") == "model"]
+    model_boxes = [box for box in record["boxes"] if is_model_box(box)]
     if record.get("players_added"):
         return "players added"
     if any((box.get("conf") or 0) < SURE_CONF for box in model_boxes):
@@ -547,7 +562,7 @@ def frames_without_assist(labels, game):
     """Frame numbers of a game's unchecked pictures that have no model boxes yet."""
     return [record["frame"] for key, record in labels["frames"].items()
             if record["game"] == game and record["status"] == "unchecked"
-            and not any(box.get("source") == "model" for box in record["boxes"])]
+            and not any(is_model_box(box) for box in record["boxes"])]
 
 
 def frames_without_players(labels, game):
@@ -637,7 +652,7 @@ def class_counts(records, classes, checked_only=True):
 
 def assisted_count(records):
     """How many pictures have model boxes on them."""
-    return sum(1 for record in records if any(box.get("source") == "model" for box in record["boxes"]))
+    return sum(1 for record in records if any(is_model_box(box) for box in record["boxes"]))
 
 
 def queue(labels, mode="hard", game=None):
