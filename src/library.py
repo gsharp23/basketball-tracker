@@ -92,8 +92,11 @@ def play_types_file():
 
 _read_cache = {}          # path -> (mtime_ns, size, contents): the result files are read once per change, not per screen
 
-def read_file(path, default):
+def read_file(path, default, own_copy=True):
     """A JSON file, or `default` when it is missing. A damaged file is a Problem, not a crash.
+
+    own_copy=False hands back the copy kept in memory itself, for a caller that only LOOKS at it and never changes
+    it or passes it on (copying a big teams.json or stats.json for every game on a screen was most of Home's wait).
 
     Kept in memory until the file changes (its time or size): a season screen asks for the same teams.json
     and stats.json many times over, and on this laptop every read of them was showing."""
@@ -104,7 +107,7 @@ def read_file(path, default):
     key, stamp = str(path), (stat.st_mtime_ns, stat.st_size)
     cached = _read_cache.get(key)
     if cached and cached[0] == stamp:
-        return copy.deepcopy(cached[1])
+        return copy.deepcopy(cached[1]) if own_copy else cached[1]
     try:
         contents = config.load_json(path)
     except SystemExit as stop:
@@ -112,7 +115,7 @@ def read_file(path, default):
     if len(_read_cache) > 200:
         _read_cache.clear()
     _read_cache[key] = (stamp, contents)
-    return copy.deepcopy(contents)
+    return copy.deepcopy(contents) if own_copy else contents
 
 
 def write_file(path, data):
@@ -984,7 +987,7 @@ def schedule_rows(season_id):
 
 def team_labels(stem):
     """The two colour labels of a game ("<colour>", "<colour>"), as teams.json names them; [] before the teams stage."""
-    teams = read_file(config.DATA_DIR / stem / "teams.json", {})
+    teams = read_file(config.DATA_DIR / stem / "teams.json", {}, own_copy=False)
     if not isinstance(teams, dict) or "teams" not in teams:
         return []
     return [teams["teams"][key]["label"] for key in ("0", "1") if key in teams["teams"]]
@@ -992,7 +995,7 @@ def team_labels(stem):
 
 def team_colours(stem):
     """The two jersey colours as "#rrggbb", in the order of team_labels (for drawing)."""
-    teams = read_file(config.DATA_DIR / stem / "teams.json", {})
+    teams = read_file(config.DATA_DIR / stem / "teams.json", {}, own_copy=False)
     if not isinstance(teams, dict) or "teams" not in teams:
         return []
     return [dash_common.hex_colour(teams["teams"][key]["color_bgr"]) for key in ("0", "1") if key in teams["teams"]]
@@ -1000,8 +1003,8 @@ def team_colours(stem):
 
 def jersey_numbers(stem):
     """{label: set of jersey numbers read on that team}, from teams.json and jerseys.json."""
-    teams = read_file(config.DATA_DIR / stem / "teams.json", {})
-    jerseys = read_file(config.DATA_DIR / stem / "jerseys.json", {})
+    teams = read_file(config.DATA_DIR / stem / "teams.json", {}, own_copy=False)
+    jerseys = read_file(config.DATA_DIR / stem / "jerseys.json", {}, own_copy=False)
     labels = team_labels(stem)
     numbers = {label: set() for label in labels}
     if not labels or not isinstance(jerseys, dict):
@@ -1063,6 +1066,12 @@ def stats_of(stem):
     """stats.json ({} before the stats stage)."""
     saved = read_file(config.DATA_DIR / stem / "stats.json", {})
     return saved if isinstance(saved, dict) and "players" in saved else {}
+
+
+def has_stats(stem):
+    """True once stats.json has players (the same test as bool(stats_of(stem)), without copying the file)."""
+    saved = read_file(config.DATA_DIR / stem / "stats.json", {}, own_copy=False)
+    return isinstance(saved, dict) and bool(saved) and "players" in saved
 
 
 def court_of(stem):

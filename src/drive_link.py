@@ -208,10 +208,10 @@ def roots_of(stem, top):
     own = game_season(stem)
     roots = [drive_layout.season_dir(top, own)] if own else []
     roots.append(top)
-    roots += drive_layout.season_dirs(top)
+    roots += dash_common.noted(("season_dirs", str(top)), lambda: list(drive_layout.season_dirs(top)))
     unique = []
     for root in roots:
-        if root not in unique and (root == top or root.is_dir()):
+        if root not in unique and (root == top or dash_common.noted(("is_dir", str(root)), root.is_dir)):
             unique.append(root)
     return unique
 

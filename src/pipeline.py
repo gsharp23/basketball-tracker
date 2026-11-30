@@ -76,7 +76,7 @@ def flags(stem):
     shots = dash_common.read_json(folder / "shots.json", {})
     reviewed = (folder / REVIEW_FLAG).is_file() or bool(isinstance(shots, dict) and shots.get("reviewed"))
     return {"detections": (folder / DETECTIONS_FLAG).is_file(), "reviewed": reviewed,
-            "stats": bool(library.stats_of(stem))}
+            "stats": library.has_stats(stem)}
 
 
 def early_of(stem):

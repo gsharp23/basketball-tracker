@@ -47,6 +47,7 @@ import argparse
 import ctypes
 import gc
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -113,6 +114,37 @@ def up_to_date(inputs, outputs):
     return all(path.stat().st_mtime <= oldest_output for path in inputs if path.exists())
 
 
+HEAD_BYTES = 65536
+
+
+def head_answer(path, pattern):
+    """The first match of `pattern` in the first HEAD_BYTES of a JSON file, or None. tracks.json and
+    court_frames.json are tens of megabytes for a full game and their small keys come first, so a yes/no question
+    about them ("any frames?", "complete?") is answered from the head; parsing the whole file for every game on a
+    screen made the first Home load wait many seconds."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as file:
+            return re.search(pattern, file.read(HEAD_BYTES))
+    except OSError:
+        return None
+
+
+def tracks_have_frames(path):
+    """True when tracks.json has at least one frame record."""
+    found = head_answer(path, r'"frames"\s*:\s*\[\s*(\S)')
+    if found:
+        return found.group(1) != "]"
+    return bool(config.load_json(path)["frames"])           # an unusual layout: read it all, as before
+
+
+def court_frames_complete(path):
+    """True when court_frames.json says the court stage reached the end of the video."""
+    found = head_answer(path, r'"complete"\s*:\s*(true|false)')
+    if found:
+        return found.group(1) == "true"
+    return bool(config.load_json(path)["complete"])
+
+
 def half_done(video, stage):
     """True when the stage was stopped part-way and left progress that can be continued."""
     data = config.data_dir(video)
@@ -124,7 +156,7 @@ def half_done(video, stage):
         return up_to_date([data / "tracks.json"], [data / "jerseys_partial.json"])
     if stage == "court":
         frames = data / "court_frames.json"
-        return up_to_date(stage_files(video, "court")[0], [frames]) and not config.load_json(frames)["complete"]
+        return up_to_date(stage_files(video, "court")[0], [frames]) and not court_frames_complete(frames)
     return False
 
 
@@ -134,7 +166,7 @@ def stage_status(video, stage):
         return "half"
     if not up_to_date(*stage_files(video, stage)):
         return "todo"
-    if stage == "detect" and not config.load_json(config.data_dir(video) / "tracks.json")["frames"]:
+    if stage == "detect" and not tracks_have_frames(config.data_dir(video) / "tracks.json"):
         return "todo"       # a tracks.json with nothing in it is not a finished detection
     return "done"
 

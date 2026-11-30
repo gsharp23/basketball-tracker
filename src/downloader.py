@@ -134,7 +134,7 @@ def video_index():
     """{stem: ("clips/...", size)} for every video in the clips folder, read again only when a folder changed: a page
     that asks about forty games (or the Home poll every 2 seconds) reads the folder once, not forty times."""
     global _index
-    signature = folders_signature()
+    signature = dash_common.noted(("folders_signature", str(config.CLIPS_DIR)), folders_signature)
     if signature is None:
         return {}
     seen, found = _index

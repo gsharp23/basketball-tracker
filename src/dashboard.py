@@ -181,6 +181,23 @@ def missing_card_page():
 </main></body></html>"""
 
 
+class OneLookMiddleware:
+    """Each request reads the clips folder (a slow drive) once, however many helpers ask (dash_common.one_look).
+    A request that changes things (PUT, POST, DELETE) is left out: it may add or move a video and then list them."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") not in ("GET", "HEAD"):
+            return await self.inner(scope, receive, send)
+        with dash_common.one_look():
+            await self.inner(scope, receive, send)
+
+
+app.add_middleware(OneLookMiddleware)
+
+
 @app.middleware("http")
 async def need_the_card(request: Request, call_next):
     """While a data folder cannot be reached every screen shows the page above, and the API says so."""
