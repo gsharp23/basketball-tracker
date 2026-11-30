@@ -64,7 +64,7 @@ def shot_suggestions(stem):
 def tracking_suggestions(stem):
     """Turnovers, steals and assists from ball_possession.py, as suggestions (passes are not asked about)."""
     import ball_possession
-    data = read(config.DATA_DIR / stem / "ball_possessions.json", {})
+    data = ball_possession.fresh(stem)          # worked out again when the coach's shots changed
     fps = data.get("fps") or 30
     listed = []
     for event in data.get("events") or []:

@@ -73,7 +73,7 @@ def test_the_stage_writes_the_ball_and_the_shot_it_suggests(game, capsys):
     listed = json.loads((game / "shot_proposals.json").read_text())["proposals"]
     assert len(listed) == 1
     shot = listed[0]
-    assert shot["id"] == 1 and shot["hoop"] == "right" and shot["made"] is True
+    assert shot["id"] == shot["frame"] and shot["hoop"] == "right" and shot["made"] is True
     assert 0 < shot["confidence"] <= 1 and shot["frame"] < shot["through_frame"]
     assert "Ball seen in 23% of frames (23% detected, 0% filled)" in capsys.readouterr().out
 
@@ -169,6 +169,7 @@ def test_a_shot_the_coach_tagged_hides_the_same_proposal(game):
 
 def test_accepting_records_a_model_shot_by_the_player_nearest_the_ball(game, monkeypatch):
     ball, proposals = ball_stage.run(VIDEO)
+    key = f"shot:{proposals['proposals'][0]['id']}"
     added = {}
     monkeypatch.setattr(shots, "load_moments", lambda video: {"fps": 30.0, "frames": list(range(0, 180, 3))})
     monkeypatch.setattr(shots, "players_at", lambda video, index: [
@@ -179,13 +180,13 @@ def test_accepting_records_a_model_shot_by_the_player_nearest_the_ball(game, mon
         added.update({"team": team, "number": number, "made": made, "tag": tag, "source": source, **(extra or {})})
         return {"id": 4, "made": made}
     monkeypatch.setattr(shots, "add_shot", add_shot)
-    entry = suggestions.act(STEM, VIDEO, "shot:1", "accept")
+    entry = suggestions.act(STEM, VIDEO, key, "accept")
     assert added["source"] == "model" and added["suggested_by"] == "ball_track" and added["made"] is True
     assert added["tag"] == 7 and added["team"] == "white"
     assert entry["action"] == "accepted" and entry["shot_id"] == 4 and entry["model_said"] is True
     assert 4 in review.load(STEM)["accepted"]
     with pytest.raises(review.Problem):
-        suggestions.act(STEM, VIDEO, "shot:1", "accept")            # dealt with already
+        suggestions.act(STEM, VIDEO, key, "accept")            # dealt with already
 
 
 def test_an_unknown_result_needs_made_or_missed(game, monkeypatch):
@@ -227,3 +228,23 @@ def test_the_game_page_shows_the_ball_line(game):
     ball_stage.run(VIDEO)
     assert api_game.ball_line(STEM)["words"].startswith("Ball seen in 23% of frames")
     assert "summary.ball.words" in (ROOT / "web" / "game.js").read_text(encoding="utf-8")
+
+
+def test_a_decision_stays_on_its_shot_when_the_stage_runs_again_with_one_more_proposal():
+    """Proposals were numbered by their place in the list, so one more proposal early in the game moved every later
+    decision onto a different shot. The number is the shot's own frame now."""
+    class Hoops:
+        pass
+    found = [{"frame": 300, "through_frame": 310, "end": "left", "made": True, "x": 0, "y": 0, "confidence": 0.8},
+             {"frame": 900, "through_frame": 910, "end": "left", "made": False, "x": 0, "y": 0, "confidence": 0.7}]
+    import ball_track
+    real = ball_track.propose_shots
+    try:
+        ball_track.propose_shots = lambda track, hoops: list(found)
+        first = ball_stage.proposals_of([], {"frames": []})
+        found.insert(0, {"frame": 120, "through_frame": 130, "end": "right", "made": None, "x": 0, "y": 0, "confidence": 0.3})
+        second = ball_stage.proposals_of([], {"frames": []})
+    finally:
+        ball_track.propose_shots = real
+    assert [p["id"] for p in first] == [300, 900]
+    assert {p["frame"]: p["id"] for p in second} == {120: 120, 300: 300, 900: 900}

@@ -142,3 +142,68 @@ def test_the_stats_page_gets_tracked_columns_and_events():
     rows = api_stats.with_events(pbp, [event], {"our_team": "Blue"})
     assert [row["row_kind"] for row in rows] == ["turnover", "shot"]
     assert rows[0]["watch_time"] == 4.0 and rows[0]["score_us"] == 0 and rows[0]["us"] is True
+
+
+# ---------------------------------------------------------------- the coach's shots come first
+
+def shot_files(folder, shots=None, review=None, proposals=None):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "shot_proposals.json").write_text(json.dumps(proposals or SHOTS))
+    if shots is not None:
+        (folder / "shots.json").write_text(json.dumps({"shots": shots}))
+    if review is not None:
+        (folder / "review.json").write_text(json.dumps(review))
+    return folder
+
+
+def events_around(folder):
+    return bp.build(sequence(), TEAMS, JERSEYS, {"proposals": bp.shots_known(folder, 30)}, fps=30, stride=1)["events"]
+
+
+def test_a_proposal_counts_until_the_coach_deals_with_it(tmp_path):
+    assert bp.shots_known(shot_files(tmp_path / "a"), 30) == [{"frame": 185, "made": True}]
+    assert "assist" in kinds(events_around(tmp_path / "a"))
+
+
+def test_no_assist_for_a_made_shot_the_coach_rejected(tmp_path):
+    folder = shot_files(tmp_path / "b", review={"suggestions": {"shot:1": {"action": "rejected"}}})
+    assert bp.shots_known(folder, 30) == []
+    assert "assist" not in kinds(events_around(folder))
+
+
+def test_the_coachs_made_or_missed_wins_over_the_ball_tracks(tmp_path):
+    # The coach tagged the same shot (frame 190, within 1.5 s of the proposal at 185) as a MISS.
+    folder = shot_files(tmp_path / "c", shots=[{"id": 1, "frame": 190, "made": False, "source": "coach"}])
+    assert bp.shots_known(folder, 30) == [{"frame": 190, "made": False}]
+    assert "assist" not in kinds(events_around(folder))
+
+
+def test_a_rebound_after_a_shot_only_the_coach_tagged_is_not_a_turnover(tmp_path):
+    # 2 shoots at frame 72 and misses; 4 gets the rebound. The ball track proposed nothing there.
+    with_tag = shot_files(tmp_path / "d", shots=[{"id": 1, "frame": 72, "made": False, "source": "coach"}])
+    without = shot_files(tmp_path / "e")
+    assert "steal" in kinds(events_around(without))
+    assert "steal" not in kinds(events_around(with_tag))
+
+
+def test_the_events_are_worked_out_again_when_the_coachs_shots_change(tmp_path, monkeypatch):
+    import library
+    folder = shot_files(tmp_path / "g9")
+    (folder / "positions.json").write_text(json.dumps(sequence()))
+    (folder / "teams.json").write_text(json.dumps(TEAMS))
+    (folder / "jerseys.json").write_text(json.dumps(JERSEYS))
+    (folder / "tracks.json").write_text(json.dumps({"video": "v", "fps": 30, "stride": 1, "frames": []}))
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "data_dir", lambda video: folder)
+    monkeypatch.setattr(library, "video_of", lambda stem: "clips/g9.mp4")
+    bp.run("clips/g9.mp4", quiet=True)
+    assert "assist" in kinds(bp.fresh("g9")["events"])
+    (folder / "review.json").write_text(json.dumps({"suggestions": {"shot:1": {"action": "rejected"}}}))
+    assert "assist" not in kinds(bp.fresh("g9")["events"])           # rebuilt: the shot was rejected
+    saved = json.loads((folder / "ball_possessions.json").read_text())
+    assert saved["shots_used"] == [] and "assist" not in kinds(saved["events"])
+
+
+def test_an_events_number_is_its_frame_so_decisions_stay_put():
+    events = result()["events"]
+    assert all(event["id"] == event["frame"] for event in events)

@@ -130,13 +130,45 @@ def events_of(holds, team_of, number_of, shots, frames_by_number, assist_frames=
         events.append({"frame": after["start"], "kind": "steal" if close else "turnover", "from": giver, "to": taker,
                        "confidence": sure})
     events.sort(key=lambda e: (e["frame"], e["kind"]))
-    for number, event in enumerate(events, 1):
+    # An event's "id" is its frame (not its place in the list): the coach's confirm or reject is kept under
+    # "<kind>:<id>", and this file is written again whenever the stats run or a shot is tagged.
+    used = set()
+    for event in events:
+        number = int(event["frame"])
+        while (event["kind"], number) in used:
+            number += 1
+        used.add((event["kind"], number))
         event["id"] = number
     return events
 
 
+SAME_SHOT_SECONDS = 1.5         # a tagged shot this close to a proposal is the same shot (as in suggestions.py)
+
+
+def shots_known(folder, fps=30):
+    """The shots the events are worked out around: [{"frame", "made"}], in frame order.
+
+    What the coach says comes first: every shot in shots.json (tagged by hand, or a suggestion accepted on Camera),
+    with the coach's made or missed. A proposal of the ball track counts only while the coach has not dealt with it:
+    not rejected (review.json), and no tagged shot within SAME_SHOT_SECONDS of it. So a rebound after a shot the
+    ball track missed is not a turnover, and no assist is given for a "made" shot the coach rejected or called a miss.
+    """
+    tagged = [shot for shot in read(folder / "shots.json", {}).get("shots") or []
+              if isinstance(shot, dict) and isinstance(shot.get("frame"), (int, float))]
+    done = read(folder / "review.json", {}).get("suggestions") or {}
+    shots = [{"frame": int(shot["frame"]), "made": bool(shot.get("made"))} for shot in tagged]
+    for proposal in read(folder / "shot_proposals.json", {}).get("proposals") or []:
+        if f"shot:{proposal.get('id')}" in done:
+            continue                    # accepted (then it is in shots.json) or rejected (then it was no shot)
+        if any(abs(shot["frame"] - proposal["frame"]) <= SAME_SHOT_SECONDS * fps for shot in tagged):
+            continue
+        shots.append({"frame": int(proposal["frame"]), "made": proposal.get("made")})
+    return sorted(shots, key=lambda shot: shot["frame"])
+
+
 def build(positions, teams, jerseys, proposals, fps=30, stride=1):
-    """ball_possessions.json's contents from the four files' contents. No files."""
+    """ball_possessions.json's contents from the four files' contents. No files. proposals: {"proposals": [{"frame",
+    "made"}]}, the shots to work around (run() gives shots_known in this shape)."""
     frames = positions.get("frames") or []
     by_number = {entry["frame"]: entry for entry in frames}
     labels = {str(k): (v or {}).get("label") for k, v in (teams.get("teams") or {}).items()}
@@ -157,7 +189,38 @@ def build(positions, teams, jerseys, proposals, fps=30, stride=1):
             "events": events}
 
 
-def run(video=config.DEFAULT_VIDEO):
+def head_numbers(tracks_file):
+    """(fps, stride) from the first bytes of tracks.json (tens of megabytes for a full game; its small keys come
+    first). (30, 1) when they cannot be read."""
+    import re
+    try:
+        with open(tracks_file, "r", encoding="utf-8", errors="replace") as file:
+            head = file.read(4096)
+    except OSError:
+        return 30, 1
+    fps, stride = re.search(r'"fps"\s*:\s*([0-9.]+)', head), re.search(r'"stride"\s*:\s*([0-9]+)', head)
+    return (float(fps.group(1)) if fps else 30), (int(stride.group(1)) if stride else 1)
+
+
+def fresh(stem):
+    """ball_possessions.json's contents, worked out again first when the shots it was made around are not the ones
+    known now (the coach tagged, accepted, rejected or deleted a shot since). {} before the stats stage."""
+    folder = config.DATA_DIR / stem
+    data = read(folder / "ball_possessions.json", {})
+    if not data or data.get("note") == "no positions":
+        return data
+    if data.get("shots_used") != shots_known(folder, data.get("fps") or 30):
+        try:
+            import library
+            video = library.video_of(stem)
+            if video:
+                data = run(video, quiet=True)
+        except Exception as problem:            # noqa: BLE001 - the old events are better than a broken screen
+            print(f"  (the ball possessions of {stem} were not worked out again: {problem})")
+    return data
+
+
+def run(video=config.DEFAULT_VIDEO, quiet=False):
     folder = config.data_dir(video)
     positions = read(folder / "positions.json", {})
     if not positions.get("frames"):
@@ -165,12 +228,16 @@ def run(video=config.DEFAULT_VIDEO):
         empty = {"video": video, "made_by": "ball_track", "holds": [], "events": [], "note": "no positions"}
         config.save_json(folder / "ball_possessions.json", empty, indent=1)
         return empty
-    tracks = read(folder / "tracks.json", {})
+    fps, stride = head_numbers(folder / "tracks.json")
+    shots = shots_known(folder, fps)
     result = build(positions, read(folder / "teams.json", {}), read(folder / "jerseys.json", {}),
-                   read(folder / "shot_proposals.json", {}), fps=tracks.get("fps") or 30, stride=tracks.get("stride") or 1)
+                   {"proposals": shots}, fps=fps, stride=stride)
     result["video"] = video
+    result["shots_used"] = shots             # fresh() works the events out again when the coach's shots change
     config.save_json(folder / "ball_possessions.json", result, indent=1)
     counts = {kind: sum(1 for e in result["events"] if e["kind"] == kind) for kind in ("pass", "turnover", "steal", "assist")}
+    if quiet:
+        return result
     print(f"  Ball possession from tracking: {len(result['holds'])} holds, {counts['pass']} passes, "
           f"{counts['turnover'] + counts['steal']} turnovers ({counts['steal']} steals), {counts['assist']} assists")
     return result
@@ -188,7 +255,7 @@ def counted_events(stem):
     """The tracked events the box score counts: not rejected by the coach, and not over-ruled by a hand-tagged
     possession. Each with "time_s" and "confirmed" (accepted in the review queue)."""
     import review
-    data = read(config.DATA_DIR / stem / "ball_possessions.json", {})
+    data = fresh(stem)
     fps = data.get("fps") or 30
     done = review.load(stem).get("suggestions") or {}
     windows = hand_windows(stem)

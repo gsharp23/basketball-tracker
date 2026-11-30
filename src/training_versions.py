@@ -128,8 +128,15 @@ def load_project():
 
 # ---------------------------------------------------------------- the locked test set
 
-TEST_SET_SIZE = 60
+TEST_SET_SIZE = 60           # the most it ever holds
 TEST_SET_BALLS = 20          # at least this many of them with a ball box (the class that is hardest to find)
+TEST_SET_SHARE = 0.2         # ... and never more than this share of the checked pictures (the rest train the model)
+SEASON_TEST_MIN = 20         # a season built on its own needs this many of ITS pictures in the set (or its share)
+
+
+def target_size(count, most=TEST_SET_SIZE):
+    """How many of `count` checked pictures the test set should hold: a fifth, at most `most`, at least one."""
+    return min(most, max(1, int(count * TEST_SET_SHARE))) if count else 0
 
 
 def picture_id(entry):
@@ -181,12 +188,19 @@ def spread_pick(entries, how_many, taken):
     return chosen
 
 
-def pick_test_set(checked, test_game=None, size=TEST_SET_SIZE, balls=TEST_SET_BALLS):
-    """The ids of a new test set from the checked pictures: at least `balls` with a ball, `size` in all, spread over
-    the games and conditions. With a game kept for testing (test_game), they all come from that game."""
+def test_pool(checked, test_game=None):
+    """The pictures the test set is picked from: the game kept for testing when it has checked pictures, else all."""
     pool = [entry for entry in checked if entry["game"] == test_game] if test_game else list(checked)
-    if test_game and not pool:
-        pool = list(checked)
+    return pool if pool else list(checked)
+
+
+def pick_test_set(checked, test_game=None, size=None, balls=None):
+    """The ids of a new test set from the checked pictures: `size` in all (default: a fifth of them, at most
+    TEST_SET_SIZE), about a third of them with a ball (at most TEST_SET_BALLS), spread over the games and conditions.
+    With a game kept for testing (test_game), they all come from that game."""
+    pool = test_pool(checked, test_game)
+    size = target_size(len(checked)) if size is None else size
+    balls = min(TEST_SET_BALLS, max(1, size // 3)) if balls is None else balls
     taken = set()
     chosen = spread_pick([entry for entry in pool if has_ball(entry)], min(balls, size), taken)
     taken.update(picture_id(entry) for entry in chosen)
@@ -194,15 +208,46 @@ def pick_test_set(checked, test_game=None, size=TEST_SET_SIZE, balls=TEST_SET_BA
     return sorted(picture_id(entry) for entry in chosen)
 
 
-def lock_test_set(checked=None, again=False):
-    """Pick the test set and write it into project.json when there is none (or again=True: "Re-pick test set").
-    Returns the project. A set already there is never changed without again=True."""
-    project = load_project()
-    if project["test_set"] and not again:
-        return project
-    checked = checked if checked is not None else checked_entries(load_labels())
-    ids = pick_test_set(checked, project["test_game"])
+def grown_test_set(checked, season=ALL, project=None):
+    """The test set a build from `season` needs, as ids: the locked one, with pictures ADDED where it is short.
+    Nothing is ever taken out, and nothing is written here.
+
+    - No set yet: a new one (pick_test_set), a fifth of the checked pictures, at most TEST_SET_SIZE. (Locking 60
+      of the first 40 pictures would leave nothing to train on.)
+    - A set smaller than that share (it was locked when there were few pictures): topped up, until it holds
+      TEST_SET_SIZE. From then on it only changes with "Re-pick test set".
+    - A season built on its own with fewer than SEASON_TEST_MIN of its pictures in the set (the set was locked
+      before the season had any): topped up from that season's pictures, or the season could never be built.
+    A version says which set it was built with ("test_set_hash"); model_score.py only scores a version on the set
+    it was built with, so a version that trained on a picture added later is never tested on it.
+    """
+    project = project or load_project()
+    ids = list(project["test_set"] or [])
     if not ids:
+        ids = pick_test_set(checked, project["test_game"])
+    else:
+        live = sum(1 for entry in checked if picture_id(entry) in set(ids))
+        short = target_size(len(checked)) - live
+        if short > 0:
+            ids += [picture_id(entry) for entry in spread_pick(test_pool(checked, project["test_game"]), short, set(ids))]
+    if season != ALL:
+        own = in_season(checked, season)
+        locked = sum(1 for entry in own if picture_id(entry) in set(ids))
+        short = target_size(len(own), SEASON_TEST_MIN) - locked
+        if short > 0:
+            with_ball = spread_pick([entry for entry in own if has_ball(entry)], max(1, short // 3), set(ids))
+            ids += [picture_id(entry) for entry in with_ball]
+            ids += [picture_id(entry) for entry in spread_pick(own, short - len(with_ball), set(ids))]
+    return sorted(set(ids))
+
+
+def lock_test_set(checked=None, again=False, season=ALL):
+    """Write the test set a build from `season` needs into project.json (grown_test_set), or a wholly new one with
+    again=True ("Re-pick test set"). Returns the project. Pictures already in the set stay in it without again=True."""
+    project = load_project()
+    checked = checked if checked is not None else checked_entries(load_labels())
+    ids = pick_test_set(checked, project["test_game"]) if again else grown_test_set(checked, season, project)
+    if not ids or ids == sorted(project["test_set"] or []):
         return project
     return save_project({"test_set": ids, "test_set_picked": datetime.now().isoformat(timespec="seconds")})
 
@@ -554,7 +599,7 @@ def plan_version(augmentations=None, season=ALL):
     checked = in_season(every_checked, season)
     # Before the first build there is no test set yet: show the one the build would lock (nothing is written here).
     # The test set is one for the whole project (all seasons), so scores of every version compare.
-    test_set = project["test_set"] if project["test_set"] else pick_test_set(every_checked, project["test_game"])
+    test_set = grown_test_set(every_checked, season, project)
     parts, split = split_entries(checked, project["test_game"], test_set)
     wanted = set(augmentations if augmentations is not None else default_augmentations())
     chosen = [item["key"] for item in VARIATIONS if item["key"] in wanted]       # in the checklist's order
@@ -597,14 +642,17 @@ def build_version(augmentations=None, season=ALL):
     if plan["locked_reason"]:
         raise ValueError(plan["locked_reason"])
     every_checked = checked_entries(load_labels())
-    lock_test_set(every_checked)        # the first build picks the locked test set; later ones keep it
     project = load_project()
     classes = project["classes"]
     checked = in_season(every_checked, plan["season"])
-    parts, split = split_entries(checked, project["test_game"], project["test_set"])
+    # The test set this build needs (the locked one, grown where it is short). It is written only once the split
+    # is known to work: a build that fails must not leave a test set behind.
+    test_set = grown_test_set(every_checked, plan["season"], project)
+    parts, split = split_entries(checked, project["test_game"], test_set)
     empty = [name for name in ("train", "val", "test") if not parts[name]]
     if empty:
         raise ValueError(f"Too few checked pictures to fill the \"{empty[0]}\" part. Check more pictures first.")
+    lock_test_set(every_checked, season=plan["season"])
     if not any(box.get("cls") in classes for entry in parts["train"] for box in entry["boxes"]):
         raise ValueError("None of the training pictures has a box in it. Draw boxes on some pictures first.")
     if "Player" in classes and not any(box.get("cls") == "Player" for entry in checked for box in entry["boxes"]):

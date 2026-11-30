@@ -142,11 +142,20 @@ def hoops_by_frame(tracks, carry=HOOP_CARRY_FRAMES, marked=None, raw=False):
 
 
 def proposals_of(track, tracks, marked=None):
-    """The shot proposals as shot_proposals.json lists them, numbered from 1."""
+    """The shot proposals as shot_proposals.json lists them. A proposal's "id" is the frame the shot starts at, not
+    its place in the list: the coach's accept or reject is kept under "shot:<id>" (review.json), and this file is
+    written again every time the stage runs. With a place number, one more or one fewer proposal moved every
+    decision after it onto a different shot."""
     found = ball_track.propose_shots(track, hoops_by_frame(tracks, marked=marked))
-    return [{"id": number, "frame": shot["frame"], "through_frame": shot["through_frame"], "hoop": shot["end"],
-             "made": shot["made"], "x": shot["x"], "y": shot["y"], "confidence": shot["confidence"]}
-            for number, shot in enumerate(found, 1)]
+    listed, used = [], set()
+    for shot in found:
+        number = int(shot["frame"])
+        while number in used:
+            number += 1
+        used.add(number)
+        listed.append({"id": number, "frame": shot["frame"], "through_frame": shot["through_frame"], "hoop": shot["end"],
+                       "made": shot["made"], "x": shot["x"], "y": shot["y"], "confidence": shot["confidence"]})
+    return listed
 
 
 # ---------------------------------------------------------------- the stage

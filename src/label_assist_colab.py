@@ -12,6 +12,8 @@ In the Drive folder (the training home, as api_models.training_home() gives it)
     label_assist/pictures/<game>/<frame>.jpg    the pictures sent (unchecked ones without first boxes)
     label_assist/labels/<game>/<frame>.txt      written by the notebook: YOLO lines "<class> cx cy w h conf"
                                                 (shares of the picture; the class number is the place in "classes")
+    label_assist/labels_imported/...            the label files already brought in (or left over when a new batch
+                                                was sent): each file is imported once, never again
 
 Imported boxes are FIRST BOXES like our detector's: unconfirmed, on pictures still to check, with
 "source": "grounding-dino" and the confidence, so the Annotate screen shows which model drew them. A picture the
@@ -53,6 +55,10 @@ def send(home):
     pictures = folder / "pictures"
     if pictures.exists():
         shutil.rmtree(pictures)            # what was sent before and drawn already is not sent twice
+    # Label files of an earlier batch must not be brought in again over newer first boxes: they are set aside with
+    # the ones already imported (bring() does the same for every file it reads).
+    for old in sorted((folder / "labels").glob("*/*.txt")):
+        set_aside(folder, old)
     sent = 0
     for record in waiting(labels):
         source = td.frame_path(record["game"], record["frame"])
@@ -66,6 +72,20 @@ def send(home):
     request = dict(request_of(labels, td.load_project()["classes"]), pictures=sent)
     (folder / "request.json").write_text(json.dumps(request, indent=2), encoding="utf-8")
     return {"pictures": sent, "folder": folder}
+
+
+DONE = "labels_imported"
+
+
+def set_aside(folder, label_file):
+    """Move a label file out of labels/ into labels_imported/<game>/, so no later Bring reads it again."""
+    target = Path(folder) / DONE / label_file.parent.name / label_file.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        label_file.replace(target)
+    except OSError:
+        shutil.copyfile(label_file, target)       # a folder that will not rename (Drive): copy, then remove
+        label_file.unlink()
 
 
 def boxes_of(text, classes, size):
@@ -101,6 +121,7 @@ def bring(home):
     if not files:
         raise td.Problem("No label files are back from Colab yet. Run colab/auto_label.ipynb, then try again.")
     done = {"pictures": 0, "boxes": 0, "kept_confirmed": 0, "missing": 0}
+    read_files = []
     with td.labels_lock():
         labels = td.load_labels()
         for path in files:
@@ -109,6 +130,7 @@ def bring(home):
                 frame = int(path.stem)
             except ValueError:
                 continue
+            read_files.append(path)
             record = labels["frames"].get(td.frame_key(game, frame))
             if record is None:
                 done["missing"] += 1
@@ -123,6 +145,10 @@ def bring(home):
             done["pictures"] += 1
             done["boxes"] += len(found)
         td.save_labels(labels)
+    # Each file is brought in once: a second Bring must not put these boxes back over newer ones (our own
+    # detector's, or the coach's corrections on a picture still unchecked).
+    for path in read_files:
+        set_aside(folder, path)
     return done
 
 
