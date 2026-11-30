@@ -69,8 +69,10 @@ COURT_STEPS = [
     {"kind": "court_landmarks", "title": "Click the court landmarks", "file": "court_calibration.json",
      "picture": "court_calibration_check.jpg",
      "guidance": "Pick a picture, choose a landmark from the list, click it in the picture and again in the "
-                 "enlarged picture. At least 4 landmarks at each end, 10 to 14 in all, including the two points "
-                 "where the half-court line crosses the centre circle. The green court should sit on the real lines. "
+                 "enlarged picture. At least 4 landmarks at each end you can see, 10 to 14 in all, including the two points "
+                 "where the half-court line crosses the centre circle. If the camera shows only half the gym, that half "
+                 "and the half-court line are enough: the court's size is measured from your clicks when you save. "
+                 "The green court should sit on the real lines. "
                  "Once a court landmark model is in models/, \"Suggest the landmarks\" places them for you to check."},
     {"kind": "hoops", "title": "Mark the hoops (optional)", "file": "hoops.json", "picture": "hoops_check.jpg",
      "guidance": "For each hoop the video shows, click the two ends of the rim. Only needed for shots later."},
