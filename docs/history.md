@@ -168,7 +168,7 @@ flowchart LR
 The header is the same on every screen: the school logo, **Seasons · Teams ·
 Games · Players**, a search box and "← Start page". The game, season or team a
 screen is about is in the address (`game.html?game=game1`,
-`season.html?season=2026-27`, `team.html?team=riverside`), so a link can be
+`season.html?season=2026-27`, `team.html?team=opponent-d`), so a link can be
 kept or shared between the screens.
 
 | Screen | What it is for |
