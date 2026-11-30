@@ -48,12 +48,16 @@ def scoring_size(info, model_path):
     return detect_track.picture_size_of(model_path)
 
 
-def write_locked_set(work, classes):
+def write_locked_set(work, classes, info=None):
     """Write the locked test set into work/ as a dataset with only a test part (data.yaml, images/test, labels/test).
-    Returns (pictures, hash), or (0, None) when no set is locked or none of its pictures is still checked."""
+    Returns (pictures, hash), or (0, None) when no set is locked, none of its pictures is still checked, or the
+    version (info: its version.json) was not built with this set: a version built before the set was locked, grown
+    or re-picked may have TRAINED on pictures that are in it now, so it is scored on its own zip's test pictures."""
     project = tv.load_project()
     ids = set(project["test_set"] or [])
     if not ids:
+        return 0, None
+    if info is not None and info.get("test_set_hash") != project["test_set_hash"]:
         return 0, None
     entries = [entry for entry in tv.checked_entries(tv.load_labels()) if tv.picture_id(entry) in ids]
     if not entries:
@@ -85,7 +89,7 @@ def score(number, model_name):
     work = Path(tempfile.mkdtemp(prefix="hoops_score_"))
     try:
         classes = info.get("classes") or tv.load_project()["classes"]
-        pictures, set_hash = write_locked_set(work, classes)
+        pictures, set_hash = write_locked_set(work, classes, info)
         if pictures:
             print(f"  {pictures} pictures of the locked test set (the same for every version, never trained on)", flush=True)
         else:
@@ -97,6 +101,9 @@ def score(number, model_name):
             pictures = sum(1 for name in wanted if name.startswith("images/test/"))
             if not pictures:
                 sys.exit(f"Version {number} has no test pictures to score on.")
+            if tv.load_project()["test_set"]:
+                print("  This version was not built with the test set locked now, so it is scored on its own test pictures "
+                      "(its score does not compare with versions built since).", flush=True)
             print(f"  {pictures} test pictures" + (f", all from {info.get('test_game')} (a game the model never saw)" if info.get("test_game") else
                                                  " (cut out of the same games the model trained on: a weaker test)"), flush=True)
         import fcntl

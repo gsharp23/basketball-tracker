@@ -99,3 +99,28 @@ def test_training_data_keeps_the_locked_test_set_when_the_test_game_changes(tmp_
     td.set_test_game("g")
     saved = json.loads((tmp_path / "project.json").read_text())
     assert saved["test_set"] == ["g/1"] and saved["test_game"] == "g"
+
+
+def test_a_label_file_is_brought_in_once(folder):
+    """A second Bring read the same files again and put the old Grounding DINO boxes back over newer first boxes."""
+    lac.send(folder)
+    write_labels(folder, 0, "0 0.5 0.5 0.02 0.04 0.81\n")
+    assert lac.bring(folder)["pictures"] == 1
+    assert not list((folder / "label_assist" / "labels").glob("*/*.txt"))
+    assert (folder / "label_assist" / "labels_imported" / "game1" / "0.txt").is_file()
+    # our own detector draws newer first boxes on the same, still unchecked, picture
+    with td.labels_lock():
+        labels = td.load_labels()
+        labels["frames"]["game1/0"]["boxes"] = [{"cls": "Player", "cx": 9, "cy": 9, "w": 9, "h": 9, "source": "model", "conf": 0.9}]
+        td.save_labels(labels)
+    with pytest.raises(td.Problem):
+        lac.bring(folder)                                           # nothing new is back
+    assert [box["source"] for box in td.load_labels()["frames"]["game1/0"]["boxes"]] == ["model"]
+
+
+def test_a_new_send_sets_the_old_batchs_label_files_aside(folder):
+    lac.send(folder)
+    write_labels(folder, 60, "3 0.9 0.2 0.05 0.05 0.70\n")           # back from Colab, never brought in
+    lac.send(folder)
+    assert not list((folder / "label_assist" / "labels").glob("*/*.txt"))
+    assert (folder / "label_assist" / "labels_imported" / "game1" / "60.txt").is_file()
