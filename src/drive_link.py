@@ -711,6 +711,42 @@ def mirror_in(source, target):
     return copied, kept
 
 
+def promised_stages(saved):
+    """The stages Colab's status calls done, in order. An older status without "stages" promises every stage
+    ("done") or the ones before the court."""
+    stages = saved.get("stages") if isinstance(saved.get("stages"), dict) else {}
+    if stages:
+        return [stage for stage in main.STAGES if stages.get(stage) == "done"]
+    return [stage for stage in main.STAGES if saved.get("state") == "done" or stage not in main.NEEDS_COURT]
+
+
+def settle_times(video, saved):
+    """Put the modification times of the results Colab finished back in the order the stages made them.
+
+    main.py calls a stage done when its output files are not older than its input files. Google Drive does not
+    keep a file's time: each file gets the moment Drive synced it, in no set order, so a finished game can come
+    back with tracks.json a second "newer" than court_frames.json, and the court stage (and so the whole game)
+    reads as not done for ever. For every stage Colab calls done, an output that is older than one of the stage's
+    inputs that Colab also made is given that input's time. Inputs made on this laptop (the video, the court
+    clicks, the roster) are left out of this: a change there after the send must still make the stage stale.
+    Returns the names of the files whose time was moved.
+    """
+    done = promised_stages(saved)
+    made = {path for stage in done for path in main.stage_files(video, stage)[1]}
+    moved = []
+    for stage in done:
+        inputs, outputs = main.stage_files(video, stage)
+        times = [path.stat().st_mtime for path in inputs if path in made and path.exists()]
+        if not times:
+            continue
+        newest = max(times)
+        for path in outputs:
+            if path.exists() and path.stat().st_mtime < newest:
+                os.utime(path, (newest, newest))
+                moved.append(path.name)
+    return moved
+
+
 def results_missing(video, saved):
     """The result files Colab's status promises that are not here yet, by name ([] when they all are).
 
@@ -719,13 +755,8 @@ def results_missing(video, saved):
     their files (positions, stats...); the videos are not waited for, as a worker run without them never
     sends any. An older status without "stages" promises every stage ("done") or the ones before the court.
     """
-    stages = saved.get("stages") if isinstance(saved.get("stages"), dict) else {}
-    if stages:
-        promised = [stage for stage in main.STAGES if stages.get(stage) == "done"]
-    else:
-        promised = [stage for stage in main.STAGES if saved.get("state") == "done" or stage not in main.NEEDS_COURT]
     missing = []
-    for stage in promised:
+    for stage in promised_stages(saved):
         for path in main.stage_files(video, stage)[1]:
             if path.suffix.lower() != ".mp4" and not path.exists():
                 missing.append(path.name)
@@ -786,6 +817,7 @@ def import_results(stem):
         return dict(result, message=f"{copied} file(s) brought back from Colab so far, but the results are not all here yet "
                                     f"({', '.join(result['missing'][:3])}{'...' if len(result['missing']) > 3 else ''}). "
                                     "Google Drive is still bringing them; looking again in a minute.")
+    settle_times(video, saved)           # Drive does not keep file times; see there
     if state == "done" and dash_common.load_settings()["drive_delete_after"]:
         inbox_video = paths(root)["inbox"] / config.video_path(video).name
         if inbox_video.exists():
