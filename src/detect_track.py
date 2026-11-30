@@ -96,6 +96,9 @@ def parse_args():
     parser.add_argument("--resume", action="store_true", help="continue a run that was stopped")
     parser.add_argument("--start-again", action="store_true",
                         help="do a finished video again from the first frame (every player gets new ID numbers)")
+    parser.add_argument("--imgsz", type=int, default=None,
+                        help="picture width for the model (default: the model's card, else 640; the Colab worker "
+                             f"passes {config.COLAB_IMGSZ})")
     return parser.parse_args()
 
 
@@ -103,9 +106,12 @@ def parse_args():
 
 # The four kinds of thing the pipeline uses, and the names a model may give them (in lower case).
 # The downloaded model says "Ref", a model trained by the dashboard says "Referee".
-WANTED = {"Player": ("player",), "Ref": ("ref", "referee"), "Ball": ("ball", "basketball"), "Hoop": ("hoop", "rim", "basket")}
-# Frames are shrunk to this width for the model unless the model's score card asks for another size.
-PICTURE_SIZE = 640
+# The official base models (yolov8n, yolov8m) know everyday things: their "person" is a Player and their "sports ball" a
+# Ball. A basketball model's own "Player" class always wins, because a model never has both.
+WANTED = {"Player": ("player", "person"), "Ref": ("ref", "referee"), "Ball": ("ball", "basketball", "sports ball"),
+          "Hoop": ("hoop", "rim", "basket")}
+# Frames are shrunk to this width for the model unless the model's score card (or --imgsz) asks for another size.
+PICTURE_SIZE = config.LAPTOP_IMGSZ
 
 
 def class_numbers(names):
@@ -289,7 +295,29 @@ def save_part(video, part_number, frames, stride, next_id):
 
 # ---------------------------------------------------------------- the main loop
 
-def process_video(video, stride, max_frames, make_video, start_frame, next_id, part_number):
+def detector_for_run():
+    """The model file this run finds players with.
+
+    The detector the dashboard chose (config.detector_path()). On Colab only, when that file is not there (no trained
+    detector and no player_detector.pt uploaded), the Colab base model config.COLAB_BASE_MODEL (yolov8m) is used
+    instead, from the models folder or by name (Ultralytics downloads it on Colab). The laptop never falls back to it:
+    there a missing detector stops with a plain message, and the laptop's own base stays config.LAPTOP_MODEL.
+    """
+    chosen = config.detector_path()
+    if chosen.exists() or not config.on_colab():
+        return chosen
+    return config.MODELS_DIR / config.COLAB_BASE_MODEL
+
+
+def run_size(model_path, imgsz=None):
+    """The picture width this run uses: --imgsz when given (the Colab worker gives config.COLAB_IMGSZ), else the
+    model's card, else 640. A width outside 320 to 1920 is ignored."""
+    if imgsz and 320 <= int(imgsz) <= 1920:
+        return int(imgsz)
+    return picture_size_of(model_path)
+
+
+def process_video(video, stride, max_frames, make_video, start_frame, next_id, part_number, imgsz=None):
     """Detect and track from start_frame on, saving a part every SAVE_EVERY frames.
 
     Returns True if the end of the video was reached.
@@ -305,17 +333,23 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
         cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
 
     device = config.device()        # "cpu" on the laptop, the graphics card on Colab
-    detector = config.detector_path()
-    size = picture_size_of(detector)
+    detector = detector_for_run()
+    size = run_size(detector, imgsz)
     print(f"Loading the model {detector.name}... (running on "
           f"{'the CPU' if device == 'cpu' else 'the graphics card, ' + device}, pictures {size} wide)", flush=True)
-    model = YOLO(str(detector))
+    # The Colab base model may not be in the models folder yet: then Ultralytics fetches it by its name.
+    model = YOLO(str(detector) if detector.exists() else detector.name)
     numbers = class_numbers(model.names)
     unknown = [kind for kind, number in numbers.items() if number is None]
     if unknown:
         print(f"NOTE: the model {detector.name} has no class for {', '.join(unknown)}, so those boxes stay empty.", flush=True)
     # The model's first run is slow. Do it once on a black picture so the speed shown is honest.
     model(np.zeros((360, 640, 3), np.uint8), imgsz=size, verbose=False, device=device)
+    tiler = None
+    if config.on_colab() and config.COLAB_TILED_BALL:
+        import tiled_ball            # Colab only: the laptop never imports sahi
+        tiler = tiled_ball.Tiler(str(detector) if detector.exists() else detector.name, device, DETECT_CONF)
+        print(f"Also looking for the ball in {tiled_ball.TILE}-pixel tiles ({int(tiled_ball.OVERLAP * 100)}% overlap).", flush=True)
     player_tracker = make_tracker(tracked_fps)
     ref_tracker = make_tracker(tracked_fps)
     player_ids, ref_ids = {}, {}
@@ -345,6 +379,8 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
             break
 
         found = detect(model, frame, numbers, device, size)
+        if tiler is not None:
+            found["Ball"] = tiler.add_balls(frame, found["Ball"])
         record = {
             "frame": frame_index,
             "players": track(player_tracker, *found["Player"], player_ids, state),
@@ -381,6 +417,8 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
 
     close_part()
     cap.release()
+    if tiler is not None:
+        tiled_ball.report(video, tiler)
     seconds = time.time() - started
     if done:
         print(f"Processed {done} frames in {nice_time(seconds)} ({done / seconds:.2f} frames/sec).")
@@ -417,7 +455,7 @@ def join_parts(video, stride, parts):
         "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
         "frame_count": int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
         "stride": stride,
-        "model": config.detector_path().name,
+        "model": detector_for_run().name,
         "frames": [record for part in parts for record in part["frames"]],
     }
     cap.release()
@@ -503,15 +541,16 @@ def print_summary(tracks):
     print(f"  Ball box reported in: {100 * with_ball / len(frames):.0f}% of frames (often wrong - do not trust)")
 
 
-def run(video, stride=config.FRAME_STRIDE, max_frames=None, make_video=True, resume=False, start_again=False):
+def run(video, stride=config.FRAME_STRIDE, max_frames=None, make_video=True, resume=False, start_again=False, imgsz=None):
     """Do the whole step for one video. Returns the tracks (as in tracks.json).
 
     resume=True continues unfinished work. start_again=True allows a video whose
     detection is already finished to be done again from the first frame.
+    imgsz: the picture width for the model (None: the model's card, else 640).
     """
     source = config.require_video(video)
-    detector = config.detector_path()
-    if not detector.exists():
+    detector = detector_for_run()
+    if not detector.exists() and not config.on_colab():
         sys.exit(f"Cannot find the model {detector}\nIs the models folder in place? (See README.md.) If the dashboard's "
                  "Settings name a model that was deleted, choose another one there.")
     check_video_opens(source)       # before the slow model load, not after it
@@ -553,7 +592,7 @@ def run(video, stride=config.FRAME_STRIDE, max_frames=None, make_video=True, res
     old_int = signal.signal(signal.SIGINT, request_stop)
     old_term = signal.signal(signal.SIGTERM, request_stop)
     try:
-        finished = process_video(video, stride, max_frames, make_video, start_frame, next_id, part_count)
+        finished = process_video(video, stride, max_frames, make_video, start_frame, next_id, part_count, imgsz)
     finally:
         signal.signal(signal.SIGINT, old_int)
         signal.signal(signal.SIGTERM, old_term)
@@ -597,4 +636,4 @@ def run(video, stride=config.FRAME_STRIDE, max_frames=None, make_video=True, res
 
 if __name__ == "__main__":
     args = parse_args()
-    run(args.video, args.stride, args.max_frames, not args.no_video, args.resume, args.start_again)
+    run(args.video, args.stride, args.max_frames, not args.no_video, args.resume, args.start_again, args.imgsz)

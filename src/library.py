@@ -92,8 +92,11 @@ def play_types_file():
 
 _read_cache = {}          # path -> (mtime_ns, size, contents): the result files are read once per change, not per screen
 
-def read_file(path, default):
+def read_file(path, default, own_copy=True):
     """A JSON file, or `default` when it is missing. A damaged file is a Problem, not a crash.
+
+    own_copy=False hands back the copy kept in memory itself, for a caller that only LOOKS at it and never changes
+    it or passes it on (copying a big teams.json or stats.json for every game on a screen was most of Home's wait).
 
     Kept in memory until the file changes (its time or size): a season screen asks for the same teams.json
     and stats.json many times over, and on this laptop every read of them was showing."""
@@ -104,7 +107,7 @@ def read_file(path, default):
     key, stamp = str(path), (stat.st_mtime_ns, stat.st_size)
     cached = _read_cache.get(key)
     if cached and cached[0] == stamp:
-        return copy.deepcopy(cached[1])
+        return copy.deepcopy(cached[1]) if own_copy else cached[1]
     try:
         contents = config.load_json(path)
     except SystemExit as stop:
@@ -112,7 +115,7 @@ def read_file(path, default):
     if len(_read_cache) > 200:
         _read_cache.clear()
     _read_cache[key] = (stamp, contents)
-    return copy.deepcopy(contents)
+    return copy.deepcopy(contents) if own_copy else contents
 
 
 def write_file(path, data):
@@ -984,7 +987,7 @@ def schedule_rows(season_id):
 
 def team_labels(stem):
     """The two colour labels of a game ("<colour>", "<colour>"), as teams.json names them; [] before the teams stage."""
-    teams = read_file(config.DATA_DIR / stem / "teams.json", {})
+    teams = read_file(config.DATA_DIR / stem / "teams.json", {}, own_copy=False)
     if not isinstance(teams, dict) or "teams" not in teams:
         return []
     return [teams["teams"][key]["label"] for key in ("0", "1") if key in teams["teams"]]
@@ -992,7 +995,7 @@ def team_labels(stem):
 
 def team_colours(stem):
     """The two jersey colours as "#rrggbb", in the order of team_labels (for drawing)."""
-    teams = read_file(config.DATA_DIR / stem / "teams.json", {})
+    teams = read_file(config.DATA_DIR / stem / "teams.json", {}, own_copy=False)
     if not isinstance(teams, dict) or "teams" not in teams:
         return []
     return [dash_common.hex_colour(teams["teams"][key]["color_bgr"]) for key in ("0", "1") if key in teams["teams"]]
@@ -1000,8 +1003,8 @@ def team_colours(stem):
 
 def jersey_numbers(stem):
     """{label: set of jersey numbers read on that team}, from teams.json and jerseys.json."""
-    teams = read_file(config.DATA_DIR / stem / "teams.json", {})
-    jerseys = read_file(config.DATA_DIR / stem / "jerseys.json", {})
+    teams = read_file(config.DATA_DIR / stem / "teams.json", {}, own_copy=False)
+    jerseys = read_file(config.DATA_DIR / stem / "jerseys.json", {}, own_copy=False)
     labels = team_labels(stem)
     numbers = {label: set() for label in labels}
     if not labels or not isinstance(jerseys, dict):
@@ -1065,6 +1068,12 @@ def stats_of(stem):
     return saved if isinstance(saved, dict) and "players" in saved else {}
 
 
+def has_stats(stem):
+    """True once stats.json has players (the same test as bool(stats_of(stem)), without copying the file)."""
+    saved = read_file(config.DATA_DIR / stem / "stats.json", {}, own_copy=False)
+    return isinstance(saved, dict) and bool(saved) and "players" in saved
+
+
 def court_of(stem):
     """{"length_ft", "width_ft", "lane_ft", "free_throw_ft", "three_point_ft"} of the game's court."""
     return shots.court_size(f"clips/{stem}").as_dict()
@@ -1103,6 +1112,15 @@ def jersey_votes(stem):
     jerseys = read_file(config.DATA_DIR / stem / "jerseys.json", {})
     tracks = jerseys.get("tracks") if isinstance(jerseys, dict) and isinstance(jerseys.get("tracks"), dict) else {}
     return {str(key): (entry.get("votes") or {}) for key, entry in tracks.items() if isinstance(entry, dict)}
+
+
+def jersey_readers(stem):
+    """{tracking id: "digits model" | "OCR"}: which reader gave each id its number (jersey_id.py); older
+    jerseys.json files say nothing, and those ids are left out."""
+    jerseys = read_file(config.DATA_DIR / stem / "jerseys.json", {})
+    tracks = jerseys.get("tracks") if isinstance(jerseys, dict) and isinstance(jerseys.get("tracks"), dict) else {}
+    return {str(key): entry["reader"] for key, entry in tracks.items()
+            if isinstance(entry, dict) and entry.get("number") and entry.get("reader")}
 
 
 def roster_map(stem, label, names, merges, rows_numbers):
@@ -1189,9 +1207,11 @@ def player_rows(stem, label, names, merges=None, with_unmatched=False):
                 row["paint_pct"] = round(((row["paint_pct"] or 0) * seen_before + stat["paint_pct"] * mine) / (seen_before + mine)) if (seen_before + mine) else stat["paint_pct"]
             row["two_places"] = row["two_places"] or bool(stat.get("two_places_frames"))
             row["tracking_ids"] += stat.get("tracking_ids", [])
+    readers = jersey_readers(stem)
     rows = []
     for row in folded.values():
         shots_here = row.pop("shots")
+        row["read_by"] = sorted({readers[str(track_id)] for track_id in row["tracking_ids"] if str(track_id) in readers})
         rows.append(dict(score_tiles(shots_here), **row))
     if not with_unmatched:
         rows = [row for row in rows if not row["unmatched"]]
@@ -1305,7 +1325,8 @@ def season_players(rows, names, merges=None, with_unmatched=False):
 
     Each: {"number", "name", "games" (games the number was seen or shot in), "points", "points_per_game",
     "field_goals", "threes", "free_throws" ({made, tried, pct}), "seen_s", "distance_ft", "distance_per_game_ft",
-    "unmatched" (a number no roster player explains; only with with_unmatched), "read_as"}.
+    "unmatched" (a number no roster player explains; only with with_unmatched), "read_as", "read_by" (which
+    readers found the number: "digits model", "OCR")}.
     merges: the season roster's merges (see player_rows).
     """
     totals = {}
@@ -1318,7 +1339,8 @@ def season_players(rows, names, merges=None, with_unmatched=False):
             total = totals.setdefault(player["number"], {
                 "number": player["number"], "name": player["name"], "games": 0, "points": 0, "seen_s": 0.0, "distance_ft": 0.0,
                 "field_goals": {"made": 0, "tried": 0}, "threes": {"made": 0, "tried": 0}, "free_throws": {"made": 0, "tried": 0},
-                "unmatched": player["unmatched"], "read_as": []})
+                "unmatched": player["unmatched"], "read_as": [], "read_by": []})
+            total["read_by"] = sorted(set(total["read_by"]) | set(player.get("read_by", [])))
             total["read_as"] = sorted(set(total["read_as"]) | set(player.get("read_as", [])), key=lambda n: int(n) if n.isdigit() else 0)
             total["games"] += 1
             total["points"] += player["points"]
@@ -1364,7 +1386,7 @@ def leaders_of(players):
     return leaders
 
 
-def season_summary(season_id):
+def season_summary(season_id, leave_out=()):
     """Everything the Season page shows (UNASSIGNED for the games in no season).
 
     {"season": {"id", "name", "start", "current", "roster"}, "games": [game_row...] oldest first (the videos),
@@ -1376,8 +1398,11 @@ def season_summary(season_id):
      "shots": {"count", "marks" (folded, for the season shot map), "court", "shares": area_shares},
      "players": season_players (the Players page), "leaders": leaders_of,
      "provisional": True when any game's court was marked with stand-in clicks}
+
+    leave_out: stems of games not to count at all (Stats > Season totals leaves out the games with early stats).
     """
     seasons = load_seasons()["seasons"]
+    leave_out = set(leave_out or ())
     if season_id == UNASSIGNED:
         season = {"id": UNASSIGNED, "name": "Unassigned", "start": "", "current": False, "roster": {"name": "", "players": {}},
                   "schedule": []}
@@ -1385,8 +1410,10 @@ def season_summary(season_id):
     else:
         season = dict(season_or_problem(seasons, season_id), id=season_id)
         names = season["roster"]["players"]
-    rows = [game_row(game) for game in games_in(season_id=season_id)]
+    rows = [game_row(game) for game in games_in(season_id=season_id) if game["name"] not in leave_out]
     schedule = schedule_rows(season_id)          # the fixtures, with the videos' rows where linked
+    if leave_out:
+        schedule = [row for row in schedule if row.get("stem") not in leave_out]
     our_shots, marks = [], []
     for row in rows:
         who = sides(row["stem"])

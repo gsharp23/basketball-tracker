@@ -1,6 +1,11 @@
 """Step 5, Reviewed: the Camera screen's review state of one game, kept in data/<stem>/review.json.
 
-    {"accepted": [shot ids the coach accepted on Camera], "updated": "..."}
+    {"accepted": [shot ids the coach accepted on Camera], "updated": "...",
+     "suggestions": {"shot:3": {"action": "accepted" | "rejected", "at": "...", "shot_id": 12, ...}}}
+
+"suggestions" is what the coach did with each of the models' suggestions (suggestions.py: the shots the ball track
+proposes and, later, the made/miss calls and the turnovers and assists from tracking). A rejected one stays here, so
+it is never suggested again and the misses of a model can be counted.
 
 A shot the coach tagged himself (source "coach", on the Tag screen) counts as accepted: he made it. A shot from
 anywhere else (the model's suggestions, once the shot proposer is wired in) waits in the queue until accepted,
@@ -8,7 +13,8 @@ fixed (Fix opens the Tag screen, which saves it as the coach's) or rejected (del
 When the queue is empty the coach marks the game reviewed: data/<stem>/review_done.json, the file pipeline.py
 reads for step 5. Marking it again is allowed; un-marking deletes the file.
 
-    state(stem, shots)          {"accepted": [...], "pending": [...ids], "done": bool, "done_at", "counts": {...}}
+    state(stem, shots)          {"accepted": [...], "pending": [...ids], "done": bool, "done_at", "counts": {...},
+                                 "suggestions": [the models' suggestions still waiting, least sure first]}
     accept(stem, shot_id)       / unaccept(stem, shot_id)
     set_done(stem, done, shots) raises Problem while shots are pending
 """
@@ -53,7 +59,14 @@ def write_json(path, value):
 def load(stem):
     record = read_json(folder(stem) / RECORD, {})
     accepted = record.get("accepted") if isinstance(record.get("accepted"), list) else []
-    return {"accepted": sorted({int(i) for i in accepted if str(i).lstrip("-").isdigit()}), "updated": record.get("updated")}
+    done = record.get("suggestions") if isinstance(record.get("suggestions"), dict) else {}
+    return {"accepted": sorted({int(i) for i in accepted if str(i).lstrip("-").isdigit()}), "updated": record.get("updated"),
+            "suggestions": done}
+
+
+def save(stem, record):
+    write_json(folder(stem) / RECORD, {"accepted": sorted(record["accepted"]), "updated": now_text(),
+                                       "suggestions": record.get("suggestions") or {}})
 
 
 def is_accepted(shot, accepted):
@@ -61,14 +74,20 @@ def is_accepted(shot, accepted):
 
 
 def state(stem, shots):
+    import suggestions              # here, not at the top: suggestions.py uses this file
     record = load(stem)
     pending = [shot["id"] for shot in shots if not is_accepted(shot, record["accepted"])]
+    waiting = suggestions.waiting(stem, record["suggestions"])
     flag = folder(stem) / DONE
     done = read_json(flag, {}) if flag.is_file() else None
     made = sum(1 for shot in shots if shot.get("made"))
     return {"accepted": [shot["id"] for shot in shots if is_accepted(shot, record["accepted"])], "pending": pending,
             "done": done is not None, "done_at": done.get("reviewed") if done else None,
-            "counts": {"shots": len(shots), "made": made, "missed": len(shots) - made, "pending": len(pending)}}
+            "counts": {"shots": len(shots), "made": made, "missed": len(shots) - made, "pending": len(pending),
+                       "suggestions": len(waiting),
+                       "suggestions_accepted": sum(1 for d in record["suggestions"].values() if d.get("action") == "accepted"),
+                       "suggestions_rejected": sum(1 for d in record["suggestions"].values() if d.get("action") == "rejected")},
+            "suggestions": waiting}
 
 
 def accept(stem, shot_id, on=True):
@@ -78,7 +97,8 @@ def accept(stem, shot_id, on=True):
         ids.add(int(shot_id))
     else:
         ids.discard(int(shot_id))
-    write_json(folder(stem) / RECORD, {"accepted": sorted(ids), "updated": now_text()})
+    record["accepted"] = sorted(ids)
+    save(stem, record)
     return sorted(ids)
 
 
@@ -92,5 +112,9 @@ def set_done(stem, done, shots):
     if current["pending"]:
         count = len(current["pending"])
         raise Problem(f"{count} shot{'s are' if count != 1 else ' is'} still waiting: accept, fix or reject {'them' if count != 1 else 'it'} first.")
+    if current["suggestions"]:
+        count = len(current["suggestions"])
+        raise Problem(f"{count} suggestion{'s are' if count != 1 else ' is'} still waiting: accept or reject "
+                      f"{'them' if count != 1 else 'it'} first (Reject the rest clears them all).")
     write_json(path, {"reviewed": now_text(), "shots": current["counts"]["shots"], "made": current["counts"]["made"]})
     return state(stem, shots)

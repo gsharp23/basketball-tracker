@@ -40,6 +40,7 @@ import library
 
 RECORD = "download.json"
 SWEEP_SECONDS = 60
+CHECK_STALE_SECONDS = 120      # Home says "Clips folder last checked 3 min ago" once the last look is older than this
 PERCENT = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%")
 TOTAL = re.compile(r"(?:content-length|total)\D{0,4}(\d{6,})", re.I)
 PLACEHOLDERS = ("{opponent}", "{date}", "{dest}", "{stem}")
@@ -100,6 +101,19 @@ def destination(stem):
 
 
 _index = (None, {})     # (what the folders looked like, {stem: (video, size)}): the clips folder is on a slow drive
+_checked_at = None      # time.time() of the last link_new_videos pass that could read the clips folder
+
+
+def checked():
+    """When the clips folder was last looked at for new videos (the minute sweep, or Refresh in Settings > Add a game):
+    {"seconds_ago": int or None (never yet), "stale": True when older than CHECK_STALE_SECONDS or never, "words"}.
+    Reads nothing on the drive, so Home never waits on it."""
+    if _checked_at is None:
+        return {"seconds_ago": None, "stale": True, "words": "Clips folder not checked yet"}
+    ago = max(0, int(time.time() - _checked_at))
+    minutes = round(ago / 60)
+    when = "just now" if ago < 60 else f"{minutes} min ago" if minutes < 60 else f"{round(ago / 3600)} h ago"
+    return {"seconds_ago": ago, "stale": ago > CHECK_STALE_SECONDS, "words": f"Clips folder last checked {when}"}
 
 
 def folders_signature():
@@ -120,7 +134,7 @@ def video_index():
     """{stem: ("clips/...", size)} for every video in the clips folder, read again only when a folder changed: a page
     that asks about forty games (or the Home poll every 2 seconds) reads the folder once, not forty times."""
     global _index
-    signature = folders_signature()
+    signature = dash_common.noted(("folders_signature", str(config.CLIPS_DIR)), folders_signature)
     if signature is None:
         return {}
     seen, found = _index
@@ -434,12 +448,17 @@ def link_new_videos():
     matches a game on a season's schedule (same day, same opponent, no video yet) is linked to it at once
     (library.update_fixture), which fills the game's info: the game is then at Mark the court with no button
     pressed. A file that matches nothing stays a "new video" for the one-click add. Returns [(stem, season_id,
-    fixture_id)] linked."""
+    fixture_id)] linked.
+    It reads the clips folder (a slow drive that may be asleep), so it runs only in the minute sweep thread and when
+    Refresh is pressed in Settings > Add a game, never inside a page's answer (pipeline.home)."""
+    global _checked_at
     linked = []
     try:
         stems = unclaimed_videos()
     except OSError:
         return linked
+    if config.CLIPS_DIR.is_dir():
+        _checked_at = time.time()
     if not stems:
         return linked
     try:

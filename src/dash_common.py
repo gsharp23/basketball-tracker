@@ -33,6 +33,7 @@ What is in here
 Privacy: the school's name, logo and colours are read from the branding folder in the
 data folder while the program runs. They must never be written into this code.
 """
+import contextvars
 import json
 import os
 import re
@@ -254,7 +255,56 @@ def _videos_in(folder):
         return []
 
 
+# One page request asks "which videos are there?" dozens of times (once per game, per helper). The clips folder is
+# on a slow drive, so inside one request the folder is read once: the server opens a fresh note per request
+# (one_look, used by dashboard.py) and _scan_videos keeps its answer there. Outside a request (the command line,
+# the minute sweep, the tests) nothing is kept and every call reads the folder, as before.
+_request_notes = contextvars.ContextVar("hoops_request_notes", default=None)
+
+
+class one_look:
+    """with one_look(): ... everything inside reads the clips folder once. A change to the folder made inside is seen
+    after forget_look()."""
+
+    def __enter__(self):
+        self.token = _request_notes.set({})
+        return self
+
+    def __exit__(self, *problem):
+        _request_notes.reset(self.token)
+
+
+def noted(key, make):
+    """make()'s answer, worked out once per page request (see one_look); outside a request, every time."""
+    notes = _request_notes.get()
+    if notes is None:
+        return make()
+    if key not in notes:
+        notes[key] = make()
+    return notes[key]
+
+
+def forget_look():
+    """Read the clips folder again on the next ask (after this request added, moved or removed a video)."""
+    notes = _request_notes.get()
+    if notes is not None:
+        notes.clear()
+
+
 def _scan_videos():
+    """(the video files, the warnings): the clips folder and one level of folders inside it. Inside a page request
+    the folder is read once (see one_look); the lists handed back are fresh copies each time."""
+    notes = _request_notes.get()
+    if notes is None:
+        return _scan_videos_now()
+    key = ("scan", str(config.CLIPS_DIR))
+    if key not in notes:
+        notes[key] = _scan_videos_now()
+    found, warnings = notes[key]
+    return list(found), list(warnings)
+
+
+def _scan_videos_now():
     """(the video files, the warnings): the clips folder and one level of folders inside it.
 
     A game is known by its file name without the extension (data/<stem>, outputs/<stem>), so two

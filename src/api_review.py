@@ -5,12 +5,15 @@ are the Tag screen's own routes (/api/tag/{stem}/setup, /shots, PUT and DELETE /
     GET  /api/review/{stem}                 review.state(): accepted, pending, done, counts
     POST /api/review/{stem}/accept          body {"id", "on": true|false}
     POST /api/review/{stem}/done            body {"done": true|false}: the game is reviewed (step 5) or not
+    POST /api/review/{stem}/suggestion      body {"key": "shot:3", "action": "accept"|"reject"|"reject_rest",
+                                                  "made": true|false (optional)}: a model's suggestion (suggestions.py)
 """
 from fastapi import APIRouter, HTTPException
 
 import api_tag
 import review
 import shots
+import suggestions
 
 router = APIRouter(prefix="/api/review")
 
@@ -44,3 +47,15 @@ def done(stem: str, body: dict):
         return review.set_done(stem, body.get("done", True) is not False, game_shots(stem))
     except review.Problem as problem:
         raise HTTPException(400, str(problem))
+
+
+@router.post("/{stem}/suggestion")
+def suggestion(stem: str, body: dict):
+    video = api_tag.need_video(stem)
+    made = body.get("made")
+    try:
+        suggestions.act(stem, video, str(body.get("key") or ""), str(body.get("action") or ""),
+                        None if made is None else bool(made))
+    except review.Problem as problem:
+        raise HTTPException(400, str(problem))
+    return review.state(stem, game_shots(stem))

@@ -11,6 +11,18 @@ What you do on the page
     10 to 14 in total is ideal. A landmark hidden in one picture can be clicked in another.
     Use the basketball lines, not the lines of another sport such as volleyball.
 
+"Suggest the landmarks" (item 11, once a court landmark model is in models/, see court_suggest.py): the model
+    places the points it is sure of on every reference picture. Your own clicks stay as they are. Move any point
+    that is off by choosing it in the list and clicking again, then press "Save and close" as usual.
+    court_calibration.json says "court_source": "model" or "clicks".
+
+The court's size comes from the clicks
+    The size chosen in step 1 is a starting guess. "Save and close" measures the court from the clicks first
+    (court_fit.py) and uses the measured size when the clicks agree with it clearly better; the message says what
+    was measured and what was kept as chosen. Half the gym is enough: the end in view gives the width and the
+    markings, and the half-court line gives the length (twice the distance from the baseline). The free-throw line
+    (19 ft from the baseline) is the ruler along the court, so click it. Untick the box to keep the size chosen.
+
 What happens with the clicks
     Every click is carried into the "main" reference picture, and ONE court matrix is
     solved from all of them together (court_mapper.solve_court). The table shows how far
@@ -42,6 +54,7 @@ import config
 import court_fit
 import court_mapper
 import court_model
+import court_suggest
 import gyms
 
 DIAGRAM_PX_PER_FT = 10
@@ -179,10 +192,12 @@ def save(video, setup, landmarks, provisional=False):
     calibration = {
         "court": court,
         "landmarks": [{"name": mark["name"], "view": mark["view"], "px": mark["px"],
-                       "court_ft": model[mark["name"]]["court_ft"], "error_ft": error}
+                       "court_ft": model[mark["name"]]["court_ft"], "error_ft": error,
+                       "source": mark.get("source") or court_suggest.SOURCE_CLICKS}
                       for mark, error in zip(landmarks, fit["errors_ft"])],
         "fit": {"count": len(landmarks), "rms_ft": fit["rms_ft"], "max_ft": fit["max_ft"]},
         "warnings": fit["warnings"],
+        "court_source": court_suggest.source_of(landmarks),
     }
     if provisional:
         calibration["provisional"] = True
@@ -357,15 +372,69 @@ def save_gym_session(session, name):
                             "offers it for the next video from there.")
 
 
-def save_session(session):
-    """ "Save and close" was pressed. Saving is refused, with the reason, if there is no court yet."""
+def suggest_session(session, reader=None, pictures=None):
+    """ "Suggest the landmarks": the court landmark model places the points it is sure of on every reference
+    picture. The coach's own clicks are kept."""
     session["zoom"] = None
+    if reader is None:
+        path = court_suggest.model_path()
+        if path is None:
+            return refresh(session, "There is no court landmark model yet. Train colab/train_court_keypoints.ipynb, "
+                                    "bring the model back on the Models screen, then try again. Clicking works as before.")
+        reader = court_suggest.Reader(path)
+    if pictures is None:
+        pictures = {view["frame"]: court_mapper.load_view_picture(session["video"], view) for view in session["setup"]["views"]}
+    try:
+        suggested = court_suggest.suggest(session["setup"], pictures, reader)
+    except Exception as problem:              # a model that will not load or run: the clicks still work
+        return refresh(session, f"The court landmark model did not run ({problem}). Click the landmarks instead.")
+    added = court_suggest.merge(session["landmarks"], suggested)
+    if not added:
+        return refresh(session, "The model was not sure of any more points. Click the landmarks yourself.")
+    return refresh(session, f"The model placed {added} point{'s' if added != 1 else ''}. Check each picture: choose any "
+                            "point that is off in the list and click it again, then press \"Save and close\".")
+
+
+# Saving measures the court by itself when that makes the clicks agree this much better (typical error, feet) and the
+# measured court fits well. Smaller gains are click noise, not a different gym.
+AUTO_MEASURE_GAIN_FT = 0.1
+AUTO_MEASURE_GOOD_FT = 1.0
+
+
+def measure_for_save(session):
+    """The measured court to save with, and its words, when the clicks say the gym is not the size chosen; else
+    (None, ""). The court is measured from what is in view: one end and the half-court line are enough
+    (court_fit.py). Nothing is changed here."""
+    try:
+        found = court_fit.measure(session["setup"], session["landmarks"])
+    except ValueError:
+        return None, ""
+    now = session["setup"]["court"]
+    same = all(float(found["court"][key]) == float(court_model.court_from(now).as_dict()[key]) for key in court_model.court_from(now).as_dict())
+    if same or found["rms_ft"] > AUTO_MEASURE_GOOD_FT or found["before_rms_ft"] - found["rms_ft"] < AUTO_MEASURE_GAIN_FT:
+        return None, ""
+    return found["court"], found["words"]
+
+
+def save_session(session, measure=True):
+    """ "Save and close" was pressed. Saving is refused, with the reason, if there is no court yet.
+    measure: the court's size is taken from the clicks first when they say the gym is not the size chosen (the tick
+    box "Measure the court from my clicks when saving"); the message says what was measured and what was kept."""
+    session["zoom"] = None
+    words = ""
+    if measure:
+        court, words = measure_for_save(session)
+        if court:
+            session["setup"]["court"] = dict(court)
+            config.save_json(config.data_dir(session["video"]) / "court_setup.json", session["setup"], indent=1)
+            court_mapper.forget(session["video"])
     try:
         save(session["video"], session["setup"], session["landmarks"])
     except ValueError as problem:
         return refresh(session, f"NOT saved. {problem}")
     session["saved"] = True
-    return refresh(session, "Saved. You can close this browser tab and go back to the terminal.")
+    return refresh(session, "Saved. " + (f"The court was measured: {gyms.court_words(session['setup']['court'])}. {words} " if words else "")
+                   + "You can close this browser tab and go back to the terminal.")
 
 
 # ---------------------------------------------------------------- the page
@@ -396,8 +465,11 @@ def open_page(video, setup, landmarks):
     def on_remove(name):
         return remove(session, name)
 
-    def on_save():
-        result = save_session(session)
+    def on_suggest():
+        return suggest_session(session)
+
+    def on_save(measure=True):
+        result = save_session(session, measure is not False)
         if session["saved"]:
             done.set()
         return result
@@ -432,11 +504,15 @@ def open_page(video, setup, landmarks):
             enlarged = gr.Image(None, label="Enlarged: click exactly on the landmark", interactive=False,
                                 format="jpeg", buttons=[])
         with gr.Row():
+            suggest_button = gr.Button("Suggest the landmarks")
             undo_button = gr.Button("Undo last click")
             remove_button = gr.Button("Remove the chosen landmark from this picture")
             save_button = gr.Button("Save and close", variant="primary")
-        gr.Markdown("### Is this gym a different size? With 4+ landmarks at each end and a centre point, the tool can "
-                    "measure the court from your clicks (length, width, the lane, the lines).")
+        gr.Markdown("### The court is measured from your clicks. Half the gym is enough: click 4+ landmarks at the end "
+                    "you can see (include the free-throw line and a corner) and two on the half-court line. The length "
+                    "is twice the distance from the baseline to the half-court line. Saving does this by itself; the "
+                    "button shows the result first.")
+        auto_measure = gr.Checkbox(True, label="Measure the court from my clicks when saving (untick to keep the size chosen)")
         with gr.Row():
             measure_button = gr.Button("Measure the court from my clicks")
             use_button = gr.Button("Use the measured size")
@@ -452,9 +528,10 @@ def open_page(video, setup, landmarks):
         view_box.input(on_view, view_box, outputs)
         picture.select(on_picture, None, outputs)
         enlarged.select(on_enlarged, landmark_box, outputs)
+        suggest_button.click(on_suggest, None, outputs)
         undo_button.click(on_undo, None, outputs)
         remove_button.click(on_remove, landmark_box, outputs)
-        shown = click_tools.close_tab_after(save_button.click(on_save, None, outputs), done, gr)
+        shown = click_tools.close_tab_after(save_button.click(on_save, auto_measure, outputs), done, gr)
         measure_button.click(on_measure, None, outputs)
         use_button.click(on_use_measured, None, outputs)
         gym_button.click(on_save_gym, gym_name, outputs)
@@ -485,7 +562,8 @@ def run(video=config.DEFAULT_VIDEO, answers=None):
         if saved.get("provisional"):
             print("The saved landmarks are provisional (not clicked by you), so the page starts empty.")
         else:
-            landmarks = [{"name": mark["name"], "view": mark["view"], "px": mark["px"]}
+            landmarks = [dict({"name": mark["name"], "view": mark["view"], "px": mark["px"]},
+                              **({"source": mark["source"]} if mark.get("source") else {}))
                          for mark in saved["landmarks"] if mark["view"] in views]
             print(f"Starting from the {len(landmarks)} landmarks saved before.")
     if not open_page(video, setup, landmarks):

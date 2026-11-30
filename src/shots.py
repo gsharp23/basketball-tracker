@@ -39,8 +39,9 @@ data/<video>/shots.json
         "position_frame"  the frame that position was read at
         "worth"           1, 2 or 3: the points it counts if made
         "worth_from"      "position" (worked out), "coach" (chosen by hand) or "free throw"
-        "source"          "coach" for a hand-tagged shot. A later automatic shot detector
-                          can write the same file with its own word here.
+        "source"          "coach" for a hand-tagged shot, "model" for a shot the ball track
+                          suggested and the coach accepted on Camera; such a shot also has
+                          "suggested_by" ("ball_track") and "confidence" (0 to 1)
 data/<video>/shots_undo.json     the file as it was before the last change, for undo
 outputs/<video>/scoring_heat_map_<team>.png     where each team's points came from
 
@@ -485,20 +486,24 @@ def place(shot, moments, teams):
     shot["x_ft"], shot["y_ft"], shot["position_frame"] = found if found else (None, None, None)
 
 
-def add_shot(video, index, team, number, made, kind="field goal", worth=None, period="1", tag=None):
+def add_shot(video, index, team, number, made, kind="field goal", worth=None, period="1", tag=None,
+             source="coach", extra=None):
     """Record one shot and return it.
 
     index    the look (moment) the shot was taken at
     team     the shooter's team label; number: jersey number, or None/"" when not known
     tag      the player tag picked in the picture, or None when team and number were typed
     worth    2 or 3 to overrule the tool, None to work it out from the position
+    source   "coach", or "model" for a model's suggestion the coach accepted on Camera (suggestions.py)
+    extra    more fields kept on the shot, like {"suggested_by": "ball_track", "confidence": 0.8}
     """
     moments, teams = load_moments(video), load_teams(video)
     frame = moments["frames"][index]
     shot = {"id": None, "time_s": round(frame / moments["fps"], 2), "frame": frame, "period": str(period),
             "team": team, "number": clean_number(number), "tag": tag, "kind": kind, "made": bool(made),
             "x_ft": None, "y_ft": None, "position_frame": None,
-            "worth": worth, "worth_from": "coach" if worth else "position", "source": "coach"}
+            "worth": worth, "worth_from": "coach" if worth else "position", "source": source}
+    shot.update(extra or {})
     check_shooter(shot, teams)
     place(shot, moments, teams)
     data = load_shots(video)

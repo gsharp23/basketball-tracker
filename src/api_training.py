@@ -15,10 +15,24 @@ game and frame number, as in labels.json: /api/training/frame/test/123.
     GET  /api/training/queue?mode=&game=   the unchecked pictures in the order to check them (hard | order | unsure)
     GET  /api/training/frame/{game}/{frame}      one picture: its record, picture URL, neighbours for the filmstrip
     PUT  /api/training/frame/{game}/{frame}      body {"status", "boxes"}: the coach's answer (fast: no picture work)
+    GET  /api/training/jersey-crops         how many jersey crops an export would write: {"crops", "numbers", "words"}
+    POST /api/training/court-keypoints      export the clicked court landmarks for colab/train_court_keypoints.ipynb
+    POST /api/training/jersey-public        {"folder"} import a public jersey-number dataset the coach downloaded
+                                           (item 11) into data/jersey_public/; the next export zips it in under public/
+    POST /api/training/jersey-crops         export them (jersey_crops.py) and, when Drive is connected, put
+                                           jersey_crops.zip in its training/ folder for colab/train_jerseys.ipynb
+    POST /api/training/net-crops            the rim crops of the reviewed shots (shot_outcome.py) and, when Drive is
+                                           connected, net_crops.zip in its training/ folder (train_net_classifier.ipynb)
+    GET  /api/training/label-assist         Label assist on Colab: {"waiting" (pictures without first boxes), "back"
+                                           (label files Colab wrote), "drive", "message"}
+    POST /api/training/label-assist/send    copy the waiting pictures to Drive's label_assist/ (label_assist_colab.py)
+    POST /api/training/label-assist/bring   import the boxes colab/auto_label.ipynb wrote, as unconfirmed first boxes
 
 The picking job runs as a separate program (training_data.py) through the shared job routes, under the
 heavy lock, because it loads the detector: GET /api/jobs/pick_frames says how far it is.
 """
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException
 
 import config
@@ -26,6 +40,8 @@ import dash_common
 import detection_check
 import library
 import main as pipeline      # only for windows_path()
+import jersey_crops
+import label_assist_colab
 import training_data as td
 
 router = APIRouter(prefix="/api/training")
@@ -82,7 +98,7 @@ def short_record(record):
     return {"game": record["game"], "frame": record["frame"], "time": record.get("time"), "status": record["status"],
             "conditions": record["conditions"], "queue_reason": record["queue_reason"],
             "boxes": len(record["boxes"]),
-            "model_boxes": sum(1 for box in record["boxes"] if box.get("source") == "model")}
+            "model_boxes": sum(1 for box in record["boxes"] if td.is_model_box(box))}
 
 
 def job_state():
@@ -318,9 +334,11 @@ def frame(game: str, frame: int):
         full, small = picture_url(game, other["frame"])
         neighbours.append({"game": game, "frame": other["frame"], "status": other["status"], "thumb": small or full,
                            "current": other["frame"] == frame})
+    import training_versions as tv
+    in_test_set = td.frame_key(game, frame) in set(tv.load_project()["test_set"] or [])
     return {"record": record, "url": url, "thumb": thumb, "words": game_words(game),
             "condition_words": td.condition_words(record["conditions"]), "reason_words": reason_words(record["queue_reason"]),
-            "neighbours": neighbours, "index": index, "count": len(same_game)}
+            "neighbours": neighbours, "index": index, "count": len(same_game), "test_set": in_test_set}
 
 
 @router.put("/frame/{game}/{frame}")
@@ -336,3 +354,138 @@ def answer(game: str, frame: int, body: dict):
     except OSError as problem:
         raise HTTPException(503, f"The answer could not be saved ({problem}). Check the data folder and try again.")
     return {"record": record, "counts": td.status_counts(td.records_of(labels))}
+
+
+@router.get("/jersey-crops")
+def jersey_crops_count():
+    try:
+        found = jersey_crops.count()
+        public = jersey_crops.public_count()
+        if public:
+            found["words"] += f" (plus {public:,} public crops)"
+        found["public"] = public
+        return found
+    except (jersey_crops.Problem, td.Problem) as problem:
+        raise HTTPException(400, str(problem))
+
+
+@router.post("/jersey-public")
+def jersey_public_import(body: dict):
+    folder = str(body.get("folder") or "").strip().strip('"')
+    if not folder:
+        raise HTTPException(400, "Type the folder you unzipped the public jersey dataset into.")
+    try:
+        found = jersey_crops.import_public(jersey_crops.local_folder(folder))
+    except (jersey_crops.Problem, td.Problem, OSError) as problem:
+        raise HTTPException(400, str(problem))
+    found["words"] += ". Press Export jersey crops to put them in the zip for Colab."
+    return found
+
+
+@router.post("/jersey-crops")
+def jersey_crops_export():
+    import api_models
+    try:
+        found = jersey_crops.export()
+    except (jersey_crops.Problem, td.Problem) as problem:
+        raise HTTPException(400, str(problem))
+    found["drive"] = None
+    drive = api_models.drive_status()
+    if found["crops"] and drive.get("connected"):
+        home, _ = api_models.training_home(drive["path"])
+        try:
+            target = jersey_crops.zip_to(home / "training" / "jersey_crops.zip")
+            found["drive"] = pipeline.windows_path(target)
+        except (OSError, jersey_crops.Problem) as problem:
+            found["drive_error"] = str(problem)
+    return found
+
+
+# ---------------------------------------------------------------- Label assist: big model on Colab
+
+def label_assist_home():
+    """The Drive training folder, or HTTP 400 with what to do when Drive is not connected."""
+    import api_models
+    drive = api_models.drive_status()
+    if not drive["connected"]:
+        raise HTTPException(400, drive["message"])
+    return api_models.training_home(drive["path"])[0]
+
+
+@router.get("/label-assist")
+def label_assist_state():
+    import api_models
+    labels = plainly(td.load_labels)
+    waiting = sum(1 for _ in label_assist_colab.waiting(labels))
+    drive = api_models.drive_status()
+    back = 0
+    if drive["connected"]:
+        home = api_models.training_home(drive["path"])[0]
+        back = len(list((home / label_assist_colab.FOLDER / "labels").glob("*/*.txt")))
+    return {"waiting": waiting, "back": back, "drive": drive["connected"], "message": drive["message"]}
+
+
+@router.post("/label-assist/send")
+def label_assist_send():
+    home = label_assist_home()
+    try:
+        sent = label_assist_colab.send(home)
+    except (OSError, td.Problem) as problem:
+        raise HTTPException(400, str(problem))
+    return {"pictures": sent["pictures"], "folder": pipeline.windows_path(sent["folder"])}
+
+
+@router.post("/label-assist/bring")
+def label_assist_bring():
+    home = label_assist_home()
+    try:
+        return label_assist_colab.bring(home)
+    except (OSError, td.Problem) as problem:
+        raise HTTPException(400, str(problem))
+
+
+# ---------------------------------------------------------------- net crops (the net classifier's own pictures)
+
+@router.post("/net-crops")
+def net_crops_export():
+    import api_models
+    import shot_outcome
+    try:
+        found = shot_outcome.export_net_crops(shot_outcome.game_stems())
+    except OSError as problem:
+        raise HTTPException(400, str(problem))
+    found["drive"] = None
+    drive = api_models.drive_status()
+    folder = config.DATA_DIR / "net_crops"
+    if found["crops"] and drive.get("connected"):
+        import shutil
+        home, _ = api_models.training_home(drive["path"])
+        try:
+            (home / "training").mkdir(parents=True, exist_ok=True)
+            part = home / "training" / "net_crops.part"
+            made = shutil.make_archive(str(part), "zip", root_dir=folder)
+            target = home / "training" / "net_crops.zip"
+            Path(made).replace(target)
+            found["drive"] = pipeline.windows_path(target)
+        except OSError as problem:
+            found["drive_error"] = str(problem)
+    return found
+
+
+@router.post("/court-keypoints")
+def court_keypoints_export():
+    """The court landmarks the coach clicked, as pictures and points for colab/train_court_keypoints.ipynb (item 11),
+    zipped to Drive's training/court_keypoints.zip when Drive is connected."""
+    import api_models
+    import court_suggest
+    drive = api_models.drive_status()
+    target = None
+    if drive.get("connected"):
+        home, _ = api_models.training_home(drive["path"])
+        target = home / "training" / "court_keypoints.zip"
+    try:
+        found = court_suggest.export(target)
+    except OSError as problem:
+        raise HTTPException(400, str(problem))
+    found["drive"] = pipeline.windows_path(Path(found["zip"])) if found["zip"] else None
+    return found

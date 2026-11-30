@@ -25,7 +25,10 @@ What it does
        replaces it with the cleaned one, so run this step after court_mapper.py.
     2. Video. outputs/<video>/tactical.mp4 shows the game on top and the court diagram
        underneath, one dot per player: coloured by team, with the jersey number when it
-       was read and "id 7" (the tracking ID) when it was not.
+       was read and "id 7" (the tracking ID) when it was not. The ball, from the ball stage's ball.json, is an
+       orange dot on both: filled where the detector saw it, hollow where its position was filled in between two
+       sightings. On the diagram it is where the ball is above the floor (in the air it is only roughly placed).
+       positions.json gets the ball too, per frame: "ball": {"x", "y", "source"} (feet), for possessions.py.
 
 Known limits
     A player whose feet are below the bottom of the picture gets no position (thin box,
@@ -91,6 +94,11 @@ NO_TEAM = (150, 150, 150)
 CLEAR_COLOURS = {"white": (255, 255, 255), "black": (25, 25, 25), "grey": (110, 110, 110),
                  "red": (40, 40, 220), "orange": (0, 140, 255), "yellow": (0, 215, 255),
                  "green": (70, 170, 60), "blue": (225, 105, 30), "purple": (170, 60, 150)}
+
+BALL_COLOUR = (0, 120, 255)         # orange
+BALL_RADIUS = 7
+# A ball position further outside the court than this is left off the diagram (a pass into the crowd, a bad mapping).
+BALL_OFF_COURT_FT = 6.0
 
 # Hoop and backboard for the diagram (the rim middle comes from court_model).
 BACKBOARD_FROM_BASELINE_FT = 4
@@ -178,6 +186,38 @@ def path_length(paths, stride):
                for path in paths.values() for frame in path if frame - stride in path)
 
 
+def load_ball(video):
+    """{frame: (x, y, "detected" | "filled")} in video pixels from the ball stage's ball.json; {} when there is none."""
+    path = config.data_dir(video) / "ball.json"
+    if not path.is_file():
+        return {}
+    try:
+        points = config.load_json(path).get("frames") or []
+    except (OSError, ValueError, SystemExit):
+        return {}
+    return {int(point["frame"]): (float(point["x"]), float(point["y"]), point.get("source", "detected")) for point in points}
+
+
+def ball_on_court(H, ball, length, width):
+    """The ball's spot in court feet ({"x", "y", "source"}) through one frame's mapping, or None."""
+    if H is None or ball is None:
+        return None
+    (x, y), = court_mapper.to_court(H, [(ball[0], ball[1])])
+    if not court_model.on_court(x, y, length, width, BALL_OFF_COURT_FT):
+        return None
+    return {"x": round(float(x), 1), "y": round(float(y), 1), "source": ball[2]}
+
+
+def draw_ball(picture, centre, source, radius=BALL_RADIUS):
+    """An orange dot: filled where the ball was seen, hollow where it was filled in."""
+    centre = (int(round(centre[0])), int(round(centre[1])))
+    cv2.circle(picture, centre, radius + 2, (0, 0, 0), 2, cv2.LINE_AA)
+    if source == "detected":
+        cv2.circle(picture, centre, radius, BALL_COLOUR, -1, cv2.LINE_AA)
+    else:
+        cv2.circle(picture, centre, radius, BALL_COLOUR, 2, cv2.LINE_AA)
+
+
 def write_positions(video):
     """Work out every player's court position, clean it up and write positions.json.
 
@@ -221,6 +261,7 @@ def write_positions(video):
     counts["feet_before"] = path_length(paths, tracks["stride"])
     counts["feet_after"] = path_length(smoothed, tracks["stride"])
 
+    balls = load_ball(video)
     frames = []
     for record in tracks["frames"]:
         if homographies.get(record["frame"]) is None:
@@ -230,7 +271,11 @@ def write_positions(video):
             spot = smoothed.get(player["id"], {}).get(record["frame"])
             if spot is not None:
                 players.append({"id": player["id"], "x": round(float(spot[0]), 1), "y": round(float(spot[1]), 1)})
-        frames.append({"frame": record["frame"], "players": players})
+        entry = {"frame": record["frame"], "players": players}
+        ball = ball_on_court(homographies[record["frame"]], balls.get(record["frame"]), length, width)
+        if ball is not None:
+            entry["ball"] = ball
+        frames.append(entry)
     positions = {"court": {"length_ft": length, "width_ft": width}, "frames": frames,
                  # not part of the contract: a note of what was done to the numbers
                  "cleaned": {"off_court_margin_ft": OFF_COURT_FT, "dropped_off_court": counts["off_court"],
@@ -356,8 +401,9 @@ def blank_diagram(length, width, layout, legend, court_markings=None):
     return diagram
 
 
-def draw_diagram(blank, layout, players, colours, numbers, mapped):
-    """The court diagram for one frame: a dot per player (players as in positions.json)."""
+def draw_diagram(blank, layout, players, colours, numbers, mapped, ball=None):
+    """The court diagram for one frame: a dot per player (players as in positions.json), and the ball
+    ({"x", "y", "source"} in feet, as positions.json has it) when it is known."""
     diagram = blank.copy()
     if not mapped:
         cv2.putText(diagram, "no court mapping at this moment", (VIDEO_WIDTH // 2 - 250, DIAGRAM_HEIGHT // 2),
@@ -381,11 +427,14 @@ def draw_diagram(blank, layout, players, colours, numbers, mapped):
             corner = (centre[0] - w // 2, centre[1] - DOT_RADIUS - 4)
             cv2.putText(diagram, text, corner, FONT, 0.45, FLOOR, 4, cv2.LINE_AA)
             cv2.putText(diagram, text, corner, FONT, 0.45, (0, 0, 0), 1, cv2.LINE_AA)
+    if ball is not None:
+        draw_ball(diagram, diagram_point(layout, ball["x"], ball["y"]), ball["source"])
     return diagram
 
 
-def draw_game_view(frame, size, record, H, placed, colours, numbers, court, clock):
-    """The video frame, shrunk, with the court lines and a labelled box on every player.
+def draw_game_view(frame, size, record, H, placed, colours, numbers, court, clock, ball=None):
+    """The video frame, shrunk, with the court lines, a labelled box on every player and the ball
+    (ball: (x, y, source) in video pixels, from load_ball) when it is known.
 
     placed is the set of tracking IDs that have a dot on the diagram in this frame.
     They get a thick box and a mark at the feet; the others get a thin box.
@@ -416,6 +465,8 @@ def draw_game_view(frame, size, record, H, placed, colours, numbers, court, cloc
             foot = ((x1 + x2) // 2, y2)
             cv2.circle(view, foot, 5, (0, 0, 0), -1, cv2.LINE_AA)
             cv2.circle(view, foot, 3, colour, -1, cv2.LINE_AA)
+    if ball is not None:
+        draw_ball(view, (ball[0] * shrink, ball[1] * shrink), ball[2])
     (w, h), _ = cv2.getTextSize(clock, FONT, 0.7, 2)
     cv2.rectangle(view, (6, 6), (14 + w, 18 + h), (0, 0, 0), -1)
     cv2.putText(view, clock, (10, 12 + h), FONT, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
@@ -468,6 +519,8 @@ def render(video, positions):
     numbers = load_numbers(video)
     records = {record["frame"]: record for record in tracks["frames"]}
     spots = {entry["frame"]: entry["players"] for entry in positions["frames"]}
+    ball_spots = {entry["frame"]: entry.get("ball") for entry in positions["frames"]}
+    balls = load_ball(video)
 
     layout = diagram_layout(*court)
     blank = blank_diagram(court[0], court[1], layout, legend, court)
@@ -499,8 +552,9 @@ def render(video, positions):
             seconds = int(index / tracks["fps"])
             clock = f"{seconds // 60:02d}:{seconds % 60:02d}"
             view = draw_game_view(frame, view_size, records[index], homographies.get(index),
-                                  {player["id"] for player in players}, colours, numbers, court, clock)
-            diagram = draw_diagram(blank, layout, players, colours, numbers, index in spots)
+                                  {player["id"] for player in players}, colours, numbers, court, clock,
+                                  balls.get(index))
+            diagram = draw_diagram(blank, layout, players, colours, numbers, index in spots, ball_spots.get(index))
             picture = np.vstack([view, diagram])
             writer.stdin.write(cv2.cvtColor(picture, cv2.COLOR_BGR2YUV_I420).tobytes())
             written += 1

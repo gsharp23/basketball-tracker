@@ -32,6 +32,7 @@
       </div>
       <div class="head-side">
         <button class="btn btn-dark" id="build-button" type="button">Build version</button>
+        <div class="small muted" id="build-lock" hidden style="max-width: 320px"></div>
       </div>
     </div>
 
@@ -44,6 +45,11 @@
           <div class="part-test" style="flex: 15">Test 15%</div>
         </div>
         <div class="words" id="split-words">Reading the checked pictures...</div>
+        <div class="small" id="test-set-line"></div>
+        <div class="row-gap" id="test-set-row" hidden>
+          <button class="btn btn-outline btn-sm" id="repick-test-set" type="button">Re-pick test set</button>
+          <span class="hint">Picks new test pictures. Scores of older versions stop being comparable with new ones.</span>
+        </div>
         <label class="check"><input type="checkbox" id="keep-game">Keep one whole game for testing</label>
         <div class="field" id="test-game-field" hidden>
           <label for="test-game">Which game is kept aside</label>
@@ -71,17 +77,17 @@
       <div class="small muted" id="build-detail"></div>
     </section>
 
-    <!-- The games behind the checked pictures, with their season. Training mixes every season on purpose; the season
-         filter only changes this list. -->
+    <!-- The games behind the checked pictures, with their season. The season box picks what the next version is
+         built from (one season, or All seasons); it starts on the season picked in the sidebar. -->
     <section class="card" id="ds-games-card">
       <div class="card-head middle">
         <h2 class="card-title">Games in the pictures</h2>
-        <label class="small muted">Season <select id="ds-season" class="season-pick-ds" aria-label="Show the games of one season"></select></label>
+        <label class="small muted">Season <select id="ds-season" class="season-pick-ds" aria-label="The season the next version is built from"></select></label>
       </div>
       <div class="small muted" id="ds-games-line"></div>
       <div class="table-wrap">
         <table class="table" style="min-width: 640px">
-          <thead><tr><th>Game</th><th>Season</th><th>Date</th><th>Checked</th><th>To check</th><th>Boxes</th></tr></thead>
+          <thead><tr><th>Game</th><th>Season</th><th>Date</th><th>Checked</th><th>Test set</th><th>To check</th><th>Boxes</th></tr></thead>
           <tbody id="ds-games"></tbody>
         </table>
       </div>
@@ -92,7 +98,7 @@
       <div class="table-wrap">
         <table class="table" style="min-width: 760px">
           <thead>
-            <tr><th>Version</th><th>Built</th><th>Pictures</th><th>Games · gyms</th><th>Seasons</th><th>Variations</th><th>Trained model</th><th></th></tr>
+            <tr><th>Version</th><th>Built</th><th>Pictures</th><th>Games · gyms</th><th>Seasons in it</th><th>Variations</th><th>Trained model</th><th></th></tr>
           </thead>
           <tbody id="version-rows"></tbody>
         </table>

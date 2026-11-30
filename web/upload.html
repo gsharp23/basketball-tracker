@@ -68,10 +68,43 @@
       </div>
       <div class="options">
         <div class="field"><label for="per-game">Pictures per game</label><input id="per-game" type="number" min="1" max="2000" step="10" value="150"></div>
-        <label class="check check-box"><input type="checkbox" id="assist" checked>Label assist: the detector draws its first boxes</label>
+        <div class="field"><label for="assist-mode">First boxes</label>
+          <select id="assist-mode">
+            <option value="detector" selected>Label assist: our detector, on this laptop</option>
+            <option value="colab">Label assist: big model on Colab</option>
+            <option value="none">No first boxes</option>
+          </select></div>
         <span class="hint grow" id="detector-words"></span>
       </div>
       <div class="hint">About 150 pictures spread over a whole game is a good start. A new video? <a href="settings.html#add-game">Add a game</a> in Settings (its video is downloaded into the clips folder, <code id="clips-folder"></code>), then press <button class="btn btn-light btn-sm" id="refresh" type="button">Refresh</button> here. The game kept for testing is never trained on, so its score is honest.</div>
+    </section>
+
+    <section class="card" id="colab-assist-card">
+      <div class="card-head middle">
+        <h2 class="card-title">Label assist: big model on Colab</h2>
+        <div class="row" style="gap: 8px">
+          <button class="btn btn-outline btn-sm" id="assist-send" type="button">Send pictures to Drive</button>
+          <button class="btn btn-outline btn-sm" id="assist-bring" type="button">Bring the boxes back</button>
+        </div>
+      </div>
+      <div class="hint"><span id="assist-words">Counting...</span> Grounding DINO, a big model that finds things from words ("basketball", "referee in striped shirt"), draws the first boxes on Colab's graphics card. Send the pictures, run colab/auto_label.ipynb, then bring the boxes back. They arrive unconfirmed, marked GD on the Annotate screen. A picture you already confirmed is never changed.</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head middle">
+        <h2 class="card-title">Jersey crops</h2>
+        <div class="row" style="gap: 8px">
+          <button class="btn btn-outline btn-sm" id="export-crops" type="button">Export jersey crops</button>
+          <button class="btn btn-outline btn-sm" id="import-public-crops" type="button" title="A jersey-number dataset you downloaded yourself, after reading its licence">Import public jersey crops</button>
+          <button class="btn btn-outline btn-sm" id="export-court" type="button" title="The court landmarks you clicked, for colab/train_court_keypoints.ipynb">Export court landmarks</button>
+          <button class="btn btn-outline btn-sm" id="export-net" type="button" title="Rim crops of the shots you reviewed, for colab/train_net_classifier.ipynb">Export net crops</button>
+        </div>
+      </div>
+      <div class="hint"><span id="crops-words">Counting...</span> The numbered players you confirmed, and our players whose number you stand by on the Players page. They teach the jersey digits model (colab/train_jerseys.ipynb) our numbers. With Drive connected, the export goes to its training folder too.</div>
+      <div class="row" id="public-crops-row" hidden style="gap: 8px; margin-top: 8px">
+        <input class="input" id="public-crops-folder" type="text" placeholder="Folder you unzipped the public dataset into" style="flex: 1">
+        <button class="btn btn-primary btn-sm" id="public-crops-go" type="button">Import</button>
+      </div>
     </section>
 
     <section class="card">

@@ -9,13 +9,20 @@ What it does
        frames per ID). A player whose legs are below the bottom of the picture
        is still looked at: those are the players nearest the camera, with the
        biggest numbers.
-    3. Reads the digits in each of those pictures with EasyOCR (a text-reading model).
+    3. Reads the digits in each of those pictures. Our team's players (the colour group that is us, from
+       teams.json and the game's info) are read by the jersey digits model, models/jersey_vN.pt, when there is
+       one (colab/train_jerseys.ipynb trains it on our own players' crops: the roster numbers plus
+       "unreadable"). Everyone else, and everyone when there is no such model, is read by EasyOCR (a
+       text-reading model that reads anything). jerseys.json says which reader gave each ID its number
+       ("reader": "digits model" | "OCR"), so the Players page can say so.
     4. Lets the readings vote. An ID only gets a number when enough readings
        agree (2 for a two-digit number, 3 for a one-digit number); otherwise
        the number is left empty (null). A wrong number is worse than no number.
        Once an ID has twice the votes it needs, the script stops looking at it.
     5. Writes data/<video>/jerseys.json, and one picture per ID under
-       crops/<video>/ showing what was looked at and what was read.
+       crops/<video>/ showing what was looked at and what was read. Every picture read is also kept small
+       (64 x 64) under crops/<video>/digits/, listed in digits.csv with what was read: jersey_crops.py
+       turns the ones of known players into training crops for the digits model.
 
 Long runs
     Progress is saved every 50 finished IDs. If the run stops (or you press
@@ -40,6 +47,7 @@ import json
 import sys
 import time
 import warnings
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -169,6 +177,95 @@ def plan_looks(tracks, skip_ids):
 
 
 # ---------------------------------------------------------------- reading
+
+OCR_WORDS = "OCR"
+DIGITS_WORDS = "digits model"
+UNREADABLE = "unreadable"          # the digits model's class for a picture with no number to read
+
+
+class DigitsReader:
+    """The jersey digits model (models/jersey_vN.pt, a YOLO classifier on 64 x 64 crops).
+
+    Its classes are jersey numbers ("4", "23"), "unreadable" and, when trained with the public crops, "other".
+    read() gives (number, confidence) like read_number(), or (None, 0.0) for anything that is not a number.
+    """
+
+    def __init__(self, path):
+        from ultralytics import YOLO
+        self.path = path
+        self.model = YOLO(str(path), task="classify")
+        names = self.model.names
+        self.names = {int(k): str(v) for k, v in (names.items() if isinstance(names, dict) else enumerate(names))}
+
+    def read(self, picture):
+        result = self.model.predict(square_crop(picture), imgsz=config.JERSEY_CROP_SIZE, verbose=False,
+                                    device=config.device())[0]
+        index, conf = int(result.probs.top1), float(result.probs.top1conf)
+        name = self.names.get(index, "")
+        return (name, conf) if name.isdigit() and len(name) in (1, 2) else (None, 0.0)
+
+
+def square_crop(picture, size=None):
+    """The picture on a square of its own mean colour, shrunk to size x size: what the digits model sees."""
+    size = size or config.JERSEY_CROP_SIZE
+    height, width = picture.shape[:2]
+    side = max(height, width, 1)
+    canvas = np.full((side, side, 3), picture.reshape(-1, 3).mean(axis=0) if picture.size else 0, np.uint8)
+    top, left = (side - height) // 2, (side - width) // 2
+    canvas[top:top + height, left:left + width] = picture
+    return cv2.resize(canvas, (size, size), interpolation=cv2.INTER_AREA)
+
+
+class Readers:
+    """Who reads which ID: the digits model for our team's IDs (when there is one), EasyOCR for the rest.
+
+    read(track_id, picture) -> (number, confidence, reader words). EasyOCR is only started when an ID needs it.
+    """
+
+    def __init__(self, ours=(), digits_path=None, ocr_loader=None, digits_loader=None):
+        self.ours = set(ours)
+        self.digits = None
+        if digits_path is not None and self.ours:
+            self.digits = (digits_loader or DigitsReader)(digits_path)
+            print(f"Our team's numbers are read by the jersey digits model ({Path(digits_path).name}); "
+                  "the opponent's by EasyOCR.", flush=True)
+        self._ocr = None
+        self._ocr_loader = ocr_loader or load_reader
+
+    def reader_for(self, track_id):
+        return DIGITS_WORDS if self.digits is not None and track_id in self.ours else OCR_WORDS
+
+    def read(self, track_id, picture):
+        if self.reader_for(track_id) == DIGITS_WORDS:
+            number, conf = self.digits.read(picture)
+            return number, conf, DIGITS_WORDS
+        if self._ocr is None:
+            self._ocr = self._ocr_loader()
+        number, conf = read_number(self._ocr, picture)
+        return number, conf, OCR_WORDS
+
+
+def our_track_ids(video):
+    """The tracking IDs of our team in this game (teams.json and the game's "our team"), or an empty set."""
+    try:
+        import library
+        stem = config.video_stem(video)
+        teams = config.load_json(config.data_dir(video) / "teams.json")
+        ours = library.sides(stem)["our_team"]
+        labels = [teams["teams"][str(index)]["label"] for index in (0, 1)]
+        if ours not in labels:
+            return set()
+        wanted = labels.index(ours)
+        return {int(key) for key, team in teams["tracks"].items() if team == wanted}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, SystemExit, ImportError):
+        return set()
+
+
+def make_readers(video):
+    """The Readers for one video: the newest jersey digits model for our team when there is one."""
+    digits = config.jersey_model_path()
+    return Readers(our_track_ids(video) if digits else (), digits)
+
 
 def load_reader():
     """Start EasyOCR. The first time, it downloads its two model files (about 100 MB)."""
@@ -320,11 +417,40 @@ def save_sheet(folder, track_id, result, seen):
         print(f"  (could not save the picture for ID {track_id})")
 
 
+class DigitCrops:
+    """Every picture read, small (64 x 64), in crops/<video>/digits/, with digits.csv: track, frame, read, conf, reader."""
+
+    def __init__(self, crops_folder):
+        self.folder = Path(crops_folder) / "digits"
+        self.folder.mkdir(parents=True, exist_ok=True)
+        index = self.folder / "digits.csv"
+        new = not index.exists()
+        self.index = open(index, "a", encoding="utf-8")
+        if new:
+            self.index.write("track,frame,read,conf,reader\n")
+
+    def add(self, track_id, frame, picture, number, conf, by):
+        name = f"{int(track_id):05d}_{int(frame):07d}.jpg"
+        if picture.size and cv2.imwrite(str(self.folder / name), square_crop(picture), [cv2.IMWRITE_JPEG_QUALITY, 90]):
+            self.index.write(f"{int(track_id)},{int(frame)},{number or ''},{conf:.3f},{by}\n")
+
+    def close(self):
+        self.index.close()
+
+
+def clear_digit_crops(crops_folder):
+    """Start digits/ again (a new detection: the same ID number is a different player)."""
+    folder = Path(crops_folder) / "digits"
+    for old in folder.glob("*") if folder.is_dir() else []:
+        old.unlink()
+
+
 # ---------------------------------------------------------------- the main loop
 
 def read_video(video, by_frame, last_look, done, reader, on_roster, crops_folder, partial_file):
     """Go through the video once, read the planned pictures, and vote per ID.
 
+    reader is a Readers (who reads which ID), or a bare EasyOCR reader (everyone read by OCR).
     done is the {ID: result} dictionary; each ID is added to it when it is
     settled or when its last planned picture has been read.
     Returns the number of pictures actually read.
@@ -338,6 +464,10 @@ def read_video(video, by_frame, last_look, done, reader, on_roster, crops_folder
     looks_read = 0
     unsaved = 0
     started = time.time()
+    if not isinstance(reader, Readers):
+        ocr = reader
+        reader = Readers(ocr_loader=lambda: ocr)
+    digits = DigitCrops(crops_folder) if crops_folder else None
     # Frames are stepped through in order (grab is fast); only the needed ones are decoded fully.
     for frame in range(max(by_frame) + 1):
         if not capture.grab():
@@ -353,10 +483,13 @@ def read_video(video, by_frame, last_look, done, reader, on_roster, crops_folder
         for track_id, bbox in wanted:
             x1, y1, x2, y2 = torso_box(bbox, width, height)
             picture = image[y1:y2, x1:x2].copy()
-            number, conf = read_number(reader, picture)
+            number, conf, by = reader.read(track_id, picture)
             seen.setdefault(track_id, []).append((frame, picture, number, conf))
+            if digits:
+                digits.add(track_id, frame, picture, number, conf, by)
             looks_read += 1
             result = vote([(number, conf) for _, _, number, conf in seen[track_id]], on_roster)
+            result["reader"] = by
             if settled(result) or frame == last_look[track_id]:
                 done[track_id] = result
                 if crops_folder:
@@ -371,9 +504,12 @@ def read_video(video, by_frame, last_look, done, reader, on_roster, crops_folder
                 print(f"  {looks_read} pictures read ({seconds_each:.2f} s each), "
                       f"at most {(planned - passed) * seconds_each / 60:.0f} min to go", flush=True)
     capture.release()
+    if digits:
+        digits.close()
     # Only happens if the video ended before the last planned frame: use what was read.
     for track_id, readings in seen.items():
         done[track_id] = vote([(number, conf) for _, _, number, conf in readings], on_roster)
+        done[track_id]["reader"] = reader.reader_for(track_id)
         if crops_folder:
             save_sheet(crops_folder, track_id, done[track_id], readings)
     return looks_read
@@ -441,6 +577,7 @@ def run(video=config.DEFAULT_VIDEO, save_crops=True, resume=False):
             # detection the same ID number is a different player.
             for old in crops_folder.glob("track_*.jpg"):
                 old.unlink()
+            clear_digit_crops(crops_folder)
 
     print(f"Reading jersey numbers in {video}: {len(player_ids)} player IDs, at most {planned} pictures to read.")
     print("Roster: " + (f"{len(on_roster)} numbers listed, others count as half a vote." if on_roster
@@ -452,7 +589,7 @@ def run(video=config.DEFAULT_VIDEO, save_crops=True, resume=False):
         print("Starting the number reader" + (" (the first run downloads its model files)" if first_time else "")
               + "...", flush=True)
         try:
-            reader = load_reader()
+            reader = make_readers(video)
             looks_read = read_video(video, by_frame, last_look, done, reader, on_roster, crops_folder, partial_file)
         except KeyboardInterrupt:
             stopped = True

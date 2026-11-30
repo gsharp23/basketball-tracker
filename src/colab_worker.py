@@ -5,7 +5,10 @@
     python src/colab_worker.py --drive-root /some/folder     a test on a laptop
 
 The Drive folder (made by the coach, filled by the dashboard or by hand)
-    models/player_detector.pt      the player finder, uploaded once
+    models/player_detector.pt      the player finder, uploaded once (without it, the Colab base model yolov8m is used,
+                                   see config.COLAB_BASE_MODEL; the notebook puts yolov8m.pt there)
+    models/jersey_vN.pt            the jersey digits model (colab/train_jerseys.ipynb writes it here; the laptop sends
+                                   its newest with a game): our team's numbers are read with it, the opponent's by EasyOCR
     models/easyocr/                the number reader's model files, kept here so they are not
                                    downloaded again in every Colab session
     inbox/<game>.mp4               a game to process
@@ -241,7 +244,10 @@ def bring_in(drive, stem, video):
     for folder in drive.model_dirs:
         copy_tree(folder, config.MODELS_DIR)
     if not config.PLAYER_MODEL.exists():
-        return None, f"The model is missing: upload player_detector.pt to {drive.top / 'models'}"
+        # No trained detector and no player finder: the detect stage falls back to the Colab base model
+        # (config.COLAB_BASE_MODEL, yolov8m), which knows people and balls but not referees or hoops.
+        drive.log(f"No player_detector.pt in {drive.top / 'models'}: finding players with {config.COLAB_BASE_MODEL} instead "
+                  "(it knows people and the ball, not referees or hoops). Upload a trained detector for better results.")
     local = local_video(drive, video)
     outbox = drive.outbox / stem
     copy_tree(outbox / "data", config.data_dir(local))
@@ -270,7 +276,7 @@ def stages_done(local):
 
 
 def progress_line(lines):
-    """One plain line from what main.py printed so far: "Stage 1 of 6: detect - frame 300 of 6000 (5%) ..."."""
+    """One plain line from what main.py printed so far: "Stage 1 of 7: detect - frame 300 of 6000 (5%) ..."."""
     progress = read_progress(lines)
     if not progress["step"]:
         return "starting", None
@@ -313,15 +319,24 @@ def heartbeat(drive, stem, status, stage, lines=None, screen=True):
     drive.log(f"heartbeat: {stage}" + (f" - {where}" if where else "") + f" - {status['heartbeat']}", screen=screen)
 
 
+def pipeline_command(local):
+    """The main.py command for one game. On Colab the detector looks at pictures config.COLAB_IMGSZ wide (1280), so
+    the ball stays about 20 pixels wide; the laptop keeps 640."""
+    return [sys.executable, str(config.PROJECT_ROOT / "src" / "main.py"), "--video", local,
+            "--imgsz", str(config.COLAB_IMGSZ)]
+
+
 def run_pipeline(drive, stem, local, status, no_videos):
     """Run main.py on the video, showing and logging its output, with a heartbeat in status.json every 30 seconds
     and the outbox brought up to date every minute, whether or not main.py is printing anything.
 
     Returns main.py's exit code and the lines it printed.
     """
-    command = [sys.executable, str(config.PROJECT_ROOT / "src" / "main.py"), "--video", local]
+    command = pipeline_command(local)
     drive.log("Running: " + " ".join(command))
-    env = dict(os.environ, PYTHONUNBUFFERED="1")      # so every printed line arrives at once
+    # PYTHONUNBUFFERED: every printed line arrives at once. HOOPS_ON_COLAB tells main.py's stages they are on Colab
+    # (the bigger base model as a fallback, the ball tiles).
+    env = dict(os.environ, PYTHONUNBUFFERED="1", HOOPS_ON_COLAB="1")
     process = subprocess.Popen(command, cwd=config.PROJECT_ROOT, env=env, text=True, errors="replace",
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     lines = []

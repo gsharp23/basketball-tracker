@@ -38,6 +38,7 @@ import cv2
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
+import ball_stage
 import config
 import court_mapper
 import dash_common
@@ -68,8 +69,11 @@ COURT_STEPS = [
     {"kind": "court_landmarks", "title": "Click the court landmarks", "file": "court_calibration.json",
      "picture": "court_calibration_check.jpg",
      "guidance": "Pick a picture, choose a landmark from the list, click it in the picture and again in the "
-                 "enlarged picture. At least 4 landmarks at each end, 10 to 14 in all, including the two points "
-                 "where the half-court line crosses the centre circle. The green court should sit on the real lines."},
+                 "enlarged picture. At least 4 landmarks at each end you can see, 10 to 14 in all, including the two points "
+                 "where the half-court line crosses the centre circle. If the camera shows only half the gym, that half "
+                 "and the half-court line are enough: the court's size is measured from your clicks when you save. "
+                 "The green court should sit on the real lines. "
+                 "Once a court landmark model is in models/, \"Suggest the landmarks\" places them for you to check."},
     {"kind": "hoops", "title": "Mark the hoops (optional)", "file": "hoops.json", "picture": "hoops_check.jpg",
      "guidance": "For each hoop the video shows, click the two ends of the rim. Only needed for shots later."},
 ]
@@ -227,6 +231,20 @@ def not_ready_words(stem):
     return "The players' positions are made at the court steps of processing. Mark the court below, then process the game."
 
 
+def ball_line(stem):
+    """{"summary", "words"} from data/<stem>/ball.json, or None when the ball stage has not run."""
+    path = config.DATA_DIR / stem / "ball.json"
+    if not path.is_file():
+        return None
+    try:
+        found = config.load_json(path).get("summary")
+    except (OSError, ValueError, SystemExit):
+        return None
+    if not isinstance(found, dict) or not found.get("looked"):
+        return None
+    return {"summary": found, "words": ball_stage.seen_words(found)}
+
+
 # ---------------------------------------------------------------- the routes
 
 @router.get("/{stem}/summary")
@@ -234,7 +252,8 @@ def summary(stem: str):
     """Everything the Game screen shows: library.game_summary(stem) plus
     "seconds" (the video's length), "watch" ({"url", "kind", "scale"}: the video to play), "sprints"
     ({colour group: {number: count}}), "positions_ready" (is the live court's table there?),
-    "estimate" (how long processing would take here, in words)."""
+    "estimate" (how long processing would take here, in words), "ball" (the ball stage's summary and its line,
+    "Ball seen in 71% of frames (54% detected, 17% filled)", or None before the ball stage has run)."""
     video = need_game(stem)
     try:
         result = library.game_summary(stem)
@@ -246,6 +265,7 @@ def summary(stem: str):
     result["sprints"] = cached["sprints"] if cached else {}
     result["positions_ready"] = cached is not None
     result["estimate"] = laptop_estimate(result["seconds"])
+    result["ball"] = ball_line(stem)
     return result
 
 
@@ -273,7 +293,10 @@ def court_setup(stem: str):
     page = dash_common.job_info("click_page", last=3) if dash_common.job_running("click_page") else None
     frames = dash_common.read_json(folder / "court_frames.json", {})
     ignored = ((frames.get("summary") or {}).get("off_court") or {}) if isinstance(frames, dict) else {}
+    calibration = dash_common.read_json(folder / "court_calibration.json", {})
+    court_source = calibration.get("court_source") if isinstance(calibration, dict) else None
     return {"video": video, "steps": steps, "ready": folder.is_dir() and not court_mapper.setup_missing(video),
+            "court_source": court_source or ("clicks" if isinstance(calibration, dict) and calibration.get("landmarks") else None),
             "ignored": ignored.get("dropped"),            # detections outside the court, moved out of the way
             "stand_in_court": dash_common.stand_in_court(video),
             "court_check_url": f"/files/outputs/{stem}/court_check.jpg" if (out / "court_check.jpg").is_file() else None,

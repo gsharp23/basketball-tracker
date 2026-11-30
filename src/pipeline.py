@@ -9,6 +9,11 @@
     5 Reviewed           data/<stem>/review_done.json exists, or shots.json says {"reviewed": true}
     6 Stats              stats.json has players (library.stats_of)
 
+"Early stats": Colab writes stats.json long before steps 4 and 5 are done. While stats.json has players but the
+detections are not checked or the shots not reviewed, step 6 stays "todo" and the game gets an "early" link
+(stats.html?game=<stem>&early=1) so the box score can be seen at once, with a banner saying it can change. Season
+totals (/api/stats/season) leave those games out. ("Provisional" is a different idea: stand-in court clicks.)
+
 A step is "done" only when its own files are there AND every step before it is done (Colab writes stats.json
 long before the detections are checked; the strip reads in order). "current" is the first step not done;
 the rest are "todo". Nothing here writes a file.
@@ -71,7 +76,26 @@ def flags(stem):
     shots = dash_common.read_json(folder / "shots.json", {})
     reviewed = (folder / REVIEW_FLAG).is_file() or bool(isinstance(shots, dict) and shots.get("reviewed"))
     return {"detections": (folder / DETECTIONS_FLAG).is_file(), "reviewed": reviewed,
-            "stats": bool(library.stats_of(stem))}
+            "stats": library.has_stats(stem)}
+
+
+def early_of(stem):
+    """The game's early stats: {"url", "missing": ["boxes not checked yet", "shots not reviewed yet"], "words"} when
+    stats.json has players but step 4 or step 5 is not done; None otherwise (no stats yet, or both done)."""
+    if not stem:
+        return None
+    found = flags(stem)
+    if not found["stats"]:
+        return None
+    missing = []
+    if not found["detections"]:
+        missing.append("boxes not checked yet")
+    if not found["reviewed"]:
+        missing.append("shots not reviewed yet")
+    if not missing:
+        return None
+    return {"url": f"stats.html?game={stem}&early=1", "missing": missing,
+            "words": "Early stats: " + " and ".join(missing) + ". Numbers can change."}
 
 
 def own_done(row, video, drive):
@@ -199,7 +223,7 @@ def one(row, drive=None):
             "date_words": fmt_day(row.get("date")), "date_is_guess": bool(row.get("date_is_guess")), "home": row.get("home"),
             "result": result, "score": score, "result_words": f"{result} {score}".strip() if result else "",
             "season_id": row.get("season_id"), "season_name": row.get("season_name") or "", "squad": row.get("squad") or "",
-            "steps": steps, "current": current, "done": current == 7, "status_label": label, "status_kind": kind,
+            "steps": steps, "current": current, "done": current == 7, "early": early_of(row.get("stem")) if current != 7 else None, "status_label": label, "status_kind": kind,
             "video": video, "next": {"label": step["label"], "button": step["button"], "url": step["url"], "detail": step["detail"]},
             "length_words": row.get("length_words") or "", "size_words": video.get("size_words") or row.get("size_words") or "",
             "court_marked": bool(row.get("court_marked")), "drive": {key: drive.get(key) for key in api_process.DRIVE_KEYS}}
@@ -339,9 +363,9 @@ def home(season=None):
 
     season: show one season's games (a season id or "unassigned"); None or "all" lists every game (the old answer).
     "games" and "summary" are that season's; the strip and Next up stay on the one game that needs the coach most,
-    whatever its season, so a job waiting in another season is never hidden."""
-    if downloader.link_new_videos():         # a nightly file that matches a scheduled game joins it before we read
-        downloader.forget_index()
+    whatever its season, so a job waiting in another season is never hidden.
+    It never links new clips itself (downloader.link_new_videos runs in the minute sweep and on Refresh in Settings):
+    "clips_checked" says when the clips folder was last looked at, so Home answers at once when the drive sleeps."""
     groups, rows, games = all_games()
     game = current_game(games)
     chosen = pick_season(season)
@@ -353,7 +377,8 @@ def home(season=None):
             "downloading": any(g["video"]["active"] for g in games),
             "waiting": any(g["video"]["state"] in ("waiting", "queued") for g in games),
             "new_videos": api_process.new_videos(rows), "clips_folder": groups["clips_folder"], "clips_warnings": groups["clips_warnings"],
-            "colab": colab_line(games), "colab_url": drive_link.PROCESS_NOTEBOOK_URL}
+            "colab": colab_line(games), "colab_url": drive_link.PROCESS_NOTEBOOK_URL,
+            "clips_checked": downloader.checked()}
 
 
 def colab_line(games):

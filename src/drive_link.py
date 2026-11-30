@@ -66,7 +66,7 @@ MODEL_NAME = "player_detector.pt"  # the file name the Colab worker expects in m
 # Files only the coach writes on this laptop: never replaced by Colab's copy.
 COACH_FILES = {"game_info.json", "shots.json", "possessions.json"}
 # Plain words for the pipeline's stages, as Colab names them in its progress line.
-STAGE_WORDS = {"detect": "finding the players", "court": "mapping the court", "teams": "sorting the players into teams",
+STAGE_WORDS = {"detect": "finding the players", "ball": "following the ball", "court": "mapping the court", "teams": "sorting the players into teams",
                "jerseys": "reading the jersey numbers", "tactical": "drawing the court view", "stats": "working out the stats"}
 FINISHED_STATES = ("done", "needs_court")
 
@@ -208,10 +208,10 @@ def roots_of(stem, top):
     own = game_season(stem)
     roots = [drive_layout.season_dir(top, own)] if own else []
     roots.append(top)
-    roots += drive_layout.season_dirs(top)
+    roots += dash_common.noted(("season_dirs", str(top)), lambda: list(drive_layout.season_dirs(top)))
     unique = []
     for root in roots:
-        if root not in unique and (root == top or root.is_dir()):
+        if root not in unique and (root == top or dash_common.noted(("is_dir", str(root)), root.is_dir)):
             unique.append(root)
     return unique
 
@@ -345,7 +345,7 @@ def video_for(stem):
 
 
 def stage_from(line):
-    """("jerseys", 4, 6) from Colab's progress line "Stage 4 of 6: jerseys - read 40 of 600 frames"."""
+    """("jerseys", 5, 7) from Colab's progress line "Stage 5 of 7: jerseys - read 40 of 600 frames"."""
     found = re.match(r"Stage (\d+) of (\d+): (\w+)", str(line or ""))
     return (found[3], int(found[1]), int(found[2])) if found else ("", 0, 0)
 
@@ -426,7 +426,9 @@ def copy_with_progress(source, target, job):
 
 
 def send_plan(stem, root, top=None):
-    """What a send would copy: [(source, target)] for the video (unless it is there already) and the model (once).
+    """What a send would copy: [(source, target)] for the video (unless it is there already) and the models (once):
+    the player finder, the newest jersey digits model (models/jersey_vN.pt) and the newest net classifier
+    (models/net_vN.pt), each with its card.
 
     root is the place the game goes to; top is the Drive folder (the model lives there, shared by every season)."""
     top = top or root
@@ -439,6 +441,16 @@ def send_plan(stem, root, top=None):
     model = config.detector_path()
     if not any((place / "models" / MODEL_NAME).exists() for place in (top, root)) and model.exists():
         todo.append((model, top / "models" / MODEL_NAME))
+    # The jersey digits model and the net classifier go the same way (Colab reads our team's numbers with the
+    # first and calls the unsure shots with the second), once each, by their own names.
+    import shot_outcome
+    for side in (config.jersey_model_path(), shot_outcome.net_model_path()):
+        if side is None or any((place / "models" / side.name).exists() for place in (top, root)):
+            continue
+        todo.append((side, top / "models" / side.name))
+        card = side.with_suffix(".json")
+        if card.is_file():
+            todo.append((card, top / "models" / card.name))
     return video, todo
 
 
@@ -699,6 +711,42 @@ def mirror_in(source, target):
     return copied, kept
 
 
+def promised_stages(saved):
+    """The stages Colab's status calls done, in order. An older status without "stages" promises every stage
+    ("done") or the ones before the court."""
+    stages = saved.get("stages") if isinstance(saved.get("stages"), dict) else {}
+    if stages:
+        return [stage for stage in main.STAGES if stages.get(stage) == "done"]
+    return [stage for stage in main.STAGES if saved.get("state") == "done" or stage not in main.NEEDS_COURT]
+
+
+def settle_times(video, saved):
+    """Put the modification times of the results Colab finished back in the order the stages made them.
+
+    main.py calls a stage done when its output files are not older than its input files. Google Drive does not
+    keep a file's time: each file gets the moment Drive synced it, in no set order, so a finished game can come
+    back with tracks.json a second "newer" than court_frames.json, and the court stage (and so the whole game)
+    reads as not done for ever. For every stage Colab calls done, an output that is older than one of the stage's
+    inputs that Colab also made is given that input's time. Inputs made on this laptop (the video, the court
+    clicks, the roster) are left out of this: a change there after the send must still make the stage stale.
+    Returns the names of the files whose time was moved.
+    """
+    done = promised_stages(saved)
+    made = {path for stage in done for path in main.stage_files(video, stage)[1]}
+    moved = []
+    for stage in done:
+        inputs, outputs = main.stage_files(video, stage)
+        times = [path.stat().st_mtime for path in inputs if path in made and path.exists()]
+        if not times:
+            continue
+        newest = max(times)
+        for path in outputs:
+            if path.exists() and path.stat().st_mtime < newest:
+                os.utime(path, (newest, newest))
+                moved.append(path.name)
+    return moved
+
+
 def results_missing(video, saved):
     """The result files Colab's status promises that are not here yet, by name ([] when they all are).
 
@@ -707,13 +755,8 @@ def results_missing(video, saved):
     their files (positions, stats...); the videos are not waited for, as a worker run without them never
     sends any. An older status without "stages" promises every stage ("done") or the ones before the court.
     """
-    stages = saved.get("stages") if isinstance(saved.get("stages"), dict) else {}
-    if stages:
-        promised = [stage for stage in main.STAGES if stages.get(stage) == "done"]
-    else:
-        promised = [stage for stage in main.STAGES if saved.get("state") == "done" or stage not in main.NEEDS_COURT]
     missing = []
-    for stage in promised:
+    for stage in promised_stages(saved):
         for path in main.stage_files(video, stage)[1]:
             if path.suffix.lower() != ".mp4" and not path.exists():
                 missing.append(path.name)
@@ -774,6 +817,7 @@ def import_results(stem):
         return dict(result, message=f"{copied} file(s) brought back from Colab so far, but the results are not all here yet "
                                     f"({', '.join(result['missing'][:3])}{'...' if len(result['missing']) > 3 else ''}). "
                                     "Google Drive is still bringing them; looking again in a minute.")
+    settle_times(video, saved)           # Drive does not keep file times; see there
     if state == "done" and dash_common.load_settings()["drive_delete_after"]:
         inbox_video = paths(root)["inbox"] / config.video_path(video).name
         if inbox_video.exists():

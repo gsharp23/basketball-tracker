@@ -53,6 +53,8 @@ function nextCell(game) {
   } else {
     parts.push(el('a', { class: 'btn btn-sm ' + (mine ? 'btn-red' : 'btn-outline'), href: next.url }, next.button));
   }
+  // Colab's box score is back but the boxes or the shots are not checked yet: a second, quieter link to see it now.
+  if (game.early) parts.push(el('a', { class: 'small', href: game.early.url, title: game.early.words }, 'Early stats'));
   return el('td', {}, el('div', { class: 'next-cell' }, parts));
 }
 
