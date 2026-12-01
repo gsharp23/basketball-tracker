@@ -202,6 +202,50 @@ def copy_tree(source, target, mirror=False, skip_videos=False):
                 folder.rmdir()
 
 
+TIMES_FILE = "file_times.json"
+
+
+def note_times(outbox, folders):
+    """Write down when each result file was made (outbox/<game>/file_times.json): {"data/tracks.json": 1796.., ...}.
+
+    Which stages are done is read off the files' times (main.up_to_date: a stage is done while its files are no
+    older than what they were made from). Google Drive does not keep those times: a file there gets the moment it
+    was copied, in whatever order the copy went. So a session that carried on from the outbox could find finished
+    stages looking unfinished and do hours of work again. The times are kept in this file instead and put back by
+    put_times_back."""
+    times = {}
+    for name, folder in folders.items():
+        folder = Path(folder)
+        if folder.is_dir():
+            for path in folder.rglob("*"):
+                if path.is_file():
+                    times[f"{name}/{path.relative_to(folder).as_posix()}"] = path.stat().st_mtime
+    temp = outbox / (TIMES_FILE + ".tmp")
+    outbox.mkdir(parents=True, exist_ok=True)
+    temp.write_text(json.dumps(times), encoding="utf-8")
+    os.replace(temp, outbox / TIMES_FILE)
+
+
+def put_times_back(outbox, folders):
+    """Give the files just copied in from the outbox the times note_times wrote down. A file not in the list, or an
+    outbox with no list (made by an older worker), keeps the time the copy gave it."""
+    try:
+        times = json.loads((outbox / TIMES_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    done = 0
+    for key, stamp in times.items():
+        name, _, rest = key.partition("/")
+        path = Path(folders[name]) / rest if name in folders else None
+        if path is not None and path.is_file():
+            try:
+                os.utime(path, (float(stamp), float(stamp)))
+                done += 1
+            except (OSError, TypeError, ValueError):
+                pass
+    return done
+
+
 def read_status(drive, stem):
     path = drive.outbox / stem / "status.json"
     try:
@@ -253,6 +297,8 @@ def bring_in(drive, stem, video):
     copy_tree(outbox / "data", config.data_dir(local))
     copy_tree(outbox / "outputs", config.output_dir(local))
     copy_tree(outbox / "crops", config.crops_dir(local))
+    # Before the court files: one the coach marked again since must stay newer than the results made from the old one.
+    put_times_back(outbox, {"data": config.data_dir(local), "outputs": config.output_dir(local)})
     court = drive.inbox / stem
     for name in COURT_FILES:
         if (court / name).exists() and changed(court / name, config.data_dir(local) / name):
@@ -267,6 +313,7 @@ def send_out(drive, stem, local, no_videos):
     copy_tree(config.data_dir(local), outbox / "data", mirror=True)
     copy_tree(config.output_dir(local), outbox / "outputs", mirror=True, skip_videos=no_videos)
     copy_tree(config.crops_dir(local), outbox / "crops", mirror=True)
+    note_times(outbox, {"data": config.data_dir(local), "outputs": config.output_dir(local)})
     # The number reader's model files, so the next session does not download them again.
     copy_tree(config.MODELS_DIR / "easyocr", drive.easyocr)
 

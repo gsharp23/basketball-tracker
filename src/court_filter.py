@@ -67,6 +67,30 @@ def judge_frame(record, H, court, picture_height):
     return kept, dropped
 
 
+BALL_FILES = ("ball.json", "shot_proposals.json")
+
+
+def fresh_ball_files(folder, tracks_path):
+    """The ball stage's files, when they are up to date with tracks.json as it is now; [] when they are not.
+
+    This step rewrites tracks.json, and a stage counts as done while its files are no older than tracks.json
+    (main.up_to_date). The ball is never touched here, so the ball stage's answer still holds: without this, every
+    game looked as if its ball stage had to be done again as soon as the court stage finished, and a game on Colab
+    never came out "done"."""
+    files = [folder / name for name in BALL_FILES]
+    if not all(path.exists() for path in files):
+        return []
+    made = tracks_path.stat().st_mtime
+    return files if all(path.stat().st_mtime >= made for path in files) else []
+
+
+def keep_fresh(files, tracks_path):
+    """Give the files tracks.json's new time, so they are not older than it."""
+    stamp = tracks_path.stat().st_mtime
+    for path in files:
+        os.utime(path, (stamp, stamp))
+
+
 def apply(video):
     folder = config.data_dir(video)
     path = folder / "tracks.json"
@@ -85,10 +109,12 @@ def apply(video):
         counts["judged"] += 1
         counts["kept"] += kept
         counts["dropped"] += dropped
+    ball_files = fresh_ball_files(folder, path)
     temp = path.with_name(path.name + ".tmp")
     with open(temp, "w", encoding="utf-8") as out:
         json.dump(tracks, out)
     os.replace(temp, path)
+    keep_fresh(ball_files, path)
     court_mapper.forget(video)
     print(f"  Ignored {counts['dropped']:,} detections outside the court (bench, table, stands); "
           f"{counts['kept']:,} kept in {counts['judged']:,} frames" + (f"; {counts['frames_unjudged']} frames had no court mapping" if counts["frames_unjudged"] else "") + ".")
