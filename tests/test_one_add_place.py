@@ -1,7 +1,7 @@
 """Item 1: a game is added in one place, Settings > Add a game (settings.html#add-game).
 
 Scans every file in web/ and src/ and fails if any link (an href, or a URL built in code) still points to
-games.html#add. Comments do not count, and neither does the redirect check at the top of web/games.js (it reads
+games.html#add. Comments do not count, and neither does the redirect check in web/games.html (it reads
 location.hash and never names games.html, so it is not a link)."""
 import re
 from pathlib import Path
@@ -47,11 +47,14 @@ def test_the_scan_catches_a_link():
     assert not BAD.search(strip_comments("// old games.html#add goes to Settings", ".js"))
 
 
-def test_games_screen_has_the_add_button():
-    html = (ROOT / "web" / "games.html").read_text(encoding="utf-8")
+def test_home_has_the_add_button():
+    # Home is the schedule of every game now (the Games screen opens Home), so the button lives there.
+    html = (ROOT / "web" / "home.html").read_text(encoding="utf-8")
     assert 'href="settings.html#add-game"' in html and "+ Add a game" in html
 
 
 def test_old_links_still_redirect():
-    js = (ROOT / "web" / "games.js").read_text(encoding="utf-8")
-    assert "location.hash === '#add'" in js and "#add-game" in js
+    # games.html is only a redirect: the old add and edit addresses open Settings, everything else opens Home.
+    html = (ROOT / "web" / "games.html").read_text(encoding="utf-8")
+    assert "location.hash === '#add'" in html and "#add-game" in html and "home.html" in html
+    assert not (ROOT / "web" / "games.js").exists()

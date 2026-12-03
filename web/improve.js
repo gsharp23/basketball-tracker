@@ -63,8 +63,56 @@ function stepRow(step, current) {
   return el('div', { class: classes }, [el('div', { class: 'circle' }, step.state === 'done' ? '✓' : String(step.number)), text, side]);
 }
 
+// The detector over time: one tile per dataset version, oldest first. The version in use is outlined in red and says
+// "In use"; a version with no model yet says "Not trained". A number nobody measured is a dash, never a guess.
+function metric(name, value, asPercent) {
+  const known = typeof value === 'number';
+  const words = !known ? '—' : asPercent ? Math.round(100 * value) + '%' : value.toFixed(2);
+  return el('div', { title: known ? null : name + ' was never measured for this version' }, [el('span', { class: 'k' }, name), el('span', { class: 'v' + (known ? '' : ' none') }, words)]);
+}
+
+// What the scores were measured on: "Tested on 1,779 boxes · 150 pictures". A set much smaller than the others says
+// so in words, because a score from a handful of boxes is not to be read against one from thousands.
+function testedLine(row) {
+  if (row.tested_boxes == null && row.test_pictures == null) return el('div', { class: 'hist-tested none' }, row.model ? 'Test set size not recorded' : 'Not tested');
+  const parts = [row.tested_boxes != null ? row.tested_boxes.toLocaleString() + ' boxes' : null, row.test_pictures != null ? plural(row.test_pictures, 'picture') : null].filter(Boolean);
+  return el('div', { class: 'hist-tested' + (row.small_test ? ' small-set' : '') }, [
+    'Tested on ' + parts.join(' · '),
+    row.small_test ? el('b', { title: 'Far fewer test boxes than the other versions: do not compare its scores with theirs' }, 'Small test set') : null]);
+}
+
+function historyTile(row) {
+  const state = row.state === 'in_use' ? 'In use' : row.state === 'trained' ? 'Trained' : 'Not trained';
+  const data = [row.pictures != null ? plural(row.pictures, 'picture') : null, row.boxes != null ? row.boxes.toLocaleString() + ' boxes' : null].filter(Boolean).join(' · ');
+  const lines = [
+    el('div', {}, ['Dataset built ', el('b', {}, row.built_words || '—')]),
+    el('div', {}, ['Model trained ', el('b', {}, row.trained_words || '—')]),
+    el('div', {}, data || 'Dataset size not recorded'),
+    row.model ? el('div', {}, row.model + (row.picture_size ? ' · ' + row.picture_size + ' px' : '')) : null];
+  return el('li', { class: 'hist ' + (row.state === 'in_use' ? 'in-use' : row.state), 'aria-current': row.in_use ? 'true' : null }, [
+    el('div', { class: 'hist-top' }, [el('span', { class: 'hist-label' }, row.label), el('span', { class: 'hist-state' }, state)]),
+    el('div', { class: 'hist-lines' }, lines),
+    el('div', { class: 'hist-metrics' }, [metric('mAP50', row.map50, false), metric('Precision', row.precision, true), metric('Recall', row.recall, true)]),
+    testedLine(row)]);
+}
+
+function showHistory(rows) {
+  const holder = byId('history');
+  if (!rows || !rows.length) {
+    holder.replaceChildren(el('li', { class: 'hint' }, 'No detector version yet. The first one appears here after step 3.'));
+    byId('history-note').textContent = '';
+    return;
+  }
+  const using = rows.find(function (row) { return row.in_use; });
+  byId('history-note').textContent = plural(rows.length, 'version') + (using ? ' · ' + using.label + ' in use' : ' · none of them in use');
+  holder.replaceChildren.apply(holder, rows.map(historyTile));
+  const current = holder.querySelector('.in-use');
+  if (current && holder.scrollWidth > holder.clientWidth) holder.scrollLeft = Math.max(0, current.offsetLeft - holder.clientWidth / 2);
+}
+
 async function load() {
   const data = await api('/api/process/improve');
+  showHistory(data.history);
   byId('status-step').textContent = data.status_line;
   const block = byId('status-block');
   block.textContent = data.block.text;

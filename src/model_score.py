@@ -33,6 +33,9 @@ import detect_track
 import training_versions as tv
 
 
+SCORE_BATCH = 1          # pictures scored at once (see score(): memory, not speed, is what runs out)
+
+
 def scoring_size(info, model_path):
     """The picture width a version is scored at: the width it was trained at.
 
@@ -111,8 +114,10 @@ def score(number, model_name):
         fcntl.flock(lock, fcntl.LOCK_EX)
         from ultralytics import YOLO
         model = YOLO(str(model_path))
+        # One picture at a time and no helper processes: the default (32 pictures at once, eight loaders) needs more
+        # memory at 1280 wide than a small laptop has, and WSL was shut down for it. The score is the same.
         result = model.val(data=str(work / "data.yaml"), split="test", imgsz=size, device=config.device(), verbose=False,
-                           plots=False, project=str(work / "runs"), name="score", exist_ok=True)
+                           batch=SCORE_BATCH, workers=0, plots=False, project=str(work / "runs"), name="score", exist_ok=True)
         names = result.names if isinstance(result.names, dict) else dict(enumerate(result.names))
         per_class = {}
         for index, ap in zip(list(result.box.ap_class_index), list(result.box.ap50)):

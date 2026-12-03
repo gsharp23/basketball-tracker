@@ -12,6 +12,25 @@
   .head-counts b { color: var(--ink); }
   .step-row .progress { width: 100%; max-width: 420px; margin-top: 8px; }
   .footer-line { font-size: 13px; color: var(--muted); }
+  .history { list-style: none; margin: 4px 0 0; padding: 0 0 6px; display: flex; gap: 12px; overflow-x: auto; }
+  .history > li.hint { padding: 6px 0; }
+  .hist { flex: 0 0 204px; position: relative; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .hist.in-use { border-color: var(--red); background: var(--red-bg); box-shadow: 0 0 0 1px var(--red) inset; }
+  .hist.built { opacity: 0.8; }
+  .hist-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .hist-label { font-family: var(--font-condensed); font-weight: 800; font-size: 30px; line-height: 1; }
+  .hist-state { font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: var(--raised); color: #d0d0d6; white-space: nowrap; }
+  .hist.in-use .hist-state { background: var(--red); color: #ffffff; }
+  .hist-lines { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .hist-lines b { color: var(--ink); font-weight: 600; }
+  .hist-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; margin-top: auto; }
+  .hist-metrics div { display: flex; flex-direction: column; gap: 2px; }
+  .hist-metrics .k { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--muted); }
+  .hist-metrics .v { font-family: var(--font-condensed); font-weight: 800; font-size: 20px; line-height: 1; }
+  .hist-metrics .v.none { color: var(--muted); font-weight: 600; }
+  .hist-tested { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .hist-tested b { display: block; color: var(--amber-soft); font-weight: 700; }
+  .hist-tested.none { font-style: italic; }
 </style>
 </head>
 <body class="area-training">
@@ -26,6 +45,18 @@
       </div>
       <div class="head-side"><div class="head-counts" id="head-counts"></div></div>
     </div>
+
+    <!-- The detector over time: one tile per version, oldest first, the one in use marked. Real numbers only; a
+         number that was never measured shows a dash. -->
+    <section class="card" id="history-card">
+      <div class="card-head middle">
+        <h2 class="card-title">Detector versions over time</h2>
+        <span class="card-note" id="history-note"></span>
+        <a href="versions.html" class="card-link-right">All versions and models →</a>
+      </div>
+      <ol class="history" id="history" aria-label="Detector versions, oldest first"><li class="hint">Reading the versions...</li></ol>
+      <div class="hint" style="margin-top: 6px">Oldest on the left. Precision and recall come from each model's own score card; mAP50 appears once a version has been scored on the test pictures. A dash means it was never measured. Compare versions only when they were tested on about the same number of boxes.</div>
+    </section>
 
     <section class="card status-card">
       <span class="big" id="status-step">…</span>

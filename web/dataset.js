@@ -2,7 +2,8 @@
    Everything comes from GET /api/models/dataset?season=<id> (src/api_models.py); the build runs inside the dashboard
    and the page asks every second how far it is.
    A version is built from ONE season's checked pictures, or from "All seasons". The season box above the games list
-   picks it; it starts on the season picked in the sidebar. A single season needs data.min_season_pictures checked
+   picks it; it starts on the season picked in the sidebar (or on All seasons when that season has too few checked
+   pictures to build and every season together has enough). A single season needs data.min_season_pictures checked
    pictures: fewer and the Build button stays locked, with the reason under it (data.plan.locked_reason). */
 
 renderSidebar('dataset');
@@ -246,8 +247,15 @@ function showAll() {
 
 async function load() {
   try {
-    if (buildSeason === null) buildSeason = await pickedSeason().catch(function () { return 'all'; });
+    const opening = buildSeason === null;
+    if (opening) buildSeason = await pickedSeason(true).catch(function () { return 'all'; });
     data = await getJSON(withParams('/api/models/dataset', { season: buildSeason }));
+    // The screen opens on the sidebar's season. When that season cannot be built yet (too few checked pictures) and
+    // every season together can, it opens on All seasons instead: a greyed-out button is no place to start.
+    if (opening && buildSeason !== 'all' && data.plan.locked_reason) {
+      const everything = await getJSON(withParams('/api/models/dataset', { season: 'all' }));
+      if (!everything.plan.locked_reason) { buildSeason = 'all'; data = everything; }
+    }
   } catch (problem) {
     toast(problem.message, 'bad');
     byId('split-words').textContent = problem.message;

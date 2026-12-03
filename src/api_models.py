@@ -44,6 +44,21 @@ NOTEBOOK = config.PROJECT_ROOT / "colab" / "train_detector.ipynb"
 # Colab opens a notebook straight from the public GitHub copy of this project with this address.
 COLAB_URL = f"https://colab.research.google.com/github/gsharp23/basketball-tracker/blob/main/colab/{NOTEBOOK.name}"
 TEST_CLIP = "clips/test.mp4"
+
+
+def test_clip():
+    """The clip "Try on a clip" runs on: clips/test.mp4, or the test.mp4 one folder down (clips/2025-2026/test.mp4)
+    when the videos were sorted into season folders. None when there is none."""
+    if dash_common.is_clip_video(TEST_CLIP):
+        return TEST_CLIP
+    wanted = TEST_CLIP.rsplit("/", 1)[-1]
+    for path in dash_common.video_files():
+        name = dash_common.clip_name(path)
+        if path.name == wanted and dash_common.is_clip_video(name):
+            return name
+    return None
+
+
 LENGTHS = ("normal", "long")
 STALE_MINUTES = 30           # a Colab status line older than this, still saying "running", is probably a closed tab
 CONDITION_WORDS = {"dim": "in dim gyms", "blur": "when blurred", "wide": "zoomed out"}
@@ -487,7 +502,7 @@ def models_reply():
             "struggles": {"model": chosen["label"] if chosen else None, "items": struggles_of(chosen) if chosen else []},
             "versions": versions, "lengths": LENGTHS, "drive": drive, "colab": colab_status(drive),
             "waiting_in_drive": waiting_in_drive(drive), "colab_url": COLAB_URL, "notebook_name": NOTEBOOK.name,
-            "test_clip": TEST_CLIP if dash_common.is_clip_video(TEST_CLIP) else None,
+            "test_clip": test_clip(),
             "try_job": job if job["known"] else None, "send": sending, "busy": dash_common.what_is_running()}
 
 
@@ -523,10 +538,11 @@ def use(body: dict):
 def try_on_clip(body: dict):
     """"Try on a clip": run the model over the test clip as a job and record its speed in the model's card."""
     name = model_or_400(body.get("name") if isinstance(body, dict) else "")
-    if not dash_common.is_clip_video(TEST_CLIP):
-        raise HTTPException(400, f"The test clip {TEST_CLIP} is not in the clips folder, so there is nothing to try the model on.")
+    clip = test_clip()
+    if not clip:
+        raise HTTPException(400, f"The test clip {TEST_CLIP} is not in the clips folder or a season folder in it, so there is nothing to try the model on.")
     try:
-        job = dash_common.start_job("try_model", TEST_CLIP, ["--try-model", name])
+        job = dash_common.start_job("try_model", clip, ["--try-model", name])
     except ValueError as problem:
         raise HTTPException(409, str(problem))
     return {"name": job}

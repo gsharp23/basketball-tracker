@@ -456,6 +456,9 @@ def join_parts(video, stride, parts):
         "frame_count": int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
         "stride": stride,
         "model": detector_for_run().name,
+        # "V6": which detector version this was (the Home schedule's Model column). Before "frames", so it is in the
+        # head of the file and can be read without parsing the frames.
+        "model_version": config.detector_version_label(detector_for_run()),
         "frames": [record for part in parts for record in part["frames"]],
     }
     cap.release()

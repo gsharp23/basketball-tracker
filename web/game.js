@@ -38,11 +38,15 @@ async function setup() {
   current = await currentGame();
   if (!current) {
     byId('game-title').textContent = 'No game chosen';
-    byId('game-line').replaceChildren('Choose a game on the ', el('a', { href: 'games.html' }, 'Games'), ' screen first.');
-    document.querySelectorAll('main > .two-col, main > .grid-tiles, #court').forEach(function (part) { part.hidden = true; });
+    byId('game-line').replaceChildren('Choose a game on the ', el('a', { href: 'home.html' }, 'Home'), ' screen first.');
+    document.querySelectorAll('main > .two-col, main > .grid-tiles, main > .now-grid, #court').forEach(function (part) { part.hidden = true; });
     return;
   }
   byId('link-ours').href = withParams('game.html', { game: current.name });
+  // The view tabs in the head: Overview (this page) · Camera · Stats · Capture (Tag shots and plays).
+  byId('link-overview').href = withParams('game.html', { game: current.name });
+  byId('link-camera').href = withParams('camera.html', { game: current.name });
+  byId('link-stats').href = withParams('stats.html', { game: current.name });
   byId('link-tag').href = withParams('tag.html', { game: current.name });
   byId('heat-tag').href = withParams('tag.html', { game: current.name });
   const [reply, branding] = await Promise.all([
@@ -68,7 +72,12 @@ function showAll() {
   showPlayers();
   showHeatPills();
   showHeat(selectedShooter());
+  tell('game:summary', summary);
 }
+
+// Say that something this page read is here (or changed): game_pipeline.js draws the "what now" panel and the
+// Colab check-in from the summary and the checklist, so neither is asked for twice.
+function tell(name, detail) { document.dispatchEvent(new CustomEvent(name, { detail: detail })); }
 
 async function reload() {
   summary = await api('/api/game/' + enc(current.name) + '/summary');
@@ -84,8 +93,8 @@ function showHead() {
     back.textContent = '← ' + summary.season.name + ' season';
     back.href = withParams('season.html', { season: summary.season.id });
   } else {
-    back.textContent = '← Games';
-    back.href = 'games.html';
+    back.textContent = '← Home';
+    back.href = 'home.html';
   }
   const us = brand.mascot || (summary.season && summary.season.roster.name) || 'Us';
   // The title as the mockup has it: "[MASCOT] 58 · 49 [OPPONENT]" once the score is typed, else "[MASCOT] vs [OPPONENT]";
@@ -879,6 +888,7 @@ async function loadChecklist() {
   }
   holder.replaceChildren.apply(holder, checklist.steps.map(function (step) { return checklistRow(step, checklist.current); }));
   showChecklistChip();
+  tell('game:checklist', checklist);
   const copying = checklist.steps[2].state === 'busy';
   const busy = copying || checklist.steps.some(function (step) { return step.state === 'waiting'; });
   if (busy) checklistTimer = setTimeout(function () { loadChecklist().catch(function () {}); }, copying ? 3000 : 30000);
