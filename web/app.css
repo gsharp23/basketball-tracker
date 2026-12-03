@@ -588,3 +588,52 @@ select.season-pick { min-height: 32px; padding: 0 10px; border-radius: 6px; bord
                      color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 select.season-pick:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-color: var(--red); }
 .sched-season { margin-left: 12px; }
+
+/* ---- the Home schedule: one flat list, the progress in words, the result typed in place ---- */
+.sched-head { justify-content: flex-start; }
+.sched-dates { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.sched-dates label { font-weight: 700; letter-spacing: 1px; text-transform: uppercase; font-size: 11px; }
+.sched-dates input[type=date] { min-height: 32px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); font: inherit; font-size: 13px; color-scheme: dark; }
+.sched-dates input[type=date]:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-color: var(--red); }
+.sched-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 12px; }
+.filter-chip { border: 1px solid transparent; background: var(--raised); color: #d0d0d6; font: inherit; font-weight: 700; font-size: 13px; padding: 5px 12px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.filter-chip:hover { border-color: var(--line-strong); }
+.filter-chip.on { background: var(--red); color: #ffffff; }
+.filter-chip:focus-visible { outline: 3px solid rgba(216, 30, 39, 0.45); }
+.sched-table td { vertical-align: middle; }
+.sched-table td.date-cell { white-space: nowrap; font-weight: 600; }
+.sched-table td.date-cell .small { display: block; font-weight: 500; }
+.sched-table tr.loose td.opp a { color: var(--amber-soft); }
+.progress-cell .progress-under { display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.result-edit { display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px dashed transparent; border-radius: 6px; padding: 3px 6px; margin: -3px -6px; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.result-edit svg { opacity: 0.45; }
+.result-edit:hover, .result-edit:focus-visible { border-color: var(--line-strong); background: var(--raised); outline: none; }
+.result-edit:hover svg, .result-edit:focus-visible svg { opacity: 1; }
+.score-edit { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.score-box { width: 58px; min-height: 30px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; text-align: center; }
+.score-box:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-color: var(--red); }
+.sched-table td.model-cell { white-space: nowrap; }
+
+/* ================================ shared pieces of the game screens ================================ */
+/* The view tabs in a page head: Overview · Camera · Stats · Capture. The page you are on is solid red. */
+.view-tabs { display: inline-flex; flex-wrap: wrap; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 4px; gap: 2px; }
+.view-tabs > a, .view-tabs > button {
+  min-height: 34px; padding: 0 14px; display: flex; align-items: center; border-radius: 7px; border: 0; cursor: pointer;
+  background: transparent; color: var(--header-text); font-family: var(--font-condensed); font-weight: 700; font-size: 14px;
+  letter-spacing: 1.2px; text-transform: uppercase; text-decoration: none; white-space: nowrap;
+}
+.view-tabs > a:hover, .view-tabs > button:hover { color: #ffffff; background: var(--raised); }
+.view-tabs > .on, .view-tabs > .on:hover { background: var(--red); color: #ffffff; }
+/* The score in a page head: OUR TEAM 41 – 36 THEIR TEAM. A side without a score shows a dash, never a made-up number. */
+.head-score { display: flex; align-items: center; gap: 14px; }
+.head-score .side { display: flex; flex-direction: column; line-height: 1.2; }
+.head-score .side.us { text-align: right; align-items: flex-end; }
+.head-score .name { font-family: var(--font-condensed); font-weight: 700; font-size: 15px; letter-spacing: 1px; text-transform: uppercase; color: #ffffff; }
+.head-score .sub { font-size: 12px; color: var(--muted); }
+.head-score .points { font-family: var(--font-condensed); font-style: italic; font-weight: 800; font-size: 34px; line-height: 1; color: #ffffff; white-space: nowrap; }
+.head-score .points .dash { color: var(--mid); padding: 0 6px; font-style: normal; font-weight: 600; }
+/* A key on the keyboard, in a line of shortcuts: [Space] play/pause */
+.kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--card-2); color: var(--header-text); font-size: 11px; font-weight: 600; text-align: center; }
+.key-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; color: var(--mid); }
+/* A small panel title in capitals, as on the right-hand panels: REVIEW QUEUE, COLAB CHECK-IN BY STAGE */
+.panel-title { font-family: var(--font-condensed); font-weight: 700; font-size: 14px; letter-spacing: 1.4px; text-transform: uppercase; color: #ffffff; }

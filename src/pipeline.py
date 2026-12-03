@@ -32,6 +32,7 @@ import dash_common
 import downloader
 import drive_link
 import library
+import main
 
 STEPS = [("downloads", "Downloads"), ("court", "Mark the court"), ("colab", "Colab processing"),
          ("detections", "Check detections"), ("reviewed", "Reviewed"), ("stats", "Stats")]
@@ -67,7 +68,7 @@ def is_future(text):
 
 
 def step_url(key, stem):
-    return {"downloads": "games.html", "court": f"game.html?game={stem}#court", "colab": f"game.html?game={stem}",
+    return {"downloads": "home.html", "court": f"game.html?game={stem}#court", "colab": f"game.html?game={stem}",
             "detections": f"game.html?game={stem}#detections", "reviewed": f"camera.html?game={stem}", "stats": f"stats.html?game={stem}"}[key]
 
 
@@ -204,6 +205,27 @@ def status_of(steps, video, drive):
     return "Stats pending", "grey", 6
 
 
+# The Progress column of the schedule: the stage in plain words, one per status (never a colour alone).
+PROGRESS_WORDS = {"Scheduled": "Scheduled", "Waiting on video": "Waiting on video", "Downloading": "Downloading",
+                  "Download failed": "Download failed", "Needs court": "Needs court", "Send to Colab": "Ready for Colab",
+                  "On Colab": "In Colab", "Colab stopped": "Colab stopped", "Needs detection check": "Check detections",
+                  "Shots to review": "Needs review", "Stats pending": "Stats pending", "Stats ready": "Stats ready"}
+
+
+def model_of(stem):
+    """Which detector version processed a game, for the schedule's Model column: {"label", "known"}.
+
+    "V6" when the run wrote it down (tracks.json "model_version", from detect_track.py); "Unknown" for a game
+    processed before versions were recorded; "" for a game not processed yet. Read from the head of the file."""
+    if not stem:
+        return {"label": "", "known": False}
+    path = config.DATA_DIR / stem / "tracks.json"
+    if not path.is_file():
+        return {"label": "", "known": False}
+    found = main.head_answer(path, r'"model_version"\s*:\s*"(V\d+)"')
+    return {"label": found.group(1), "known": True} if found else {"label": "Unknown", "known": False}
+
+
 def one(row, drive=None):
     """One game's pipeline from an api_process ROW (or a pending fixture row with "stem": None)."""
     stem = row.get("stem") or row.get("pending_stem") or ""
@@ -221,12 +243,25 @@ def one(row, drive=None):
     return {"stem": row.get("stem"), "pending_stem": stem if not row.get("stem") else None, "title": title,
             "opponent": row.get("opponent") or "", "opponent_id": row.get("opponent_id"), "date": row.get("date") or "",
             "date_words": fmt_day(row.get("date")), "date_is_guess": bool(row.get("date_is_guess")), "home": row.get("home"),
+            "time": row.get("time") or "", "fixture_id": row.get("fixture_id"),
+            "score_us": row.get("score_us"), "score_them": row.get("score_them"),
+            "progress_words": PROGRESS_WORDS.get(label, label), "model": model_of(row.get("stem")),
+            "unattached": unattached_of(row),
             "result": result, "score": score, "result_words": f"{result} {score}".strip() if result else "",
             "season_id": row.get("season_id"), "season_name": row.get("season_name") or "", "squad": row.get("squad") or "",
             "steps": steps, "current": current, "done": current == 7, "early": early_of(row.get("stem")) if current != 7 else None, "status_label": label, "status_kind": kind,
             "video": video, "next": {"label": step["label"], "button": step["button"], "url": step["url"], "detail": step["detail"]},
             "length_words": row.get("length_words") or "", "size_words": video.get("size_words") or row.get("size_words") or "",
             "court_marked": bool(row.get("court_marked")), "drive": {key: drive.get(key) for key in api_process.DRIVE_KEYS}}
+
+
+def unattached_of(row):
+    """For a video nobody has added as a game yet (api_process.is_new_video): {"file", "opponent_guess", "date_guess"},
+    so its schedule row can say so and carry "Add this game". None for every other row."""
+    if not row.get("stem") or not api_process.is_new_video(row):
+        return None
+    guess = library.guess_from_name(row["stem"])
+    return {"file": str(row.get("video") or "").replace("clips/", "", 1), "opponent_guess": guess["opponent"], "date_guess": guess["date"]}
 
 
 def game_pipeline(stem):
@@ -266,6 +301,13 @@ def all_games():
     games.sort(key=lambda game: (game["date"] or "", game["stem"] or game["pending_stem"] or ""), reverse=True)
     games.sort(key=lambda game: bool(game["video"].get("scheduled")))
     return groups, rows, games
+
+
+def by_date(games):
+    """One flat list in date order, earliest first: the game's time breaks a tie on the same day, a game with no
+    date goes to the end. This is the order the Home schedule shows."""
+    return sorted(games, key=lambda game: (not game["date"], game["date"] or "", game.get("time") or "99:99",
+                                           game["stem"] or game["pending_stem"] or ""))
 
 
 def current_game(games):
@@ -370,7 +412,9 @@ def home(season=None):
     game = current_game(games)
     chosen = pick_season(season)
     shown = in_season(games, chosen)
-    return {"games": shown, "season": chosen, "seasons": season_choices(), "games_total": len(games),
+    hidden_new = [g for g in games if g["unattached"] and g not in shown]
+    return {"games": by_date(shown), "season": chosen, "seasons": season_choices(), "games_total": len(games),
+            "new_hidden": len(hidden_new),
             "duplicates": library.duplicate_games(),
             "current": game["stem"] or game["pending_stem"] if game else None, "current_game": game,
             "next_up": next_up(game), "summary": summary(shown, None if chosen == "all" else chosen),

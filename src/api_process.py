@@ -45,7 +45,6 @@ router = APIRouter(prefix="/api/process")
 # "Score this version": model_score.py as a background job (one model at a time on this laptop).
 dash_common.JOB_KINDS["score_model"] = {"script": "model_score.py", "heavy": True, "name": "score_model",
                                         "options": ["--score-version", "--model"]}
-TEST_CLIP = "clips/test.mp4"            # the job framework wants a clip; the scorer ignores it
 
 CONFIRMED_TO_BUILD = 120          # the Dashboard's rule for building a version (the Dataset screen enforces its own)
 COPY_BYTES_PER_SECOND = 8e6        # a rough speed of the copy into the Drive folder, for "about N minutes"
@@ -579,6 +578,12 @@ def condition_tip(records):
     return ""
 
 
+def build_would_hold(season):
+    """How many pictures a version built now from `season` would hold: its train, check and test pictures together.
+    Fewer than the confirmed ones when a game is kept for testing (the rest of that game is left out)."""
+    return sum(tv.plan_version(season=season)["split"]["counts"].values())
+
+
 def improve_steps():
     """The six step rows of Improve the detector (the same shape as the game's steps) and what the header says."""
     labels = td.load_labels()
@@ -595,8 +600,10 @@ def improve_steps():
     box = detector_box()
     # The version this round of training is about: the latest one when it was built from every confirmed picture,
     # else the next number (still to build).
-    # A version built from one season holds that season's confirmed pictures only.
-    in_latest = confirmed if not latest or latest["season"] == tv.ALL else tv.plan_version(season=latest["season"])["checked"]
+    # A version built from one season holds that season's pictures only, and with a game kept for testing its
+    # pictures outside the locked test set are left out: so compare with what a build would hold now, not with every
+    # confirmed picture (or a version that is up to date looks stale and the page asks for the next one).
+    in_latest = build_would_hold(latest["season"]) if latest else confirmed
     if latest and unchecked == 0 and latest["pictures"] == in_latest:
         working, built = latest, True
     else:
@@ -721,7 +728,66 @@ def improve_steps():
     else:
         block = {"ok": True, "text": "Nothing is blocking you."}
     return {"steps": steps, "current": current, "status_line": f"Step {current} of 6.", "block": block, "head": head,
-            "working_version": number, "colab_url": api_models.COLAB_URL}
+            "working_version": number, "colab_url": api_models.COLAB_URL,
+            "history": model_history(versions, cards, in_use)}
+
+
+def overall_of(scores):
+    """Precision and recall over every class of a model card's "scores" ({class: {"marked", "found", "drawn"}}):
+    (found / drawn, found / marked), each None when the card has no such counts. Nothing is estimated."""
+    rows = [row for row in (scores or {}).values() if isinstance(row, dict) and isinstance(row.get("found"), (int, float))]
+    found = sum(row["found"] for row in rows)
+    drawn = sum(row["drawn"] for row in rows if isinstance(row.get("drawn"), (int, float)))
+    marked = sum(row["marked"] for row in rows if isinstance(row.get("marked"), (int, float)))
+    return (round(found / drawn, 3) if drawn else None, round(found / marked, 3) if marked else None)
+
+
+def tested_boxes_of(scores):
+    """How many marked boxes a model card's precision and recall were measured on (every class together); None when
+    the card has no counts."""
+    marked = [row["marked"] for row in (scores or {}).values() if isinstance(row, dict) and isinstance(row.get("marked"), (int, float))]
+    return int(sum(marked)) if marked else None
+
+
+# A test set under this share of the biggest one is called small on the page: its scores swing with a few boxes.
+SMALL_TEST_SHARE = 0.25
+
+
+def model_history(versions, cards, in_use):
+    """The detector over time, for the top of Improve the detector: one row per dataset version, oldest first.
+
+    {"number", "label" ("V6"), "built" and "built_words" (when the dataset version was built), "pictures", "boxes"
+     (every box in it), "model" (the newest model file trained from it, or None), "trained" and "trained_words",
+     "map50", "precision", "recall" (None when never measured: the page shows a dash), "picture_size", "in_use",
+     "tested_boxes" (the marked boxes precision and recall were measured on), "test_pictures" (the pictures mAP50 was
+     scored on), "small_test" (True when tested_boxes is under a quarter of the biggest test set of any version, so
+     its scores are not to be read against the others),
+     "state": "in_use" | "trained" | "built"}.
+    Every number is read from version.json and the model's card; a number that was never recorded stays None."""
+    rows = []
+    for version in versions:
+        trained = [card for card in cards if card["card"].get("dataset_version") == version["number"] and card["card"].get("trained")]
+        best = max(trained, key=lambda card: card["card"].get("trained") or "") if trained else None
+        card = best["card"] if best else {}
+        score = version.get("score") if isinstance(version.get("score"), dict) else {}
+        map50 = score.get("map50") if isinstance(score.get("map50"), (int, float)) else card.get("map50")
+        precision, recall = overall_of(card.get("scores") if isinstance(card.get("scores"), dict) else {})
+        boxes = (version.get("counts") or {}).get("boxes")
+        using = bool(best) and any(card_row["name"] == in_use for card_row in trained)
+        rows.append({"number": version["number"], "label": f"V{version['number']}", "built": version.get("built"),
+                     "built_words": fmt_day(version.get("built")), "pictures": version.get("pictures"),
+                     "boxes": sum(boxes.values()) if isinstance(boxes, dict) and boxes else None,
+                     "model": best["name"] if best else None, "trained": card.get("trained"),
+                     "trained_words": fmt_day(card.get("trained")) if card.get("trained") else "",
+                     "map50": map50 if isinstance(map50, (int, float)) else None, "precision": precision, "recall": recall,
+                     "picture_size": card.get("picture_size"), "in_use": using,
+                     "tested_boxes": tested_boxes_of(card.get("scores") if isinstance(card.get("scores"), dict) else {}),
+                     "test_pictures": score.get("test_pictures") if isinstance(score.get("test_pictures"), int) else None,
+                     "state": "in_use" if using else "trained" if best else "built"})
+    biggest = max((row["tested_boxes"] or 0 for row in rows), default=0)
+    for row in rows:
+        row["small_test"] = bool(row["tested_boxes"]) and row["tested_boxes"] < SMALL_TEST_SHARE * biggest
+    return rows
 
 
 @router.get("/improve")
@@ -732,15 +798,30 @@ def improve():
         raise HTTPException(503, f"The training data cannot be read: {problem}")
 
 
+def clip_for_scoring():
+    """A video to start the scoring job with. The scorer never reads it (it scores on the test pictures); the job
+    framework only wants one that is in the clips folder. The test clip when there is one, else any video; None when
+    the clips folder has no video at all."""
+    clip = api_models.test_clip()
+    if clip:
+        return clip
+    for path in dash_common.video_files():
+        name = dash_common.clip_name(path)
+        if dash_common.is_clip_video(name):
+            return name
+    return None
+
+
 def start_scoring(number, model_name):
     if not any(v["number"] == number and v["has_zip"] for v in versions_list()):
         raise HTTPException(400, f"Version {number} has no zip to score on.")
     if not (tv.models_dir() / model_name).is_file():
         raise HTTPException(400, f"There is no model called {model_name} in the models folder.")
-    if not dash_common.is_clip_video(TEST_CLIP):
-        raise HTTPException(400, "The test clip is not in the clips folder (the scoring job needs one to start).")
+    clip = clip_for_scoring()
+    if not clip:
+        raise HTTPException(400, "There is no video in the clips folder (the scoring job needs any one video to start).")
     try:
-        return dash_common.start_job("score_model", TEST_CLIP, ["--score-version", str(number), "--model", model_name])
+        return dash_common.start_job("score_model", clip, ["--score-version", str(number), "--model", model_name])
     except ValueError as problem:
         raise HTTPException(409, str(problem))
 

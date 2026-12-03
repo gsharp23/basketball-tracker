@@ -135,8 +135,7 @@ def test_the_dataset_screen_knows_each_games_season(seasons):
 def test_the_pages_ask_for_the_chosen_season_and_the_tag_screen_is_left_alone():
     app = (WEB / "app.js").read_text(encoding="utf-8")
     assert "function pickSeason(" in app and "function seasonSelect(" in app and "side-season-pick" in app
-    for page in ("home.js", "games.js"):
-        assert "/api/pipeline?season=" in (WEB / page).read_text(encoding="utf-8")
+    assert "/api/pipeline?season=" in (WEB / "home.js").read_text(encoding="utf-8")
     stats = (WEB / "stats.js").read_text(encoding="utf-8")
     assert "/api/stats/season/" in stats and "Season totals" in stats
     assert "ds-season" in (WEB / "dataset.js").read_text(encoding="utf-8")

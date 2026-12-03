@@ -35,6 +35,7 @@ The big folders (clips, models, data, outputs, crops) are links to the data fold
 import fcntl
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -111,6 +112,21 @@ def detector_path():
     if name and name.endswith(".pt") and "/" not in name and "\\" not in name:
         return MODELS_DIR / name
     return PLAYER_MODEL
+
+def detector_version_label(model_path):
+    """The short version label of a detector file: "V6". From the card next to it (<name>.json, "dataset_version":
+    the dataset version it was trained from), else from a name like detector_v6.pt; "" when neither says."""
+    path = Path(model_path)
+    try:
+        with open(path.with_suffix(".json"), "r", encoding="utf-8") as f:
+            number = json.load(f).get("dataset_version")
+    except (OSError, ValueError, AttributeError):
+        number = None
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        return f"V{number}"
+    found = re.match(r"detector_v(\d+)", path.stem)
+    return f"V{int(found.group(1))}" if found else ""
+
 
 # The jersey digits model (colab/train_jerseys.ipynb): models/jersey_v<N>.pt, trained on our own players' crops.
 # jersey_id.py reads our team's numbers with the newest one and keeps EasyOCR for the opponent.

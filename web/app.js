@@ -146,8 +146,15 @@ async function tryToast(action) {
 
 function byId(id) { return document.getElementById(id); }
 
-// "2026-27" is shown as "2026–27", as the design writes it.
-function seasonName(name) { return String(name || '').replace(/(\d)-(\d)/, '$1–$2'); }
+// "2026-27" is shown with both years in full: "2026-2027". (The season's id stays "2026-27".)
+function seasonName(name) {
+  return String(name || '').replace(/\b(\d{2})(\d{2})\s*[-–]\s*(\d{2})\b(?!\d)/, function (all, century, from, to) {
+    return century + from + '-' + (Number(to) < Number(from) ? Number(century) + 1 : century) + to;
+  });
+}
+
+// The season dropdown's last choice: every game of every season, no season filter.
+const ALL_VIDEOS = 'all';
 
 // HTML-escape anything that came from a file or from typing.
 function esc(text) {
@@ -185,6 +192,7 @@ function icon(name, size, colour) {
     'check-square': '<rect x="3" y="3" width="18" height="18" rx="3"></rect><path d="M8 12l3 3 5-6"></path>',
     list: '<path d="M8 6h13"></path><path d="M8 12h13"></path><path d="M8 18h13"></path><path d="M3 6h.01"></path><path d="M3 12h.01"></path><path d="M3 18h.01"></path>',
     check: '<path d="M5 12l5 5 9-10"></path>',
+    pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"></path><path d="M13.5 6.5l4 4"></path>',
     gear: '<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path>',
   };
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -250,10 +258,10 @@ async function currentSeason() {
   if (wanted === 'unassigned') { rememberSeason(wanted); return { id: 'unassigned', name: 'Unassigned', current: false, roster: { name: '', players: {} }, games: reply.unassigned }; }
   let match = reply.seasons.find(function (season) { return season.id === wanted; });
   if (!match) {
-    if (urlParam('season')) toast('There is no season "' + wanted + '". Showing the current one.', 'bad');
+    if (urlParam('season') && wanted !== ALL_VIDEOS) toast('There is no season "' + wanted + '". Showing the current one.', 'bad');
     match = reply.seasons.find(function (season) { return season.id === reply.current; });
   }
-  rememberSeason(match.id);
+  if (wanted !== ALL_VIDEOS) rememberSeason(match.id);      // "All videos" stays the choice; this screen shows the current season
   return match;
 }
 
@@ -290,9 +298,12 @@ function seasonChoices() {
 }
 
 // The season to show: ?season= first, else the one remembered in this browser, else the current season.
-async function pickedSeason() {
+// allowAll: this screen can show "All videos" (Home's schedule). A screen that is about one season gets the current
+// season instead, and the choice stays remembered.
+async function pickedSeason(allowAll) {
   const reply = await seasonChoices();
   const wanted = urlParam('season') || remembered('season');
+  if (wanted === ALL_VIDEOS) return allowAll ? ALL_VIDEOS : reply.current;
   if (wanted === 'unassigned' && reply.unassigned) return wanted;
   if (wanted && reply.seasons.some(function (season) { return season.id === wanted; })) return wanted;
   return reply.current;
@@ -314,13 +325,14 @@ function pickSeason(id) {
   seasonListeners.forEach(function (listener) { listener(id); });
 }
 
-// A <select class="season-pick">: every season, newest first ("· current" on the current one), and "No season" when
-// some game has none. Changing it calls pickSeason.
+// A <select class="season-pick">: every season, newest first ("· current" on the current one), "No season" when
+// some game has none, and "All videos" last (every game of every season). Changing it calls pickSeason.
 function seasonSelect(reply, picked, attrs) {
   const options = reply.seasons.map(function (season) {
     return el('option', { value: season.id, selected: season.id === picked }, 'Season ' + seasonName(season.name) + (season.current ? ' · current' : ''));
   });
-  if (reply.unassigned || picked === 'unassigned') options.push(el('option', { value: 'unassigned', selected: picked === 'unassigned' }, 'No season (' + (reply.unassigned || 0) + ')'));
+  options.push(el('option', { value: 'unassigned', selected: picked === 'unassigned' }, 'No season (' + (reply.unassigned || 0) + ')'));
+  options.push(el('option', { value: ALL_VIDEOS, selected: picked === ALL_VIDEOS }, 'All videos'));
   const select = el('select', Object.assign({ class: 'season-pick', 'aria-label': 'Season' }, attrs || {}), options);
   select.addEventListener('change', function () { pickSeason(select.value); });
   return select;
@@ -355,15 +367,15 @@ function brandBlock() {
   return el('a', { class: 'brand', href: 'home.html' }, [emblem, words]);
 }
 
-/* ---- the one nav: Home (Games under it), Stats, Training, Settings ---- */
+/* ---- the one nav: Home, Stats, Training, Settings ---- */
 
-// [id, words, page, icon]. Games is a sub-item of Home (the full schedule, where downloads appear).
-const SIDEBAR_TABS = [['home', 'Home', 'home.html', 'home'], ['games', 'Games', 'games.html', null],
+// [id, words, page, icon]. Home is the schedule of every game (the old Games screen now opens Home).
+const SIDEBAR_TABS = [['home', 'Home', 'home.html', 'home'],
                       ['stats', 'Stats', 'stats.html', 'bars'], ['training', 'Training', 'improve.html', 'check-square']];
 // Which tab a screen lights: the option screens of Training, the stats screens, the old names.
 const SIDEBAR_ALIASES = { dashboard: 'home', process: 'home', improve: 'training', overview: 'training', upload: 'training',
                           annotate: 'training', dataset: 'training', train: 'training', models: 'training', versions: 'training',
-                          camera: 'games', seasons: 'stats', season: 'stats', teams: 'stats', players: 'stats', '': 'settings' };
+                          camera: 'home', games: 'home', game: 'home', seasons: 'stats', season: 'stats', teams: 'stats', players: 'stats', '': 'settings' };
 // Screens that keep the slim top bar instead of the sidebar: the Tag screen needs the whole width for its frame.
 const KEEP_TOP_BAR = /(^|\/)tag\.html$/;
 
@@ -429,7 +441,7 @@ function renderHeader(active, options) {
   renderSidebar(active);
 }
 
-// Fill <aside id="side-bar">: the emblem and the names, the tabs (Games under Home), then Settings at the foot with
+// Fill <aside id="side-bar">: the emblem and the names, the tabs, then Settings at the foot with
 // the "Add a game manually" fallback and the season line. `active` marks the tab (an alias is fine: 'annotate'
 // lights Training, 'seasons' lights Stats).
 function renderSidebar(active) {
@@ -437,8 +449,7 @@ function renderSidebar(active) {
   if (!aside) return;
   const current = SIDEBAR_ALIASES[active] || active;
   const tabs = SIDEBAR_TABS.map(function (link) {
-    const sub = link[0] === 'games';
-    return el('a', { href: link[2], class: 'step-link' + (sub ? ' sub' : '') + (link[0] === current ? ' active' : '') },
+    return el('a', { href: link[2], class: 'step-link' + (link[0] === current ? ' active' : '') },
               [link[3] ? icon(link[3], 18) : null, link[1]]);
   });
   // On an option screen of Training, a small line says where it belongs.
@@ -448,7 +459,7 @@ function renderSidebar(active) {
   // The season picker under the emblem: Home, Games and Stats show the season chosen here (remembered).
   const picker = el('div', { class: 'side-season-pick', id: 'side-season-pick' });
   if (!STATIC) {
-    Promise.all([seasonChoices(), pickedSeason()]).then(function (got) {
+    Promise.all([seasonChoices(), pickedSeason(true)]).then(function (got) {
       picker.replaceChildren(el('label', { class: 'side-sub-title', for: 'side-season-select' }, 'Season'),
                              seasonSelect(got[0], got[1], { id: 'side-season-select' }));
       setTimeout(function () { showSideRecord(got[1]); }, 0);

@@ -18,15 +18,16 @@
         <div class="subtitle" id="home-line">Game-to-stats pipeline</div>
       </div>
       <div class="head-side">
-        <a class="btn btn-outline btn-sm" href="games.html">See full schedule</a>
+        <a class="btn btn-outline btn-sm" href="settings.html#add-game">+ Add a game</a>
       </div>
     </div>
 
-    <!-- The three summary cards: the season record, the last result, how many games are in the pipeline. -->
+    <!-- The four summary cards: the season record, the points, the games in the pipeline, the video on its way. -->
     <div class="sum-cards" id="sum-cards">
       <section class="card sum-card"><div class="eyebrow">Season record</div><div class="sum-value">…</div><div class="sum-line"></div></section>
-      <section class="card sum-card"><div class="eyebrow">Last result</div><div class="sum-value">…</div><div class="sum-line"></div></section>
+      <section class="card sum-card"><div class="eyebrow">Points</div><div class="sum-value">…</div><div class="sum-line"></div></section>
       <section class="card sum-card"><div class="eyebrow">In pipeline</div><div class="sum-value">…</div><div class="sum-line"></div></section>
+      <section class="card sum-card"><div class="eyebrow">Incoming video</div><div class="sum-value">…</div><div class="sum-line"></div></section>
     </div>
 
     <!-- The six steps of the current game: green and ticked when done, red when current, grey when not started. -->
@@ -48,20 +49,26 @@
       <div class="next-side"></div>
     </section>
 
-    <!-- Every game: date, opponent, home or away, result, the video pill, the six dots, the status, the jump. -->
-    <section class="card" id="new-videos" hidden></section>
-
+    <!-- Every game of the chosen season (or of every season, "All videos") in one list, earliest first: date, opponent,
+         home or away, the result (click it to type the score), the progress in words, the video, the model, the jump.
+         A video that is not a game yet has its own row with "Add this game". -->
     <section class="card" id="schedule-card">
-      <div class="card-head middle">
+      <div class="card-head middle sched-head">
         <h2 class="card-title">Schedule</h2>
         <span class="sched-season" id="sched-season"></span>
-        <a href="games.html" class="card-link-right">See full schedule →</a>
+        <div class="sched-dates" id="sched-dates">
+          <label for="date-from">From</label><input type="date" id="date-from" aria-label="Show games from this date">
+          <label for="date-to">To</label><input type="date" id="date-to" aria-label="Show games up to this date">
+          <button class="btn btn-outline btn-sm" type="button" id="date-clear">Clear dates</button>
+        </div>
       </div>
+      <div class="sched-filters" id="sched-filters"></div>
+      <div class="callout callout-yellow small" id="new-hidden" hidden style="margin: 0 0 10px"></div>
       <!-- Shown when the clips folder was last looked at more than 2 minutes ago (the drive may be asleep). -->
       <div class="small muted" id="clips-checked" hidden style="margin: -4px 0 8px"></div>
       <div class="table-wrap">
-        <table class="table sched-table sched-compact" id="schedule">
-          <thead><tr><th>Opponent</th><th>Date</th><th>Location</th><th>Result</th><th>Progress</th><th>Video</th><th>Status</th><th>Next</th></tr></thead>
+        <table class="table sched-table" id="schedule">
+          <thead><tr><th>Date</th><th>Opponent</th><th>Location</th><th>Result</th><th>Progress</th><th>Video</th><th>Model</th><th>Next</th></tr></thead>
           <tbody id="schedule-rows"><tr><td colspan="8" class="hint">Reading the games...</td></tr></tbody>
         </table>
       </div>

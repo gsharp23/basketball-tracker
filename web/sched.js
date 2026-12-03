@@ -1,5 +1,5 @@
-/* What the Home page and the full schedule (games.html) share: one game of GET /api/pipeline as a table row (date,
-   opponent, home or away, result, the six dots, the video pill, the status pill, the jump to its current step),
+/* The Home schedule's rows: one game of GET /api/pipeline as a table row (date, opponent, home or away, the result
+   (click to type the score), the progress in words, the video pill, the detector model, the jump to its current step),
    and the live refresh of the video pills from GET /api/pipeline/downloads while a download is going.
    The page calls Sched.watchDownloads(reply, reloadPage) after drawing; it polls every 2 seconds while anything is
    downloading, redraws the pills in place and reloads the page's data once a download is done. */
@@ -66,25 +66,103 @@ async function retryDownload(game, button) {
   if (reply) { toast('Download started again.', 'good'); if (Sched.reload) Sched.reload(); }
 }
 
-// One row of the schedule. compact=true (Home) leaves the season name out.
+// The Progress cell: the stage in plain words first ("Needs court"), then "Step 2 of 6" and the six dots under it.
+// The words carry the meaning; the colour and the dots only repeat it.
+function progressCell(game) {
+  const step = game.done ? 'All 6 steps done' : 'Step ' + game.current + ' of 6';
+  return el('td', { class: 'progress-cell' }, [
+    el('span', { class: 'spill spill-' + game.status_kind }, game.progress_words || game.status_label),
+    el('span', { class: 'progress-under' }, [dotsOf(game), el('span', {}, step)])]);
+}
+
+// The Model cell: the detector version that processed the game ("V6"), "Unknown" when the game was processed before
+// versions were written down, a dash when it has not been processed.
+function modelCell(game) {
+  const model = game.model || {};
+  if (!model.label) return el('td', { class: 'model-cell muted', title: 'Not processed yet' }, '—');
+  if (!model.known) return el('td', { class: 'model-cell muted', title: 'Processed before the tracker wrote the detector version down' }, 'Unknown');
+  return el('td', { class: 'model-cell' }, el('span', { class: 'chip chip-dark' }, model.label));
+}
+
+// The Result cell: click it to type the final score in place. Saving goes to the game (PUT /api/games/<stem>/info)
+// or, for a game with no video yet, to its line on the schedule (PUT /api/seasons/<id>/schedule/<fixture>); the
+// page then reads its games again, so the record and the cards follow. Both boxes empty takes the score away.
+function resultCell(game) {
+  const cell = el('td', { class: 'result-cell' });
+  const canEdit = !game.unattached && (game.stem || (game.fixture_id && game.season_id));
+  function show() {
+    const words = game.result_words
+      ? el('span', { class: game.result === 'W' ? 'win' : game.result === 'L' ? 'loss' : 'strong' }, game.result_words)
+      : el('span', { class: 'muted' }, canEdit ? 'Add score' : '—');
+    if (!canEdit) { cell.replaceChildren(words); return; }
+    cell.replaceChildren(el('button', { class: 'result-edit', type: 'button', title: 'Click to type the final score', onclick: edit },
+                            [words, icon('pencil', 12)]));
+  }
+  function edit() {
+    const us = el('input', { type: 'number', min: 0, max: 300, inputmode: 'numeric', class: 'score-box', 'aria-label': 'Our score', placeholder: 'Us', value: game.score_us == null ? '' : game.score_us });
+    const them = el('input', { type: 'number', min: 0, max: 300, inputmode: 'numeric', class: 'score-box', 'aria-label': 'Their score', placeholder: 'Them', value: game.score_them == null ? '' : game.score_them });
+    const save = el('button', { class: 'btn btn-red btn-sm', type: 'button' }, 'Save');
+    const cancel = el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: show }, 'Cancel');
+    async function send() {
+      const one = us.value.trim(), two = them.value.trim();
+      if ((one === '') !== (two === '')) { toast('Type both scores, or leave both empty to take the score away.', 'bad'); return; }
+      const body = { score_us: one === '' ? null : Number(one), score_them: two === '' ? null : Number(two) };
+      save.disabled = true;
+      const path = game.stem ? '/api/games/' + encodeURIComponent(game.stem) + '/info'
+        : '/api/seasons/' + encodeURIComponent(game.season_id) + '/schedule/' + encodeURIComponent(game.fixture_id);
+      const reply = await tryToast(function () { return putJSON(path, body); });
+      save.disabled = false;
+      if (!reply) return;
+      toast(one === '' ? 'Score taken away.' : 'Score saved.', 'good');
+      if (Sched.reload) Sched.reload(); else show();
+    }
+    save.addEventListener('click', send);
+    [us, them].forEach(function (box) {
+      box.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') send();
+        if (event.key === 'Escape') show();
+      });
+    });
+    cell.replaceChildren(el('span', { class: 'score-edit' }, [us, el('span', { class: 'muted' }, '–'), them, save, cancel]));
+    us.focus();
+    us.select();
+  }
+  show();
+  return cell;
+}
+
+// One row of the schedule. compact=true (Home) leaves the season name out, except when every season is listed.
+// A video that is not a game yet (game.unattached) says so and carries "Add this game".
 function schedRow(game, compact) {
   const stem = game.stem || game.pending_stem;
-  const name = game.opponent || game.title || stem;
+  const loose = game.unattached;
+  const name = loose ? loose.file || stem : game.opponent || game.title || stem;
   const opponent = game.stem ? el('a', { href: 'game.html?game=' + encodeURIComponent(game.stem) }, name) : el('span', {}, name);
   const under = [];
-  if (!compact && game.season_name) under.push(game.season_name);
+  if (loose) {
+    under.push('New video · not on the schedule yet');
+    if (loose.opponent_guess) under.push('looks like vs ' + loose.opponent_guess);
+  }
+  if (!compact && game.season_name) under.push(seasonName(game.season_name));
   if (game.squad) under.push(game.squad === 'black' ? 'Black squad' : 'Red squad');
   if (game.date_is_guess) under.push('date from the file');
-  const result = game.result_words ? el('span', { class: game.result === 'W' ? 'win' : game.result === 'L' ? 'loss' : 'strong' }, game.result_words) : el('span', { class: 'muted' }, '—');
-  return el('tr', { id: 'sched-' + stem, 'data-stem': stem, class: game.pending_stem ? 'pending' : null }, [
+  // Every season listed together: the year goes with the date, so last November is not taken for this one.
+  const day = (game.date_words || (game.date ? fmtDate(game.date) : '—')) + (!compact && game.date ? ', ' + game.date.slice(0, 4) : '');
+  const date = [day, game.time ? el('span', { class: 'small muted' }, game.time) : null];
+  const next = loose
+    ? el('td', {}, el('div', { class: 'next-cell' }, [
+        el('span', { class: 'nxt' }, ['Next: ', el('b', {}, 'Add this game')]),
+        el('a', { class: 'btn btn-red btn-sm', href: withParams('settings.html', { game: game.stem }) + '#add-game' }, 'Add this game')]))
+    : nextCell(game);
+  return el('tr', { id: 'sched-' + stem, 'data-stem': stem, class: [game.pending_stem ? 'pending' : '', loose ? 'loose' : ''].filter(Boolean).join(' ') || null }, [
+    el('td', { class: 'date-cell' + (game.date_is_guess ? ' muted' : '') }, date),
     el('td', { class: 'opp' }, [opponent, under.length ? el('span', { class: 'small muted' }, under.join(' · ')) : null]),
-    el('td', { class: game.date_is_guess ? 'muted' : null }, game.date_words || (game.date ? fmtDate(game.date) : '—')),
     el('td', {}, homeWords(game)),
-    el('td', {}, result),
-    el('td', {}, dotsOf(game)),
+    resultCell(game),
+    progressCell(game),
     el('td', { class: 'video-cell' }, videoPill(game.video)),
-    el('td', {}, statusPill(game)),
-    nextCell(game)]);
+    modelCell(game),
+    next]);
 }
 
 // While anything downloads, ask for the downloads every 2 seconds and redraw the pills in place. A download that

@@ -99,4 +99,6 @@ def test_the_dataset_screen_plans_one_season_and_labels_versions(labelled):
 
 def test_the_page_builds_the_picked_season():
     js = (WEB / "dataset.js").read_text(encoding="utf-8")
-    assert "season: data.plan.season" in js and "pickedSeason()" in js and "locked_reason" in js
+    assert "season: data.plan.season" in js and "pickedSeason(true)" in js and "locked_reason" in js
+    # a sidebar season with too few pictures does not leave the screen on a greyed-out button: it opens on All seasons
+    assert "if (opening && buildSeason !== 'all' && data.plan.locked_reason)" in js and "{ season: 'all' }" in js
