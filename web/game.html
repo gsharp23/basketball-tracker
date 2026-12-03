@@ -61,7 +61,69 @@
 .step-side { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .check-picture { border-radius: 8px; border: 1px solid var(--line); margin-top: 8px; }
 .progress-row { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
-#pipeline-card, #detections { margin-bottom: 16px; }
+/* The page head: the title with its facts under it, the view tabs (Overview · Camera · Stats · Capture) on the right. */
+.game-head { align-items: flex-start; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.game-head .title-medium { font-size: 34px; line-height: 1.05; }
+.game-head .view-tabs { margin-top: 22px; }
+.head-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.head-switch .segment { padding: 3px; border-radius: 8px; }
+.head-switch .segment > a { min-height: 28px; padding: 0 12px; font-size: 13px; border-radius: 6px; }
+/* The six steps, compact: a small state label, the name, a short detail (two lines at most; all of it is in its tooltip). */
+.pipe-block { display: flex; flex-direction: column; gap: 8px; }
+#game-strip .pipe-step { padding: 12px 14px; gap: 5px; }
+#game-strip .pipe-state { font-size: 10.5px; }
+#game-strip .pipe-no { width: 20px; height: 20px; font-size: 11px; }
+#game-strip .pipe-label { font-size: 18px; }
+#game-strip .pipe-detail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* Under the steps: "what now" for the current step on the left, Colab's check-in by stage on the right. */
+.now-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.now-panel { padding: 24px 26px; gap: 14px; }
+.now-pill { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+            background: var(--red-bg); color: var(--red-soft); border: 1px solid var(--red-pale); }
+.now-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.now-pill.kind-green { background: var(--green-bg); color: var(--green-soft); border-color: rgba(34, 197, 94, 0.45); }
+.now-pill.kind-blue { background: var(--blue-pale); color: var(--blue-soft); border-color: rgba(79, 143, 240, 0.45); }
+.now-pill.kind-amber { background: var(--yellow-bg); color: var(--amber-soft); border-color: var(--yellow-line); }
+.now-pill.kind-grey { background: var(--raised); color: #d0d0d6; border-color: var(--line-strong); }
+.now-title { margin: 0; font-family: var(--font-condensed); font-weight: 800; font-size: 34px; line-height: 1.1; color: #ffffff; }
+.now-words { font-size: 15px; line-height: 1.5; color: var(--header-text); max-width: 760px; }
+.now-words .text-orange { display: block; margin-top: 6px; }
+.now-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: auto; padding-top: 10px; }
+.now-tile { background: var(--card-2); border-color: var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.now-tile .tile-label { font-size: 11px; letter-spacing: 1.6px; font-weight: 600; }
+.now-tile .tile-value { font-size: 38px; line-height: 1; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now-tile .tile-value.good { color: var(--green-soft); }
+.now-tile .tile-value.none { color: var(--mid); }
+.now-tile .tile-sub { font-size: 12px; color: var(--muted); min-height: 16px; }
+.now-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; padding-top: 16px; border-top: 1px solid var(--line); }
+.now-others { display: flex; flex-wrap: wrap; gap: 8px; }
+.now-primary { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.checkin { padding: 0; gap: 0; }
+.checkin-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.checkin-head h2 { margin: 0; }
+.checkin-rows { list-style: none; margin: 0; padding: 0; }
+.checkin-rows > li { display: grid; grid-template-columns: 26px 92px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 18px; border-top: 1px solid var(--line); min-height: 50px; }
+.checkin-rows > li:first-child { border-top: 0; }
+.stage-no { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--line-strong); color: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; }
+.stage-name { font-family: var(--font-condensed); font-weight: 800; font-size: 17px; letter-spacing: 0.8px; text-transform: uppercase; color: var(--muted); }
+.stage-detail { font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.stage-pill { font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); white-space: nowrap; }
+.checkin-rows > li.done .stage-no { border-color: rgba(34, 197, 94, 0.6); color: var(--green-soft); background: rgba(34, 197, 94, 0.08); }
+.checkin-rows > li.done .stage-name { color: #ffffff; }
+.checkin-rows > li.done .stage-pill { border-color: rgba(34, 197, 94, 0.5); color: var(--green-soft); background: rgba(34, 197, 94, 0.08); }
+.checkin-rows > li.running .stage-no, .checkin-rows > li.half .stage-no { border-color: var(--amber); color: var(--amber-soft); }
+.checkin-rows > li.running .stage-name, .checkin-rows > li.half .stage-name { color: #ffffff; }
+.checkin-rows > li.running .stage-detail { color: var(--header-text); }
+.checkin-rows > li.running .stage-pill, .checkin-rows > li.half .stage-pill { border-color: var(--yellow-line); color: var(--amber-soft); background: var(--yellow-bg); }
+.checkin-note { padding: 10px 18px 14px; border-top: 1px solid var(--line); }
+@media (max-width: 1180px) { .now-grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) {
+  .game-head .view-tabs { margin-top: 0; }
+  .now-title { font-size: 28px; }
+  .now-tiles { grid-template-columns: 1fr; }
+  .checkin-rows > li { grid-template-columns: 26px minmax(0, 1fr) auto; }
+  .checkin-rows > li .stage-detail { grid-column: 2 / -1; }
+}
 .det-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 20px; align-items: start; }
 .det-left { display: flex; flex-direction: column; gap: 10px; }
 .det-big { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
@@ -74,14 +136,21 @@
 <header class="site-header" id="site-header"></header>
 
 <main class="page page-wide">
-  <div class="page-head middle">
+  <div class="page-head game-head">
     <div class="head-text">
-      <a href="games.html" class="back-link" id="back-link">← Games</a>
+      <a href="home.html" class="back-link" id="back-link">← Home</a>
       <h1 class="title title-medium" id="game-title">Game</h1>
       <!-- One line under the title, as in the mockup: date · home · length · where it was processed, then the small
            links "Set final score", "we wear white · change" and "Name the opponent". Each link opens one of the
            small forms below, which are hidden until then. -->
       <div class="subtitle-small" id="game-line">Loading...</div>
+      <!-- Whose numbers: this page (our team) or the opponent's team page. It sat in the top right corner; the view tabs are there now. -->
+      <div class="head-switch">
+        <div class="segment" id="team-switch" aria-label="Our team or the opponent">
+          <a href="game.html" id="link-ours" class="on">Our team</a>
+          <a href="teams.html" id="link-opponent">Opponent</a>
+        </div>
+      </div>
       <!-- One slim line, part of the title block, so the video and the timeline still fit a 720px-tall window. -->
       <div class="provisional-line" id="provisional" hidden><span class="chip chip-yellow">Provisional</span><span>Court marked with stand-in clicks: positions, 2 or 3 and the heat map are provisional. <a href="#court">Mark the court yourself (step 2)</a>.</span></div>
       <form class="score-form" id="score-form" hidden>
@@ -103,23 +172,44 @@
         <button class="btn btn-light btn-sm" id="opponent-cancel" type="button">Cancel</button>
       </form>
     </div>
-    <div class="head-side">
-      <div class="segment">
-        <a href="game.html" id="link-ours" class="on">Our team</a>
-        <a href="teams.html" id="link-opponent">Opponent</a>
-      </div>
-      <a href="tag.html" id="link-tag" class="btn btn-red">Tag shots and plays</a>
-    </div>
+    <!-- The four views of one game. Overview is this page; Capture is Tag shots and plays (tag.html). game.js puts the game in each link. -->
+    <nav class="view-tabs head-side" id="view-tabs" aria-label="Views of this game">
+      <a href="game.html" id="link-overview" class="on" aria-current="page">Overview</a>
+      <a href="camera.html" id="link-camera">Camera</a>
+      <a href="stats.html" id="link-stats">Stats</a>
+      <a href="tag.html" id="link-tag" title="Tag shots and plays">Capture</a>
+    </nav>
   </div>
 
-  <!-- Phase 2: the game's six steps (pipeline.py) and step 4, Check detections (game_pipeline.js). -->
-  <section class="card" id="pipeline-card">
-    <div class="card-head middle">
-      <h2 class="card-title-small">Pipeline</h2>
-      <span class="card-note" id="pipeline-where">Reading the steps...</span>
-    </div>
+  <!-- Phase 2: the game's six steps (pipeline.py), drawn by game_pipeline.js. -->
+  <section class="pipe-block" id="pipeline-card" aria-label="The six steps of this game">
     <ol class="pipe-strip" id="game-strip"></ol>
+    <div class="card-note" id="pipeline-where">Reading the steps...</div>
   </section>
+
+  <!-- Under the steps: what to do now (left) and what Colab said about each stage (right). Both are filled by
+       game_pipeline.js from GET /api/pipeline/<stem>, /api/detections/<stem>, /api/drive/status/<stem> and the
+       game's own summary and checklist (game.js). Only real values: a number nobody measured shows as "—". -->
+  <div class="now-grid" id="now-grid">
+    <section class="card now-panel" id="now-panel">
+      <div><span class="now-pill kind-grey" id="now-pill">Reading the steps...</span></div>
+      <h2 class="now-title" id="now-title">This game</h2>
+      <div class="now-words" id="now-words"></div>
+      <div class="now-tiles" id="now-tiles"></div>
+      <div class="now-actions">
+        <div class="now-others" id="now-others"></div>
+        <div class="now-primary" id="now-primary"></div>
+      </div>
+    </section>
+    <section class="card checkin" id="checkin">
+      <div class="checkin-head">
+        <h2 class="panel-title">Colab check-in by stage</h2>
+        <span class="card-note" id="checkin-when"></span>
+      </div>
+      <ol class="checkin-rows" id="checkin-rows"></ol>
+      <div class="small muted checkin-note" id="checkin-note" hidden></div>
+    </section>
+  </div>
 
   <section class="card" id="detections">
     <div class="card-head middle">

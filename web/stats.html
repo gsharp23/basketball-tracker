@@ -8,107 +8,318 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 <style>
-/* Court-first Stats (step 6): the court about two-thirds wide with the shot chart on it, the roster beside it, a
-   slim box score under it; play-by-play and the opponent's box score behind tabs. Clicking a shot plays its clip
-   (4 seconds before, 2 after). */
-.st-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 14px; }
-.st-score { display: flex; align-items: center; gap: 14px; margin-left: auto; font-family: var(--font-condensed); font-weight: 800; text-transform: uppercase; }
-.st-score .n { font-size: 40px; line-height: 1; }
-.st-score .who { font-size: 16px; text-align: right; }
-.st-score .who.them { text-align: left; }
-.st-score .small { font-family: var(--font); font-weight: 500; text-transform: none; display: block; }
-.st-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
-.st-court { position: relative; }
-.st-court svg { width: 100%; height: auto; display: block; background: #121214; border-radius: 10px; }
+/* Stats (step 6), two views of one page, switched by the tabs in the page head:
+   Box score  - the court with the chosen player's shots, the roster beside it, the box score and the play-by-play under it;
+   Shot chart - five shooting tiles, the filters as rows of pills, the court, and the clip panel with its playlist.
+   Clicking a shot plays its clip (4 seconds before, 2 after). */
+
+/* ---- the page head: title and scope pills, the score, the view tabs ---- */
+.st-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 24px; }
+.st-title { display: flex; align-items: center; gap: 8px 16px; min-width: 0; }
+.st-h1 { margin: 0; font-size: 28px; font-style: normal; letter-spacing: 0.6px; white-space: nowrap; }
+.st-scope { display: flex; flex-wrap: wrap; gap: 6px; }
+.st-scope .filter-chip { text-decoration: none; display: inline-flex; align-items: center; min-height: 30px; }
+.st-scope a.filter-chip:hover { color: #ffffff; }
+.st-head .head-score { justify-self: center; min-width: 0; }
+.st-head .head-score .name { max-width: 230px; }
+.st-head .head-score .points { font-size: 32px; }
+.st-head .head-score .points .none { color: var(--mid); font-style: normal; font-weight: 600; }   /* a side nobody gave a score for */
+.st-head .view-tabs { justify-self: end; }
+.st-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: -8px; }
+.st-sub select { min-height: 32px; max-width: 340px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); font-weight: 600; font-size: 13px; }
+.st-sub select:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-color: var(--red); }
+.st-sub .btn-sm { min-height: 32px; }
+.st-sub .subtitle-small { font-size: 13px; min-width: 0; }
+
+/* ---- a panel: a card with a thin head line, as in the mockups ---- */
+.st-panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.st-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 11px 16px; border-bottom: 1px solid var(--line); }
+.st-panel-head .push { margin-left: auto; }
+.st-panel-body { padding: 12px 16px; }
+
+/* ---- Shot chart: the five tiles ---- */
+.st-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.st-tile { padding: 10px 14px 12px; border-radius: 10px; }
+.st-tile .tile-label { font-size: 11px; letter-spacing: 1.6px; }
+.st-tile-line { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; white-space: nowrap; }
+.st-tile .tile-value { font-family: var(--font-condensed); font-style: italic; font-weight: 800; font-size: 30px; line-height: 1.1; color: #ffffff; }
+.st-tile .tile-value.none { color: var(--mid); font-style: normal; font-weight: 600; }
+.st-tile-pct { font-family: var(--font-condensed); font-style: italic; font-weight: 800; font-size: 17px; color: var(--muted); }
+
+/* ---- Shot chart: the filters, rows of small pills with a capital label before each group ---- */
+.st-filters { display: flex; flex-direction: column; gap: 8px; }
+.st-frow { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.fgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.lab { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
+.seg { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.seg button { min-height: 28px; padding: 0 12px; font-size: 12px; font-weight: 700; border-radius: 999px; border: 1px solid transparent; background: var(--raised); color: #d0d0d6; cursor: pointer; white-space: nowrap; }
+.seg button:hover { border-color: var(--line-strong); color: #ffffff; }
+.seg button.on { background: var(--red); border-color: var(--red); color: #ffffff; }
+.seg button:focus-visible { outline: 3px solid rgba(216, 30, 39, 0.45); }
+.seg button b { font-weight: 800; margin-right: 5px; }
+/* View and Game are boxed switches, as in the mockup. */
+.seg.boxed { background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 3px; gap: 2px; }
+.seg.boxed button { border-radius: 6px; background: transparent; font-family: var(--font-condensed); font-size: 13px; letter-spacing: 1px; text-transform: uppercase; }
+.seg.boxed button.on { background: var(--red); }
+
+/* ---- the court panel, with the roster (Box score) or the clip panel (Shot chart) beside it ---- */
+.st-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+.st-showing { font-size: 13px; color: var(--header-text); }
+.st-showing b { color: #ffffff; }
+.st-court { position: relative; background: #0c0c0e; padding: 10px 14px; }
+.st-court svg { width: 100%; height: auto; max-height: clamp(380px, calc(100vh - 400px), 620px); display: block; }
 .st-court .mark { cursor: pointer; }
 .st-court .mark:hover { filter: brightness(1.3); }
-.st-filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; }
-.st-filters .lab { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
-.seg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-.seg button { min-height: 28px; padding: 0 10px; font-size: 12px; font-weight: 700; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); cursor: pointer; }
-.seg button.on { background: var(--red); border-color: var(--red); color: #fff; }
-.st-strip { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin: 8px 0 0; }
-.st-strip b { color: var(--ink); font-size: 15px; }
-.roster { display: flex; flex-direction: column; }
-.roster .pl { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: pointer; border-left: 3px solid transparent; }
-.roster .pl:hover { background: var(--raised); }
+.st-court .zone { cursor: pointer; }
+.st-court .zone:hover circle { opacity: 0.42; }
+.court-empty { position: absolute; left: 50%; top: 56%; transform: translate(-50%, -50%); width: min(420px, 86%); background: rgba(14, 14, 16, 0.92); border: 1px solid var(--line-strong); border-radius: 12px; padding: 16px 18px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.court-empty .big { font-family: var(--font-condensed); font-weight: 800; font-size: 20px; letter-spacing: 0.6px; text-transform: uppercase; color: #ffffff; }
+.court-empty .why { font-size: 13px; color: var(--header-text); line-height: 1.4; }
+.st-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.st-caption .cap { font-family: var(--font-condensed); font-weight: 800; font-size: 16px; letter-spacing: 0.6px; text-transform: uppercase; color: #ffffff; }
+.st-caption .cap.idle { font-family: var(--font); font-weight: 500; font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.st-caption .push { margin-left: auto; display: flex; gap: 8px; }
+.st-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 9px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.st-legend .key { display: inline-flex; align-items: center; gap: 6px; color: var(--header-text); }
+.st-legend .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--green); border: 1.5px solid #ffffff; display: inline-block; }
+.st-legend .ring { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--red); display: inline-block; }
+.st-legend .cross { color: #a1a1aa; font-weight: 800; font-size: 14px; line-height: 1; }
+.st-legend .shade { width: 11px; height: 11px; border-radius: 50%; display: inline-block; opacity: 0.6; }
+.st-note { padding: 0 16px 10px; }
+.st-note:empty { display: none; }
+
+/* ---- Box score: the roster beside the court ---- */
+.roster { display: flex; flex-direction: column; max-height: 720px; overflow-y: auto; }
+.roster .pl { display: grid; grid-template-columns: 48px 1fr auto; gap: 10px; align-items: center; padding: 9px 14px 9px 11px; border-bottom: 1px solid var(--line); cursor: pointer; border-left: 3px solid transparent; }
+.roster .pl:last-child { border-bottom: 0; }
+.roster .pl:hover { background: var(--card-2); }
 .roster .pl.on { background: var(--red-bg); border-left-color: var(--red); }
-.roster .num { font-family: var(--font-condensed); font-weight: 800; font-size: 22px; }
+.roster .num { font-family: var(--font-condensed); font-style: italic; font-weight: 800; font-size: 22px; color: #ffffff; }
 .roster .nm { font-weight: 700; font-size: 14px; }
 .roster .ln { font-size: 12px; color: var(--muted); }
-.roster .pts { font-family: var(--font-condensed); font-weight: 800; font-size: 22px; text-align: right; }
-.roster .pts span { display: block; font-family: var(--font); font-size: 10px; font-weight: 600; color: var(--muted); }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
-.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 700; font-size: 13px; padding: 8px 12px; cursor: pointer; }
-.tabs button.on { color: var(--ink); border-bottom-color: var(--red); }
-.box td, .box th { padding: 6px 8px; font-size: 13px; text-align: right; }
-.box td:first-child, .box th:first-child { text-align: left; }
+.roster .pts { font-family: var(--font-condensed); font-style: italic; font-weight: 800; font-size: 22px; text-align: right; color: #ffffff; }
+.roster .pts span { display: block; font-family: var(--font); font-style: normal; font-size: 10px; font-weight: 600; letter-spacing: 1px; color: var(--muted); }
+
+/* ---- Box score: the table and the play-by-play under the court ---- */
+.st-lower { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); padding: 0 8px; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-family: var(--font-condensed); font-weight: 700; font-size: 14px; letter-spacing: 1.2px; text-transform: uppercase; padding: 11px 12px 9px; cursor: pointer; }
+.tabs button:hover { color: #ffffff; }
+.tabs button.on { color: #ffffff; border-bottom-color: var(--red); }
+.box td, .box th { padding: 7px 10px; font-size: 13px; text-align: right; }
+.box td:first-child, .box th:first-child { text-align: left; padding-left: 16px; }
+.box td:last-child, .box th:last-child { padding-right: 16px; }
+.box tbody tr.line { cursor: pointer; }
+.box tbody tr.line:hover { background: var(--card-2); }
 .box tr.tot td { font-weight: 800; border-top: 1px solid var(--line-strong); }
-.pbp tr { cursor: pointer; }
+.box-note { padding: 8px 16px 10px; }
+.st-behind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.st-behind .lab { margin-right: 4px; }
+.st-behind button { min-height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--card-2); color: var(--header-text); font-size: 12px; font-weight: 600; cursor: pointer; }
+.st-behind button b { color: var(--green-soft); margin-right: 6px; }
+.st-behind button:hover, .st-behind button.on { border-color: var(--red); color: #ffffff; }
+.pbp-list { display: flex; flex-direction: column; max-height: 340px; overflow-y: auto; }
+.pbp-row { display: grid; grid-template-columns: 62px 1fr auto; gap: 8px; align-items: baseline; padding: 8px 14px 8px 13px; border: 0; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; background: none; text-align: left; font-size: 13px; color: var(--header-text); cursor: pointer; }
+.pbp-row:last-child { border-bottom: 0; }
+.pbp-row:hover { background: var(--card-2); color: #ffffff; }
+.pbp-row.on { background: var(--red-bg); border-left-color: var(--red); color: #ffffff; }
+.pbp-row .when { font-weight: 700; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.pbp-row .sc { font-family: var(--font-condensed); font-style: italic; font-weight: 800; font-size: 14px; color: #ffffff; white-space: nowrap; }
+.pbp-none { padding: 12px 16px; }
+
+/* ---- Shot chart: the clip panel, the shot's headline and the playlist ---- */
+.clip-stage { position: relative; background: #000; aspect-ratio: 16 / 9; }
+.clip-stage video { width: 100%; height: 100%; display: block; object-fit: contain; background: #000; cursor: pointer; }
+.clip-idle { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 14px; font-size: 13px; color: var(--muted); background: #0a0a0c; }
+.clip-head { padding: 12px 16px 4px; font-family: var(--font-condensed); font-weight: 800; font-size: 17px; letter-spacing: 0.6px; text-transform: uppercase; color: #ffffff; line-height: 1.25; }
+.clip-head.idle { font-family: var(--font); font-weight: 500; font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.clip-window { padding: 0 16px; font-size: 12px; color: var(--muted); }
+.clip-window b { color: #ffffff; }
+.clip-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px 12px; }
+.clip-actions .btn { min-height: 30px; font-family: var(--font-condensed); letter-spacing: 1px; text-transform: uppercase; }
+.pl-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 9px 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 11px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); }
+.pl-head button { background: none; border: 0; padding: 0; color: var(--red-soft); font-size: 11px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; cursor: pointer; }
+.pl-list { display: flex; flex-direction: column; max-height: clamp(150px, calc(100vh - 700px), 320px); overflow-y: auto; }
+.pl-row { display: grid; grid-template-columns: 12px 1fr; gap: 2px 8px; align-items: baseline; padding: 8px 16px 8px 13px; border: 0; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; background: none; text-align: left; cursor: pointer; color: var(--ink); }
+.pl-row:hover { background: var(--card-2); }
+.pl-row.on { background: var(--red-bg); border-left-color: var(--red); }
+.pl-row .pip { width: 8px; height: 8px; border-radius: 50%; background: var(--mid); display: inline-block; }
+.pl-row .pip.made { background: var(--green); }
+.pl-row .what { font-size: 13px; font-weight: 700; }
+.pl-row .who { grid-column: 2; font-size: 12px; color: var(--muted); }
+.pl-none { padding: 14px 16px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.pl-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.pl-foot .btn { min-height: 30px; font-family: var(--font-condensed); letter-spacing: 1px; text-transform: uppercase; }
+.pl-foot .count { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+/* ---- the season totals card (Season, Box score) ---- */
+.st-strip { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.st-strip b { color: var(--ink); font-size: 15px; }
+#st-season .box td:first-child, #st-season .box th:first-child { padding-left: 10px; }
+
+/* ---- the clip, large over the page (Box score: a shot on the court, a line of the play-by-play) ---- */
 .clip { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.78); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .clip-box { width: min(1100px, 92vw); background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .clip-box video { width: 100%; max-height: 70vh; background: #000; display: block; }
-.clip-bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.clip-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; }
 .clip-bar .cap { font-family: var(--font-condensed); font-weight: 800; font-size: 18px; text-transform: uppercase; }
 .clip-bar .push { margin-left: auto; display: flex; gap: 8px; }
-@media (max-width: 1000px) { .st-grid { grid-template-columns: 1fr; } }
+
+/* A narrow window: the score goes under the title, then the side panels go under the court. */
+@media (max-width: 1420px) {
+  .st-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .st-head .head-score { grid-column: 1 / -1; grid-row: 2; justify-content: center; }
+  .st-title { flex-wrap: wrap; }
+}
+@media (max-width: 1180px) {
+  .st-grid, .st-lower { grid-template-columns: minmax(0, 1fr); }
+  .st-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .roster { max-height: 420px; }
+  .clip-stage { aspect-ratio: auto; height: 340px; }
+  .pl-list { max-height: 320px; }
+}
+@media (max-width: 700px) {
+  .st-head { grid-template-columns: minmax(0, 1fr); }
+  .st-head .view-tabs { justify-self: start; }
+  .st-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 </style>
 </head>
 <body class="area-analysis">
 <header class="site-header" id="site-header"></header>
 
-<main class="page page-wide">
-  <div class="st-head">
-    <div>
-      <h1 class="title title-medium" style="margin: 0">Stats</h1>
-      <div class="subtitle-small" id="st-line">Court-first · tagged shots</div>
+<main class="page page-wide" id="st-page" data-view="box" data-scope="game">
+  <!-- The page head, one row: the title and what the page is about, the score, the two views and Camera. -->
+  <div class="st-head" id="st-head">
+    <div class="st-title">
+      <h1 class="title st-h1">Stats</h1>
+      <div class="st-scope" id="f-scope" role="group" aria-label="Show">
+        <button type="button" class="filter-chip on" data-v="game" title="One game">This game</button>
+        <button type="button" class="filter-chip" data-v="season" title="Season totals: only this season's games, added up">Season</button>
+        <a class="filter-chip" id="link-team" href="teams.html?view=ours" title="Our team, season by season: what we run and how we defend">Team</a>
+        <a class="filter-chip" id="link-players" href="players.html" title="Our players this season" hidden>Players</a>
+      </div>
     </div>
+    <div class="head-score" id="st-score"></div>
+    <nav class="view-tabs" id="view-tabs" aria-label="Views of these stats">
+      <button type="button" class="on" id="tab-view-box" data-view="box" title="The roster, the box score and the play-by-play">Box score</button>
+      <button type="button" id="tab-view-shots" data-view="shots" title="Every shot on the court, with filters and a playlist of clips">Shot chart</button>
+      <a id="tab-camera" href="camera.html" title="Review this game's shots on the video">Camera</a>
+    </nav>
+  </div>
+
+  <!-- Which season and which game, and one line that says what the numbers are made of. -->
+  <div class="st-sub" id="st-sub">
     <select id="game-pick" class="inline-select" aria-label="Game"></select>
     <a class="btn btn-outline btn-sm" href="season.html">Season page</a>
-    <div class="st-score" id="st-score"></div>
+    <span class="subtitle-small" id="st-line">Tagged shots</span>
   </div>
 
   <!-- Early stats: Colab's box score is back but the boxes are not checked or the shots not reviewed yet. -->
-  <div class="callout" id="st-early" hidden style="margin-bottom: 14px"></div>
+  <div class="callout" id="st-early" hidden></div>
   <section class="card" id="st-empty" hidden><div class="callout callout-grey" id="st-empty-text"></div></section>
 
   <!-- Season totals: one season's players and team totals, never blended with another season. -->
   <section class="card" id="st-season" hidden></section>
 
-  <div class="st-grid" id="st-main">
-    <section class="card">
-      <div class="st-filters">
-        <span class="lab">Team</span><div class="seg" id="f-team"><button type="button" data-v="us" class="on">Us</button><button type="button" data-v="them">Them</button></div>
-        <span class="lab">Half</span><div class="seg" id="f-half"><button type="button" data-v="" class="on">All</button><button type="button" data-v="1st">1st</button><button type="button" data-v="2nd">2nd</button><button type="button" data-v="OT">OT</button></div>
-        <span class="lab">Result</span><div class="seg" id="f-result"><button type="button" data-v="" class="on">All</button><button type="button" data-v="made">Made</button><button type="button" data-v="miss">Missed</button></div>
-        <span class="lab">View</span><div class="seg" id="f-view"><button type="button" data-v="shots" class="on">Shots</button><button type="button" data-v="zones">Zones FG%</button></div>
-      </div>
-      <div class="st-court"><svg id="court" viewBox="0 0 500 470" role="img" aria-label="Half court shot chart"></svg></div>
-      <div class="st-strip" id="st-strip"></div>
-      <div class="small muted" id="st-note" style="margin-top: 6px">Click a shot to watch it: 4 seconds before, 2 after. Both ends are folded onto one half, hoop at the top.</div>
-    </section>
-
-    <section class="card card-tight">
-      <div class="card-head middle" style="padding: 12px 12px 6px"><h2 class="card-title-small" id="roster-title">Roster</h2><span class="card-note">Click a player</span></div>
-      <div class="roster" id="roster"></div>
-    </section>
+  <!-- Shot chart: FG, 2PT, 3PT, FT and eFG% of exactly the shots that pass the filters below. -->
+  <div class="st-tiles" id="st-tiles" hidden>
+    <div class="tile st-tile" id="tile-fg"><div class="tile-label">FG</div><div class="st-tile-line"><span class="tile-value"></span><span class="st-tile-pct"></span></div></div>
+    <div class="tile st-tile" id="tile-2pt"><div class="tile-label">2PT</div><div class="st-tile-line"><span class="tile-value"></span><span class="st-tile-pct"></span></div></div>
+    <div class="tile st-tile" id="tile-3pt"><div class="tile-label">3PT</div><div class="st-tile-line"><span class="tile-value"></span><span class="st-tile-pct"></span></div></div>
+    <div class="tile st-tile" id="tile-ft"><div class="tile-label">FT</div><div class="st-tile-line"><span class="tile-value"></span><span class="st-tile-pct"></span></div></div>
+    <div class="tile st-tile" id="tile-efg" title="Effective field-goal percentage: a made three counts as one and a half made shots"><div class="tile-label">eFG%</div><div class="st-tile-line"><span class="tile-value"></span><span class="st-tile-pct"></span></div></div>
   </div>
 
-  <section class="card" style="margin-top: 16px" id="st-tables">
-    <div class="tabs" id="tabs">
-      <button type="button" data-tab="box" class="on">Box score</button>
-      <button type="button" data-tab="pbp">Play-by-play</button>
-      <button type="button" data-tab="opp">Opponent box score</button>
+  <div class="st-filters" id="st-filters" hidden>
+    <div class="st-frow">
+      <div class="fgroup"><span class="lab">View</span><div class="seg boxed" id="f-view"><button type="button" data-v="shots" class="on">Shots</button><button type="button" data-v="zones" title="Zones by FG%">Zones</button></div></div>
+      <div class="fgroup" id="g-game" hidden><span class="lab">Game</span><div class="seg boxed" id="f-game"></div></div>
+      <div class="fgroup"><span class="lab">Team</span><div class="seg" id="f-team"><button type="button" data-v="us" class="on">Us</button><button type="button" data-v="them">Them</button></div></div>
+      <div class="fgroup"><span class="lab">Type</span><div class="seg" id="f-type"><button type="button" data-v="" class="on">All</button><button type="button" data-v="2PT">2PT</button><button type="button" data-v="3PT">3PT</button><button type="button" data-v="FT">FT</button></div></div>
+      <div class="fgroup"><span class="lab">Half</span><div class="seg" id="f-half"><button type="button" data-v="" class="on">All</button><button type="button" data-v="1st">1st</button><button type="button" data-v="2nd">2nd</button><button type="button" data-v="OT">OT</button></div></div>
+      <div class="fgroup"><span class="lab">Result</span><div class="seg" id="f-result"><button type="button" data-v="" class="on">All</button><button type="button" data-v="made">Made</button><button type="button" data-v="miss">Missed</button></div></div>
     </div>
-    <div id="tab-box"></div>
-    <div id="tab-pbp" hidden></div>
-    <div id="tab-opp" hidden></div>
-  </section>
+    <div class="st-frow" id="g-player"><div class="fgroup"><span class="lab">Player</span><div class="seg" id="f-player"></div></div></div>
+  </div>
+
+  <div class="st-grid" id="st-main">
+    <section class="st-panel" id="court-card">
+      <div class="st-panel-head">
+        <h2 class="panel-title" id="court-title">Shot chart + clip</h2>
+        <span class="st-showing" id="st-strip"></span>
+        <span class="small muted push" id="court-hint"></span>
+      </div>
+      <div class="st-court">
+        <svg id="court" viewBox="0 0 500 470" role="img" aria-label="Half court shot chart"></svg>
+        <div class="court-empty" id="court-empty" hidden></div>
+      </div>
+      <!-- Box score: the shot that was clicked, in words, and its clip. -->
+      <div class="st-caption" id="st-caption">
+        <span class="cap idle" id="cap-words"></span>
+        <span class="push">
+          <button class="btn btn-outline btn-sm" type="button" id="cap-watch" hidden>Watch clip</button>
+          <a class="btn btn-red btn-sm" id="cap-camera" href="camera.html" hidden>Open clip in Camera</a>
+        </span>
+      </div>
+      <div class="st-legend" id="st-legend"></div>
+      <div class="small muted st-note" id="st-note"></div>
+    </section>
+
+    <!-- Box score: the roster. Click a player to see only that player's shots. -->
+    <section class="st-panel" id="roster-card">
+      <div class="st-panel-head">
+        <h2 class="panel-title" id="roster-title">Roster</h2>
+        <div class="seg push" id="roster-team" role="group" aria-label="Team"><button type="button" data-v="us" class="on">Us</button><button type="button" data-v="them">Them</button></div>
+      </div>
+      <div class="roster" id="roster"></div>
+    </section>
+
+    <!-- Shot chart: the clip of the shot that was clicked, then the playlist of the shots that pass the filters. -->
+    <aside class="st-panel" id="clip-panel" hidden>
+      <div class="st-panel-head"><h2 class="panel-title">Clip</h2><span class="small muted push">4s before · 2s after</span></div>
+      <div class="clip-stage">
+        <video id="panel-video" playsinline preload="metadata"></video>
+        <div class="clip-idle" id="clip-idle">Click a shot on the court, or one in the list, to watch it here.</div>
+      </div>
+      <div class="clip-head idle" id="clip-head"></div>
+      <div class="clip-window" id="clip-window"></div>
+      <div class="clip-actions" id="clip-actions" hidden>
+        <a class="btn btn-outline btn-sm" id="clip-fix" href="tag.html" title="Open shot tagging at this shot, to move its spot or change the jersey number">Fix spot / #</a>
+        <a class="btn btn-outline btn-sm" id="clip-open" href="camera.html" title="Open Camera at this shot">Open in Camera</a>
+        <button class="btn btn-outline btn-sm" type="button" id="clip-replay">Replay</button>
+      </div>
+      <div class="pl-head" id="pl-title">Playlist</div>
+      <div class="pl-list" id="playlist"></div>
+      <div class="pl-foot">
+        <button class="btn btn-outline btn-sm" type="button" id="pl-prev">◀ Previous</button>
+        <button class="btn btn-outline btn-sm" type="button" id="pl-next">Next ▶</button>
+        <span class="count" id="pl-count"></span>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Box score: one line per player and the team totals (our team or the opponent), and the play-by-play. -->
+  <div class="st-lower" id="st-tables">
+    <section class="st-panel">
+      <div class="tabs" id="tabs">
+        <button type="button" data-tab="box" class="on">Box score</button>
+        <button type="button" data-tab="opp">Opponent box score</button>
+      </div>
+      <div id="tab-box"></div>
+      <div id="tab-opp" hidden></div>
+      <div class="st-behind" id="st-behind" hidden></div>
+    </section>
+    <section class="st-panel">
+      <div class="st-panel-head"><h2 class="panel-title" id="pbp-title">Play by play</h2><span class="small muted push">Click a line to watch it</span></div>
+      <div id="tab-pbp"></div>
+    </section>
+  </div>
 </main>
 
 <div class="clip" id="clip" hidden>
   <div class="clip-box">
-    <video id="clip-video" playsinline></video>
+    <video id="clip-video" playsinline preload="metadata"></video>
     <div class="clip-bar">
       <span class="cap" id="clip-cap"></span>
       <div class="push">

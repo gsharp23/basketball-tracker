@@ -4,85 +4,158 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Camera · Review shots · Hoops Tracker</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700;800&family=Barlow+Condensed:ital,wght@1,800&display=swap">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 <style>
-/* Camera (step 5, Reviewed): the video as large as the screen allows, the playback bar under it, the review queue
-   on the right. Fix and + Made / + Miss open the Tag screen (tag.html), the one place a shot's spot and jersey are set. */
-.cam { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 0; min-height: calc(100vh - 120px); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
-.cam-stage { display: flex; flex-direction: column; min-width: 0; background: #000; }
-.cam-video { position: relative; flex: 1 1 auto; min-height: 420px; display: flex; align-items: center; justify-content: center; }
-.cam-video video { width: 100%; height: 100%; max-height: calc(100vh - 260px); object-fit: contain; background: #000; display: block; }
+/* Camera (step 5, Reviewed): one row of page head (title, score, Review · Capture · Stats), the video as large as the
+   screen allows with the playback bar under it, and the review queue on the right. Fix and + Made / + Miss open the
+   Tag screen (tag.html), the one place a shot's spot and jersey are set. */
+main.cam-page { max-width: none; height: 100vh; min-height: 640px; padding: 12px 20px 16px; gap: 10px; }
+
+/* ---- the page head ---- */
+.cam-head { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px 24px; }
+.cam-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cam-title .back-link { font-size: 12px; align-self: flex-start; }
+.cam-title-row { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.cam-h1 { margin: 0; font-size: 26px; font-style: normal; letter-spacing: 0.6px; white-space: nowrap; }
+.cam-title-row .subtitle-small { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cam-head .head-score .name { max-width: 250px; }
+.cam-head .head-score .points { font-size: 30px; }
+.cam-head .head-score .points .none { color: var(--mid); font-style: normal; font-weight: 600; }   /* a side nobody gave a score for */
+.cam-head .view-tabs { justify-self: end; }
+
+/* ---- the video stage ---- */
+.cam { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
+.cam-stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #000; }
+.cam-video { position: relative; flex: 1 1 auto; min-height: 0; }
+.cam-video video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
 .cam-boxes { position: absolute; inset: 0; pointer-events: none; }
 .cam-boxes .bx { position: absolute; border: 2px solid rgba(255, 255, 255, 0.55); border-radius: 3px; }
 .cam-boxes .bx span { position: absolute; left: -2px; top: -20px; font-size: 11px; font-weight: 700; padding: 1px 5px; background: rgba(0, 0, 0, 0.7); color: #fff; border-radius: 3px; white-space: nowrap; }
 .cam-boxes .bx.shooter { border-color: var(--red); box-shadow: 0 0 0 2px rgba(216, 30, 39, 0.35); }
 .cam-boxes .bx.shooter span { background: var(--red); }
-.cam-top { position: absolute; left: 14px; top: 10px; right: 14px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
-.cam-caption { position: absolute; left: 14px; bottom: 10px; font-family: var(--font-condensed); font-weight: 800; font-size: 18px; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
-.bar { background: var(--card); border-top: 1px solid var(--line); padding: 10px 14px 8px; display: flex; flex-direction: column; gap: 8px; }
+.cam-top { position: absolute; left: 14px; top: 12px; right: 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
+.cam-state { font-family: var(--font-condensed); font-weight: 700; font-size: 13px; letter-spacing: 1.4px; text-transform: uppercase; }
+.cam-state::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--amber-soft); vertical-align: 1px; }
+.cam-state.playing::before { background: var(--green); }
+.cam-state.loading::before { background: var(--mid); }
+.cam-frame { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cam-caption { position: absolute; left: 14px; bottom: 12px; right: 14px; font-family: var(--font-condensed); font-weight: 700; font-size: 15px; letter-spacing: 1px; text-transform: uppercase; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
+
+/* ---- the playback bar ---- */
+.bar { background: var(--card); border-top: 1px solid var(--line); padding: 6px 14px 10px; display: flex; flex-direction: column; gap: 6px; }
 .track { position: relative; height: 22px; cursor: pointer; touch-action: none; }
-.track .rail { position: absolute; left: 0; right: 0; top: 10px; height: 3px; background: var(--raised); border-radius: 2px; }
-.track .played { position: absolute; left: 0; top: 10px; height: 3px; background: var(--red); border-radius: 2px; }
-.track .head { position: absolute; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px var(--red); }
-.track .mk { position: absolute; top: 6px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; }
+.track .rail { position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: var(--line-strong); border-radius: 2px; }
+.track .played { position: absolute; left: 0; top: 10px; height: 2px; background: var(--header-text); border-radius: 2px; }
+.track .head { position: absolute; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.18); pointer-events: none; }
+.track .mk { position: absolute; top: 7px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; }
+.track .mk:hover { transform: scale(1.5); }
 .track .mk.made { background: var(--green); }
 .track .mk.miss { background: #8a8a93; }
-.track .mk.pending { background: transparent; box-shadow: 0 0 0 2px #f5c518 inset; }
+.track .mk.pending { background: var(--card); box-shadow: 0 0 0 2px var(--amber-soft) inset; }
 .track .mk.on { outline: 2px solid #fff; outline-offset: 1px; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.controls .btn { min-height: 32px; padding: 0 10px; font-size: 12px; }
-.controls .clock { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 13px; }
-.controls select { min-height: 32px; background: var(--raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 6px; }
-.keys { font-size: 11px; color: var(--muted); }
-.keys kbd { border: 1px solid var(--line-strong); border-radius: 4px; padding: 0 4px; font-family: inherit; }
-.queue { display: flex; flex-direction: column; border-left: 1px solid var(--line); min-width: 0; }
-.q-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px 10px; }
-.q-head h2 { margin: 0; font-size: 13px; letter-spacing: 1.5px; text-transform: uppercase; }
-.q-card { margin: 0 12px 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
-.q-card .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--red-soft); }
-.q-card .what { font-family: var(--font-condensed); font-weight: 800; font-size: 20px; line-height: 1.1; text-transform: uppercase; }
+.controls .btn { min-height: 30px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
+.controls .btn.play { width: 36px; min-width: 36px; height: 30px; padding: 0; border-radius: 15px; font-size: 13px; }
+.controls .gap { width: 6px; }
+.speed { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--card-2); }
+.speed button { min-height: 24px; padding: 0 7px; border: 0; border-radius: 5px; background: transparent; color: var(--header-text); font-size: 11px; font-weight: 700; }
+.speed button:hover { background: var(--raised); color: #fff; }
+.speed button.on, .speed button.on:hover { background: var(--red); color: #fff; }
+.controls .clock { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 13px; white-space: nowrap; }
+.bar .key-line { font-size: 11px; gap: 4px 12px; }
+.bar .key-line .kbd { min-width: 18px; padding: 0 5px; font-size: 10px; }
+
+/* ---- the review queue ---- */
+.queue { display: flex; flex-direction: column; border-left: 1px solid var(--line); min-width: 0; min-height: 0; background: var(--card); }
+.q-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.q-head h2 { margin: 0; }
+.q-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--red-pale); background: var(--red-bg); color: var(--red-soft); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.q-pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.q-pill.clear { border-color: rgba(34, 197, 94, 0.4); background: var(--green-bg); color: var(--green-soft); }
+.q-card { padding: 11px 14px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 7px; }
+.q-card .eyebrow { font-family: var(--font-condensed); font-weight: 700; font-size: 12px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--red-soft); }
+.q-card .what { font-family: var(--font-condensed); font-weight: 800; font-size: 19px; line-height: 1.15; letter-spacing: 0.4px; text-transform: uppercase; color: #fff; }
+.q-card .why { font-size: 12px; line-height: 1.35; color: var(--muted); }
 .q-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-.q-row .btn { min-height: 34px; font-size: 12px; justify-content: center; }
-.btn-accept { background: var(--green); color: #06180d; border-color: var(--green); }
-.btn-fix { background: #f5c518; color: #1a1400; border-color: #f5c518; }
-.seg { display: flex; gap: 4px; flex-wrap: wrap; }
-.seg button { min-height: 28px; padding: 0 9px; font-size: 12px; font-weight: 700; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--raised); color: var(--ink); cursor: pointer; }
-.seg button.on { background: var(--red); border-color: var(--red); color: #fff; }
-.q-add { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 12px 10px; }
-.q-list { flex: 1 1 auto; overflow-y: auto; border-top: 1px solid var(--line); }
-.q-list .lbl { padding: 10px 16px 4px; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
-.q-item { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; padding: 8px 16px; cursor: pointer; border-left: 3px solid transparent; font-size: 13px; }
-.q-item:hover { background: var(--raised); }
+.q-row .btn, .q-add .btn { min-height: 32px; padding: 0 8px; font-size: 13px; border-radius: 6px; }
+.btn-fix { background: var(--amber-soft); color: #1a1400; border-color: var(--amber-soft); }
+.btn-fix:hover { background: var(--amber); color: #1a1400; }
+.q-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.q-fix .q-fix-label { flex: 1 1 100%; font-size: 11px; color: var(--mid); }
+.seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--card-2); }
+.seg button { min-height: 22px; padding: 0 7px; font-size: 11px; font-weight: 700; border-radius: 5px; border: 0; background: transparent; color: var(--header-text); }
+.seg button:hover { background: var(--raised); color: #fff; }
+.seg button.on, .seg button.on:hover { background: var(--red); color: #fff; }
+.seg button:disabled, .seg button:disabled:hover { opacity: 0.4; cursor: default; background: transparent; color: var(--header-text); }
+.q-hint { padding: 8px 14px 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.q-hint b { color: var(--red-soft); }
+.q-add { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 14px 11px; border-bottom: 1px solid var(--line); }
+.q-listhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 36px; padding: 4px 14px; }
+.q-listhead .lbl { white-space: nowrap; font-family: var(--font-condensed); font-weight: 700; font-size: 12px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); }
+.q-listhead .btn { min-height: 24px; padding: 0 8px; font-size: 11px; border-radius: 5px; }
+.q-note { padding: 0 14px 6px; font-size: 11px; color: var(--mid); }
+.q-list { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; border-top: 1px solid var(--line); }
+.q-item { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 2px 10px; padding: 7px 14px 7px 11px; cursor: pointer; border-left: 3px solid transparent; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.3; }
+.q-item:hover { background: var(--card-2); }
 .q-item.on { background: var(--red-bg); border-left-color: var(--red); }
-.q-item .sq { width: 10px; height: 10px; border-radius: 2px; background: #8a8a93; }
+.q-item .sq { width: 8px; height: 8px; margin-top: 5px; border-radius: 2px; background: #8a8a93; }
 .q-item .sq.made { background: var(--green); }
-.q-item .sq.pending { background: transparent; box-shadow: 0 0 0 2px #f5c518 inset; border-radius: 50%; }
-.q-item .sub { font-size: 11px; color: var(--muted); }
-.s-list { border-top: 1px solid var(--line); max-height: 40%; overflow-y: auto; }
-.s-list .lbl { display: flex; justify-content: space-between; align-items: center; }
-.s-item { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 8px 16px; font-size: 13px; }
-.s-item .acts { display: flex; gap: 4px; }
-.s-item .acts .btn { padding: 2px 8px; font-size: 12px; }
-.s-item .btn.guess { outline: 2px solid var(--green); }
-.q-foot { padding: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
-@media (max-width: 1000px) { .cam { grid-template-columns: 1fr; } .queue { border-left: 0; border-top: 1px solid var(--line); } }
+.q-item .sq.pending { background: transparent; box-shadow: 0 0 0 2px var(--amber-soft) inset; border-radius: 50%; }
+.q-item .meta { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.q-item .meta .st { color: var(--mid); }
+.q-item .meta .st.pending { color: var(--amber-soft); }
+.q-item .acts { margin-left: auto; display: flex; gap: 4px; }
+.q-item .acts .btn { min-height: 22px; padding: 0 7px; font-size: 11px; border-radius: 5px; }
+.q-item .btn.guess { outline: 2px solid var(--green-soft); outline-offset: 1px; }
+.q-empty { padding: 10px 14px; }
+.q-foot { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
+.q-foot .btn { min-height: 34px; font-size: 13px; }
+.q-foot .small { font-size: 11px; }
+
+/* A narrow window: the head wraps, the queue goes under the video and the page scrolls. */
+@media (max-width: 1320px) {
+  .cam-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .cam-head .head-score { grid-column: 1 / -1; grid-row: 2; justify-content: center; }
+}
+@media (max-width: 1180px) {
+  main.cam-page { height: auto; min-height: 0; }
+  .cam { flex: none; grid-template-columns: minmax(0, 1fr); }
+  .cam-video { flex: none; aspect-ratio: 16 / 9; }
+  .queue { border-left: 0; border-top: 1px solid var(--line); }
+  .q-list { flex: none; max-height: 420px; }
+}
+@media (max-width: 700px) {
+  .cam-head { grid-template-columns: minmax(0, 1fr); }
+  .cam-head .view-tabs { justify-self: start; }
+  .cam-title-row { flex-direction: column; gap: 2px; }
+  .cam-title-row .subtitle-small { white-space: normal; }
+}
 </style>
 </head>
 <body class="area-analysis">
 <header class="site-header" id="site-header"></header>
 
-<main class="page page-wide">
-  <div class="page-head middle">
-    <div class="head-text">
-      <a href="games.html" class="back-link" id="back-link">← Game</a>
-      <h1 class="title title-medium">Review queue</h1>
-      <div class="subtitle-small" id="cam-line">Camera · Step 5 of 6 · Accept, fix in place, or Fix to open shot tagging</div>
+<main class="page page-wide cam-page">
+  <div class="cam-head" id="cam-head">
+    <div class="cam-title">
+      <a href="home.html" class="back-link" id="back-link">← Game</a>
+      <div class="cam-title-row">
+        <h1 class="title cam-h1">Review queue</h1>
+        <div class="subtitle-small" id="cam-line">Camera · Accept, or Fix opens capture</div>
+      </div>
     </div>
-    <div class="head-side">
-      <a class="btn btn-outline" id="link-stats" href="stats.html">Stats</a>
+    <div class="head-score" id="head-score" title="The score of this game">
+      <div class="side us"><span class="name" id="score-us-name">Our team</span><span class="sub" id="score-us-sub"></span></div>
+      <div class="points"><span id="score-us"></span><span class="dash">–</span><span id="score-them"></span></div>
+      <div class="side"><span class="name" id="score-them-name">Opponent</span><span class="sub" id="score-them-sub"></span></div>
     </div>
+    <nav class="view-tabs" id="view-tabs" aria-label="Views of this game">
+      <a class="on" id="tab-review" href="camera.html" aria-current="page">Review</a>
+      <a id="tab-capture" href="tag.html" title="Shot tagging: tag shots by hand on the video">Capture</a>
+      <a id="link-stats" href="stats.html" title="The stats of this game">Stats</a>
+    </nav>
   </div>
 
   <section class="card" id="not-ready" hidden>
@@ -94,55 +167,69 @@
       <div class="cam-video" id="stage">
         <video id="video" preload="metadata" playsinline></video>
         <div class="cam-boxes" id="boxes"></div>
-        <div class="cam-top"><span id="cam-state">Loading the video…</span><span id="cam-frame"></span></div>
+        <div class="cam-top"><span class="cam-state loading" id="cam-state">Loading the video…</span><span class="cam-frame" id="cam-frame"></span></div>
         <div class="cam-caption" id="caption"></div>
       </div>
-      <div class="bar">
-        <div class="track" id="track" title="Click or drag to scrub · markers are the shots">
+      <div class="bar" id="bar">
+        <div class="track" id="track" title="Click or drag to move through the video · each dot is a shot or a suggestion">
           <div class="rail"></div><div class="played" id="played"></div><div id="marks"></div><div class="head" id="head"></div>
         </div>
-        <div class="controls">
+        <div class="controls" id="controls">
           <button class="btn btn-dark" type="button" id="back5" title="Back 5 seconds (←)">−5s</button>
           <button class="btn btn-dark" type="button" id="frame-back" title="One frame back (,)">◀ Frame</button>
-          <button class="btn btn-red" type="button" id="play" title="Play or pause (Space)">▶</button>
+          <button class="btn btn-red play" type="button" id="play" title="Play or pause (Space)" aria-label="Play or pause">▶</button>
           <button class="btn btn-dark" type="button" id="frame-fwd" title="One frame forward (.)">Frame ▶</button>
           <button class="btn btn-dark" type="button" id="fwd5" title="Forward 5 seconds (→)">+5s</button>
-          <button class="btn btn-dark" type="button" id="prev-shot" title="Previous shot (P)">◀ Prev</button>
-          <button class="btn btn-dark" type="button" id="next-shot" title="Next shot (N)">Next ▶</button>
-          <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+          <span class="gap"></span>
+          <button class="btn btn-dark" type="button" id="prev-shot" title="Previous shot or suggestion (P)">◀ Prev</button>
+          <button class="btn btn-dark" type="button" id="next-shot" title="Next shot or suggestion (N)">Next ▶</button>
+          <span class="gap"></span>
+          <div class="speed" id="speed" role="group" aria-label="Speed">
+            <button type="button" data-v="0.5">0.5×</button><button type="button" data-v="1" class="on">1×</button><button type="button" data-v="1.5">1.5×</button><button type="button" data-v="2">2×</button>
+          </div>
           <span class="clock" id="clock">0:00 / 0:00</span>
         </div>
-        <div class="keys"><kbd>Space</kbd> play/pause · <kbd>←</kbd> <kbd>→</kbd> 5 s · <kbd>,</kbd> <kbd>.</kbd> frame · <kbd>N</kbd> <kbd>P</kbd> next/prev shot · <kbd>A</kbd> accept · <kbd>F</kbd> fix · <kbd>R</kbd> reject</div>
+        <div class="key-line" id="keys">
+          <span><span class="kbd">Space</span> play/pause</span>
+          <span><span class="kbd">←</span> <span class="kbd">→</span> 5 seconds</span>
+          <span><span class="kbd">,</span> <span class="kbd">.</span> one frame</span>
+          <span><span class="kbd">P</span> <span class="kbd">N</span> previous/next shot</span>
+          <span><span class="kbd">A</span> accept</span>
+          <span><span class="kbd">F</span> fix opens capture</span>
+          <span><span class="kbd">R</span> reject</span>
+        </div>
       </div>
     </div>
 
-    <aside class="queue">
-      <div class="q-head"><h2>Review queue</h2><span class="chip chip-grey" id="q-count">…</span></div>
+    <aside class="queue" id="queue">
+      <div class="q-head"><h2 class="panel-title">Review queue</h2><span class="q-pill" id="q-count">…</span></div>
       <div class="q-card" id="q-card">
         <div class="eyebrow" id="q-eyebrow">Current shot</div>
         <div class="what" id="q-what">Choose a shot</div>
-        <div class="small muted" id="q-sub"></div>
+        <div class="why" id="q-sub"></div>
         <div class="q-row">
-          <button class="btn btn-accept" type="button" id="accept">Accept</button>
-          <button class="btn btn-fix" type="button" id="fix">Fix</button>
-          <button class="btn btn-outline" type="button" id="reject">Reject</button>
+          <button class="btn btn-green" type="button" id="accept" title="Accept it as it is (A)">Accept</button>
+          <button class="btn btn-fix" type="button" id="fix" title="Open shot tagging at this moment (F)">Fix</button>
+          <button class="btn btn-outline" type="button" id="reject" title="It is not right: take it out (R)">Reject</button>
         </div>
-        <div class="small muted">Fix in place:</div>
-        <div class="seg" id="ed-made"><button type="button" data-v="1">Made</button><button type="button" data-v="0">Miss</button></div>
-        <div class="seg" id="ed-kind"><button type="button" data-v="2">2PT</button><button type="button" data-v="3">3PT</button><button type="button" data-v="ft">FT</button></div>
-        <div class="seg" id="ed-period"></div>
-        <div class="small muted"><b>Fix</b> opens shot tagging at this moment for the shot spot and jersey, then comes back here.</div>
+        <div class="q-fix" id="q-fix">
+          <span class="q-fix-label" id="q-fix-label">Fix in place:</span>
+          <div class="seg" id="ed-made"><button type="button" data-v="1">Made</button><button type="button" data-v="0">Miss</button></div>
+          <div class="seg" id="ed-kind"><button type="button" data-v="2">2PT</button><button type="button" data-v="3">3PT</button><button type="button" data-v="ft">FT</button></div>
+          <div class="seg" id="ed-period"></div>
+        </div>
       </div>
+      <div class="q-hint"><b>Fix opens capture</b> → shot tagging at this moment, for the shot spot and the jersey, then it comes back here. Same for + Made and + Miss.</div>
       <div class="q-add">
-        <button class="btn btn-accept" type="button" id="add-made">+ Made</button>
+        <button class="btn btn-green" type="button" id="add-made">+ Made</button>
         <button class="btn btn-outline" type="button" id="add-miss">+ Miss</button>
       </div>
-      <div class="q-list s-list" id="s-box" hidden>
-        <div class="lbl"><span>Suggested by the ball track · least sure first</span>
-          <button class="btn btn-outline" type="button" id="s-reject-rest">Reject the rest</button></div>
-        <div id="s-items"></div>
+      <div class="q-listhead">
+        <span class="lbl">Shots · chronological</span>
+        <span id="s-box" hidden><button class="btn btn-outline" type="button" id="s-reject-rest" title="Reject every suggestion that is still waiting">Reject the rest</button></span>
       </div>
-      <div class="q-list"><div class="lbl">Shots · in game order</div><div id="q-items"></div></div>
+      <div class="q-note" id="s-items" hidden></div>
+      <div class="q-list" id="q-items"></div>
       <div class="q-foot">
         <button class="btn btn-red" type="button" id="mark-done">Mark the game reviewed</button>
         <div class="small muted" id="done-words"></div>
