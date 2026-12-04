@@ -1,12 +1,13 @@
-/* Stats (pipeline step 6). GET /api/stats/games for the game picker, GET /api/stats/<game> for one game,
-   GET /api/stats/season/<id> for the season totals. One page, two views, switched by the tabs in the page head and
-   kept in the address (stats.html?game=<stem>&view=shots):
+/* Game Stats, the first of a game's five tabs (pipeline step 6). GET /api/stats/games for the game picker,
+   GET /api/stats/<game> for one game, GET /api/stats/season/<id> for the season totals (stats.html?scope=season; the
+   season's numbers are on Home now). Two views, switched by Box score / Shot chart in the page head, which swaps only
+   the middle of the page, kept in the address (stats.html?game=<stem>&view=shots):
 
-   Box score   the court with the chosen player's shots, the roster beside it (click a player), under them the box
-               score (our team or the opponent) and the play-by-play. In the season scope: the season totals.
+   Box score   the roster numbers on the left; in the middle the score, the box score (our team or the opponent) and
+               the play-by-play. Clicking a number opens the Shot chart on that player's shots.
    Shot chart  five tiles (FG, 2PT, 3PT, FT, eFG%) of exactly the shots that pass the filters, the filters as rows of
                pills, the court (made dots and missed crosses, or the zones by FG%), and the clip panel: the shot that
-               was clicked, Fix spot / # and Open in Camera, and the playlist with Previous and Next. In the season
+               was clicked, Fix spot / # and Open in Shot Review, and the playlist with Previous and Next. In the season
                scope the shots of the season's counted games are put on one court, with a pill per game.
 
    Clicking a shot plays its clip from 4 seconds before to 2 after. Every number comes from the replies; a number the
@@ -71,7 +72,6 @@ const scope = { season: null, mode: urlParam('scope') === 'season' || urlParam('
                 totals: null, shots: null };
 
 async function start() {
-  const choices = await seasonChoices();
   const listed = await api('/api/stats/games');
   scope.games = listed.games;
   scope.season = await pickedSeason();
@@ -83,14 +83,6 @@ async function start() {
     document.querySelectorAll('select.season-pick').forEach(function (select) { select.value = scope.season; });
     showSideRecord(scope.season);
   }
-  byId('st-sub').insertBefore(seasonSelect(choices, scope.season, { id: 'stats-season-pick' }), byId('game-pick'));
-  // This game / Season (the two buttons; Team and Players are links to their own pages).
-  byId('f-scope').addEventListener('click', function (event) {
-    const b = event.target.closest('button');
-    if (!b || b.dataset.v === scope.mode) return;
-    scope.mode = b.dataset.v;
-    show().catch(function (problem) { empty(problem.message); });
-  });
   byId('game-pick').addEventListener('change', function () { pauseClips(); load(this.value); });
   onSeasonPicked(function (id) { scope.season = id; fillGames(); show().catch(function (problem) { empty(problem.message); }); });
   // Our name is the school's and the mascot's from the settings (the same words the sidebar and Camera show).
@@ -133,24 +125,19 @@ function layout(problem) {
   byId('st-season').hidden = !(ok && season && !shots);
   byId('st-tiles').hidden = !(ok && shots);
   byId('st-filters').hidden = !(ok && shots);
-  byId('st-main').hidden = !(ok && (shots || !season));
-  byId('st-tables').hidden = !(ok && !season && !shots);
-  byId('roster-card').hidden = shots;
-  byId('clip-panel').hidden = !shots;
+  // Box score: the roster column and the middle (score, tables). Shot chart: the court and the clip panel.
+  byId('gs-box').hidden = !(ok && !season && !shots);
+  byId('st-main').hidden = !(ok && shots);
   byId('g-game').hidden = !season;
   byId('game-pick').hidden = season;
   for (const b of byId('view-tabs').querySelectorAll('button')) {
     b.classList.toggle('on', b.dataset.view === st.tab);
     if (b.dataset.view === st.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
-  for (const b of byId('f-scope').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === scope.mode);
-  // Camera is one game's video: in the season scope there is no single game to open.
+  // The five tabs are one game's: in the season scope there is no single game, so they go.
   const stem = byId('game-pick').value;
-  byId('tab-camera').hidden = season || !stem;
-  byId('tab-camera').href = withParams('camera.html', { game: stem });
-  const listed = scope.season && scope.season !== 'unassigned' && scope.season !== ALL_VIDEOS;
-  byId('link-players').hidden = !listed;
-  byId('link-players').href = withParams('players.html', { season: listed ? scope.season : null });
+  byId('game-tabs').hidden = season || !stem;
+  if (!season && stem) fillGameTabs(stem, 'stats');
 }
 
 async function show() {
@@ -278,6 +265,7 @@ async function seasonShots(d) {
 
 function empty(text) {
   byId('st-early').hidden = true;
+  byId('st-draft').hidden = true;
   byId('st-empty-text').textContent = text;
   layout(true);
 }
@@ -292,7 +280,7 @@ async function load(stem) {
     byId('st-score').replaceChildren();          // not the score of the game shown before
     byId('st-line').textContent = 'Tagged shots';
     address();
-    empty(problem.message + ' Stats come from the shots tagged on Camera, after the game is processed.');
+    empty(problem.message + ' Stats come from the shots reviewed on Shot Review and tagged on Tags, after the game is processed.');
     return;
   }
   if (scope.mode !== 'game' || byId('game-pick').value !== stem) return;      // the coach moved on while it loaded
@@ -310,6 +298,22 @@ async function load(stem) {
   drawGameHead();
   aimVideo();
   drawAll();
+  drawDraft(stem);
+}
+
+// The gate: until every AI Review flag of this game is resolved, these numbers are a draft (and the season totals
+// on Home leave the game out). GET /api/ai-review/<stem> works the flags out afresh.
+function drawDraft(stem) {
+  const box = byId('st-draft');
+  box.hidden = true;
+  if (STATIC) return;
+  api('/api/ai-review/' + enc(stem)).then(function (reply) {
+    if (!st.data || st.data.stem !== stem || !reply.open) return;
+    box.replaceChildren(el('b', {}, 'Draft: ' + plural(reply.open, 'flag') + ' left. '),
+      'Your tags and the model disagree in ' + (reply.open === 1 ? 'one place' : reply.open + ' places') + '. Final stats wait until each one is resolved. ',
+      el('a', { href: withParams('review.html', { game: stem }) }, 'Resolve them in AI Review →'));
+    box.hidden = false;
+  }).catch(function () {});
 }
 
 // The score in the page head. The final score typed in when there is one (a side nobody typed shows a dash);
@@ -329,6 +333,25 @@ function drawGameHead() {
     el('div', { class: 'side us' }, [el('span', { class: 'name' }, st.ourName || 'Our team'), el('span', { class: 'sub' }, [squad, from].filter(Boolean).join(' · '))]),
     el('div', { class: 'points' }, [points(us), el('span', { class: 'dash' }, TO), points(them)]),
     el('div', { class: 'side' }, [el('span', { class: 'name' }, info.opponent || 'Opponent'), el('span', { class: 'sub' }, fmtDate(info.date))]));
+  // Box score: the same score, large, in the middle of the page ("overall score"), our side first.
+  byId('gs-big').replaceChildren(
+    el('div', { class: 'gs-side' }, [el('span', { class: 'gs-num us' + (known(us) ? '' : ' none') }, known(us) ? String(us) : NONE), el('span', { class: 'gs-who' }, st.ourName || 'Our team')]),
+    el('span', { class: 'gs-dash' }, TO),
+    el('div', { class: 'gs-side' }, [el('span', { class: 'gs-num them' + (known(them) ? '' : ' none') }, known(them) ? String(them) : NONE), el('span', { class: 'gs-who' }, info.opponent || 'Opponent')]));
+  byId('gs-score-from').textContent = from === 'Final score' ? 'Overall score' : from;
+  byId('back-link').href = withParams('games.html', { season: scope.season && scope.season !== ALL_VIDEOS ? scope.season : null });
+}
+
+// A roster number (or a line of the box score): that player's shot spots, makes and misses, on the Shot chart.
+function showPlayerShots(number) {
+  st.player = number;
+  st.picked = null;
+  if (st.tab !== 'shots') {
+    st.tab = 'shots';
+    pauseClips();
+    address(); layout(); aimVideo();
+  }
+  drawAll();
 }
 
 // The shots on the screen. Box score: the chosen team and player. Shot chart: every filter.
@@ -522,13 +545,13 @@ function drawCourtEmpty(rows, placed) {
   } else if (!cur.rows.length && scope.mode === 'season') {
     const early = scope.totals && scope.totals.early ? scope.totals.early.count : 0;
     big = 'No tagged shots in this season yet';
-    why = 'A game counts here once its shots are reviewed on Camera. Open a game from Home, review its shots, and they land on this court.' +
+    why = 'A game counts here once its shots are reviewed on Shot Review. Open a game from Home, review its shots, and they land on this court.' +
           (early ? ' ' + plural(early, 'game') + ' with early stats ' + (early === 1 ? 'is' : 'are') + ' not counted yet.' : '');
     action = el('a', { class: 'btn btn-red btn-sm', href: 'home.html' }, 'Open Home');
   } else if (!cur.rows.length) {
     big = 'No shots tagged yet';
-    why = 'Review this game on Camera: accept or fix each shot the reader found, and add the ones it missed. They land on this court.';
-    action = el('a', { class: 'btn btn-red btn-sm', id: 'empty-camera', href: withParams('camera.html', { game: stem }) }, 'Review shots on Camera');
+    why = 'Review this game on Shot Review: accept or fix each shot the reader found, and add the ones it missed. They land on this court.';
+    action = el('a', { class: 'btn btn-red btn-sm', id: 'empty-camera', href: withParams('camera.html', { game: stem }) }, 'Review shots in Shot Review');
   } else if (!rows.length) {
     big = 'No shot matches';
     if (st.tab === 'shots') {
@@ -651,7 +674,7 @@ document.addEventListener('keydown', function (event) { if (event.key === 'Escap
 function drawPanel() {
   const list = playlist(), row = st.picked, at = list.indexOf(row);
   byId('clip-idle').hidden = !!row && !st.videoProblem;
-  byId('clip-idle').textContent = st.videoProblem && row ? 'The video of this game did not load here. Open in Camera to watch the shot.'
+  byId('clip-idle').textContent = st.videoProblem && row ? 'The video of this game did not load here. Open in Shot Review to watch the shot.'
     : 'Click a shot on the court, or one in the list, to watch it here.';
   byId('clip-head').textContent = row ? headline(row) : (list.length ? 'No shot chosen yet.' : '');
   byId('clip-head').classList.toggle('idle', !row);
@@ -671,7 +694,7 @@ function drawPanel() {
       el('span', { class: 'what' }, (shot.made ? 'MADE' : 'MISS') + ' · ' + (kindOf(shot) + ' ' + spotWords(shot)).trim()),
       el('span', { class: 'who' }, [whoWords(shot), periodWords(shot.period), clock(shotAt(shot)), shot.game].filter(Boolean).join(' · '))]);
   }) : [el('div', { class: 'pl-none' }, cur.note || (cur.rows.length ? 'No shot passes these filters.'
-    : scope.mode === 'season' ? 'No tagged shots in this season\'s counted games yet.' : 'No shots tagged yet. They come from the review on Camera.'))]);
+    : scope.mode === 'season' ? 'No tagged shots in this season\'s counted games yet.' : 'No shots tagged yet. They come from the review on Shot Review.'))]);
   // Keep the list where it was, and the chosen shot in sight.
   holder.scrollTop = scrolled;
   const on = holder.querySelector('.pl-row.on');
@@ -714,14 +737,14 @@ function drawRoster() {
   byId('roster-title').textContent = st.team === 'us' ? 'Our roster' : (st.data.info.opponent || 'Opponent');
   const holder = byId('roster');
   const shooting = function (p) { return p.fgm + TO + p.fga + ' FG · ' + p.tpm + TO + p.tpa + ' 3P'; };
-  const all = el('div', { class: 'pl' + (st.player ? '' : ' on'), 'data-player': '', onclick: function () { st.player = ''; drawAll(); } }, [
-    el('span', { class: 'num' }, 'All'), el('div', {}, [el('div', { class: 'nm' }, 'Whole team'), el('div', { class: 'ln' }, shooting(box.totals))]),
-    el('div', { class: 'pts' }, [String(box.totals.pts), el('span', {}, 'PTS')])]);
-  holder.replaceChildren.apply(holder, [all].concat(box.players.map(function (p) {
-    return el('div', { class: 'pl' + (st.player === p.number ? ' on' : ''), 'data-player': p.number, onclick: function () { st.player = st.player === p.number ? '' : p.number; drawAll(); } }, [
-      el('span', { class: 'num' }, '#' + p.number), el('div', {}, [el('div', { class: 'nm' }, p.name || (p.number === '?' ? 'Number not known' : 'No. ' + p.number)), el('div', { class: 'ln' }, shooting(p))]),
-      el('div', { class: 'pts' }, [String(p.pts), el('span', {}, 'PTS')])]);
-  })));
+  // One round number per player, two to a row (as on Home's roster). The title says the name and the shooting.
+  holder.replaceChildren.apply(holder, box.players.map(function (p) {
+    const name = p.name || (p.number === '?' ? 'Number not known' : 'No. ' + p.number);
+    return el('button', { type: 'button', class: 'gs-no' + (st.player === p.number ? ' on' : ''), 'data-player': p.number,
+                          title: name + ' · ' + p.pts + ' pts · ' + shooting(p) + '. Click for their shots on the court.',
+                          onclick: function () { showPlayerShots(p.number); } }, p.number === '?' ? '?' : p.number);
+  }));
+  if (!box.players.length) holder.replaceChildren(el('div', { class: 'small muted' }, 'No player has a shot yet.'));
 }
 
 /* ---- Box score: the tables ---- */
@@ -738,8 +761,8 @@ function boxTable(box) {
       el('td', {}, p.ftm + TO + p.fta), el('td', {}, pctWords(p.ft_pct))];
     if (tracked) cells.push(el('td', {}, String(p.ast || 0)), el('td', {}, String(p.to || 0)), el('td', {}, String(p.stl || 0)));
     if (total) return el('tr', { class: 'tot' }, cells);
-    return el('tr', { class: 'line' + (st.player === p.number ? ' hilite' : ''), title: 'Show this player\'s shots on the court',
-                      onclick: function () { st.player = st.player === p.number ? '' : p.number; drawAll(); } }, cells);
+    return el('tr', { class: 'line' + (st.player === p.number ? ' hilite' : ''), title: 'Show this player\'s shots on the Shot chart',
+                      onclick: function () { showPlayerShots(p.number); } }, cells);
   }
   const rows = box.players.filter(function (p) { return p.fga || p.fta || p.ast || p.to || p.stl || p.number === st.player; }).map(function (p) { return tr(p, false); });
   const note = tracked && st.data.tracking.words ? el('div', { class: 'small muted box-note' }, st.data.tracking.words) : null;

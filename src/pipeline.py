@@ -44,9 +44,9 @@ TODO_WORDS = {"downloads": "The game video comes to the laptop by itself.",
               "court": "Click 10 to 14 court landmarks so this game can be sent to Colab.",
               "colab": "Colab finds the ball, the players, the referees and the hoop.",
               "detections": "Confirm or fix the boxes on about 40 frames. Fixes train the next model.",
-              "reviewed": "Made or miss, shot spot and jersey, on the Camera screen.",
+              "reviewed": "Made or miss, shot spot and jersey, on the Shot Review tab.",
               "stats": "Final box score and play-by-play."}
-BUTTONS = {"downloads": "Open schedule", "court": "Mark the court", "colab": "Send to Colab", "detections": "Check detections",
+BUTTONS = {"downloads": "Open Games", "court": "Mark the court", "colab": "Send to Colab", "detections": "Check detections",
            "reviewed": "Review shots", "stats": "Open stats"}
 SENT_STATES = ("copying", "waiting", "running", "done", "needs_court", "failed", "unknown")
 
@@ -68,7 +68,7 @@ def is_future(text):
 
 
 def step_url(key, stem):
-    return {"downloads": "home.html", "court": f"game.html?game={stem}#court", "colab": f"game.html?game={stem}",
+    return {"downloads": "games.html", "court": f"game.html?game={stem}#court", "colab": f"game.html?game={stem}",
             "detections": f"game.html?game={stem}#detections", "reviewed": f"camera.html?game={stem}", "stats": f"stats.html?game={stem}"}[key]
 
 
@@ -148,7 +148,7 @@ def steps_of(row, video, drive):
                 detail = video["message"]
             else:
                 detail = video["message"]
-                button = "Try again" if video["state"] == "failed" else ("Add the video" if video["state"] in ("waiting", "missing") and not video.get("script_set") else "Open schedule")
+                button = "Try again" if video["state"] == "failed" else ("Add the video" if video["state"] in ("waiting", "missing") and not video.get("script_set") else "Open Games")
         elif key == "court" and state == "done":
             detail = api_process.court_words(stem) or "Court marked"
         elif key == "colab":

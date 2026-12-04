@@ -367,15 +367,20 @@ function brandBlock() {
   return el('a', { class: 'brand', href: 'home.html' }, [emblem, words]);
 }
 
-/* ---- the one nav: Home, Stats, Training, Settings ---- */
+/* ---- the one nav: Home (with the six game steps under it), Games, Training, Settings ---- */
 
-// [id, words, page, icon]. Home is the schedule of every game (the old Games screen now opens Home).
+// [id, words, page, icon]. Home is the season: the roster and the season's stats. Games is the schedule of every game.
+// Stats left the menu: a game's stats are its Game Stats tab, the season's are on Home.
 const SIDEBAR_TABS = [['home', 'Home', 'home.html', 'home'],
-                      ['stats', 'Stats', 'stats.html', 'bars'], ['training', 'Training', 'improve.html', 'check-square']];
-// Which tab a screen lights: the option screens of Training, the stats screens, the old names.
-const SIDEBAR_ALIASES = { dashboard: 'home', process: 'home', improve: 'training', overview: 'training', upload: 'training',
+                      ['games', 'Games', 'games.html', 'bars'], ['training', 'Training', 'improve.html', 'check-square']];
+// The six steps of a game, listed under Home. Each opens the workflow page: the games waiting at that step.
+const GAME_STEPS = ['Downloads', 'Mark the court', 'Colab processing', 'Check detections', 'Reviewed', 'Stats'];
+// Which tab a screen lights: the option screens of Training, the game screens, the season screens, the old names.
+const SIDEBAR_ALIASES = { dashboard: 'home', process: 'games', improve: 'training', overview: 'training', upload: 'training',
                           annotate: 'training', dataset: 'training', train: 'training', models: 'training', versions: 'training',
-                          camera: 'home', games: 'home', game: 'home', seasons: 'stats', season: 'stats', teams: 'stats', players: 'stats', '': 'settings' };
+                          camera: 'games', game: 'games', stats: 'games', tag: 'games', review: 'games', report: 'games',
+                          workflow: 'home', seasons: 'home', season: 'home', teams: 'home', team: 'home', players: 'home',
+                          player: 'home', squad: 'home', '': 'settings' };
 // Screens that keep the slim top bar instead of the sidebar: the Tag screen needs the whole width for its frame.
 const KEEP_TOP_BAR = /(^|\/)tag\.html$/;
 
@@ -441,6 +446,42 @@ function renderHeader(active, options) {
   renderSidebar(active);
 }
 
+/* ---- the five tabs of one game, the same bar on each of its screens ---- */
+
+// [id, words, page]. Game Stats is first: the score sits in the middle of it by default.
+const GAME_TABS = [['stats', 'Game Stats', 'stats.html'], ['pipeline', 'Pipeline', 'game.html'], ['review', 'Shot Review', 'camera.html'],
+                   ['tags', 'Tags', 'tag.html'], ['ai', 'AI Review', 'review.html']];
+
+// Fill <nav id="game-tabs"> (or the holder given) with the five tabs of this game, `active` lit. AI Review carries
+// the number of flags still open, read from GET /api/ai-review/<stem> (nothing shows when that cannot be read).
+function fillGameTabs(stem, active, holder) {
+  holder = holder || document.getElementById('game-tabs');
+  if (!holder) return;
+  const badge = el('span', { class: 'tab-badge', hidden: true });
+  holder.classList.add('game-tabs');
+  holder.replaceChildren.apply(holder, GAME_TABS.map(function (tab) {
+    return el('a', { href: withParams(tab[2], { game: stem }), class: tab[0] === active ? 'on' : null, 'aria-current': tab[0] === active ? 'page' : null,
+                     id: 'gtab-' + tab[0] }, [tab[1], tab[0] === 'ai' ? badge : null]);
+  }));
+  if (!STATIC && stem) {
+    api('/api/ai-review/' + encodeURIComponent(stem) + '?count=1').then(function (reply) {
+      if (reply && reply.open) { badge.textContent = String(reply.open); badge.hidden = false; badge.title = reply.open + ' flags still open'; }
+    }).catch(function () {});
+  }
+}
+
+// The six game steps under Home:"1 Downloads" ... "6 Stats", each opening workflow.html?step=N (the games waiting
+// at that step). On the workflow page the shown step is lit.
+function gameStepLinks(active) {
+  const lit = active === 'workflow' ? Number(urlParam('step')) || 1 : 0;
+  return el('div', { class: 'side-steps', 'aria-label': 'Game workflow' }, [el('div', { class: 'side-steps-title' }, 'Game workflow')].concat(
+    GAME_STEPS.map(function (words, index) {
+      const number = index + 1;
+      return el('a', { href: 'workflow.html?step=' + number, class: 'side-step' + (number === lit ? ' active' : '') },
+                [el('span', { class: 'side-step-no' }, String(number)), words]);
+    })));
+}
+
 // Fill <aside id="side-bar">: the emblem and the names, the tabs, then Settings at the foot with
 // the "Add a game manually" fallback and the season line. `active` marks the tab (an alias is fine: 'annotate'
 // lights Training, 'seasons' lights Stats).
@@ -448,10 +489,16 @@ function renderSidebar(active) {
   const aside = document.getElementById('side-bar');
   if (!aside) return;
   const current = SIDEBAR_ALIASES[active] || active;
-  const tabs = SIDEBAR_TABS.map(function (link) {
-    return el('a', { href: link[2], class: 'step-link' + (link[0] === current ? ' active' : '') },
-              [link[3] ? icon(link[3], 18) : null, link[1]]);
+  const tabs = [];
+  SIDEBAR_TABS.forEach(function (link) {
+    // Games carries a NEW badge until the coach has opened it once (it is new in this menu).
+    const fresh = link[0] === 'games' && !remembered('seen-games') && active !== 'games'
+      ? el('span', { class: 'side-new' }, 'NEW') : null;
+    tabs.push(el('a', { href: link[2], class: 'step-link' + (link[0] === current ? ' active' : '') },
+                 [link[3] ? icon(link[3], 18) : null, link[1], fresh]));
+    if (link[0] === 'home') tabs.push(gameStepLinks(active));
   });
+  if (active === 'games') remember('seen-games', '1');
   // On an option screen of Training, a small line says where it belongs.
   const back = current === 'training' && active !== 'improve'
     ? el('div', { class: 'side-sub' }, [el('a', { href: 'improve.html', class: 'step-link sub' }, '← back to the six steps')]) : null;

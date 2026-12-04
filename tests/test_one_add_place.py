@@ -47,14 +47,14 @@ def test_the_scan_catches_a_link():
     assert not BAD.search(strip_comments("// old games.html#add goes to Settings", ".js"))
 
 
-def test_home_has_the_add_button():
-    # Home is the schedule of every game now (the Games screen opens Home), so the button lives there.
-    html = (ROOT / "web" / "home.html").read_text(encoding="utf-8")
+def test_games_has_the_add_button():
+    # Games is the schedule of every game, so the button lives there.
+    html = (ROOT / "web" / "games.html").read_text(encoding="utf-8")
     assert 'href="settings.html#add-game"' in html and "+ Add a game" in html
 
 
 def test_old_links_still_redirect():
-    # games.html is only a redirect: the old add and edit addresses open Settings, everything else opens Home.
+    # games.html is the schedule again; its old add and edit addresses still open Settings > Add a game.
     html = (ROOT / "web" / "games.html").read_text(encoding="utf-8")
-    assert "location.hash === '#add'" in html and "#add-game" in html and "home.html" in html
-    assert not (ROOT / "web" / "games.js").exists()
+    assert "location.hash === '#add'" in html and "location.hash === '#edit'" in html and "#add-game" in html
+    assert (ROOT / "web" / "games.js").exists()

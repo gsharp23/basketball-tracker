@@ -195,7 +195,7 @@ def run(video=config.DEFAULT_VIDEO):
     config.save_json(folder / "ball.json", ball)
     config.save_json(folder / "shot_proposals.json", proposals, indent=1)
     print(f"  {seen_words(ball['summary'])}")
-    print(f"  {len(proposals['proposals'])} shot(s) suggested for the Camera review queue")
+    print(f"  {len(proposals['proposals'])} shot(s) suggested for the Shot Review queue")
     print(f"  Wrote {folder / 'ball.json'} and {folder / 'shot_proposals.json'}")
     return ball, proposals
 

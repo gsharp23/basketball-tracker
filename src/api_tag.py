@@ -14,6 +14,7 @@ and what they came to); this file turns the coach's clicks into calls and proble
     DELETE /api/tag/{stem}/shots/{id}
     POST /api/tag/{stem}/shots/undo           take back the last change to the shots (undo twice puts it back)
     GET  /api/tag/{stem}/possessions          {"possessions" (with points, labels, outcome, shots inside), "count", "labelled"}
+    GET  /api/tag/{stem}/possessions/suggested {"suggested": possessions guessed from the ball track, for the coach to confirm}
     POST /api/tag/{stem}/possessions          body {start, end, team, offense, defense, outcome, points, note} -> the record
     PUT  /api/tag/{stem}/possessions/{id}     body: any of those keys -> the record
     DELETE /api/tag/{stem}/possessions/{id}
@@ -228,6 +229,13 @@ def possession_body(body):
 def list_possessions(stem: str):
     video = need_video(stem)
     return plainly(lambda: possessions_reply(video))
+
+
+@router.get("/{stem}/possessions/suggested")
+def suggested_possessions(stem: str):
+    """Possessions guessed from the ball track (who held it), not yet tagged: the coach confirms each on the page."""
+    video = need_video(stem)
+    return {"suggested": plainly(lambda: possessions.suggested_starts(video))}
 
 
 @router.post("/{stem}/possessions")

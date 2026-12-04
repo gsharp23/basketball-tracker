@@ -152,7 +152,7 @@ function showShotMap() {
     el('span', {}, ['Paint ', share(shots.shares.paint), ' of points']),
     el('span', {}, ['Threes ', share(shots.shares.threes)]),
     el('span', {}, ['Free throws ', share(shots.shares.free_throws)]));
-  byId('shots-note').textContent = shots.marks.length ? undrawnNote(shots.marks) : 'Shots are tagged on each game\'s page ("Tag shots and plays").';
+  byId('shots-note').textContent = shots.marks.length ? undrawnNote(shots.marks) : 'Shots are tagged on each game\'s Tags tab.';
 }
 
 /* ---- the schedule: every game of the season, with or without a video ---- */

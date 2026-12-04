@@ -393,10 +393,16 @@ def require_court(stem, video):
 
 def send_court_files(stem, video, inbox):
     """Copy the court set-up into inbox/<stem>/ (only what changed). True when the court is marked and was sent."""
+    source, target = config.data_dir(video), inbox / stem
+    for name in colab_worker.GAME_FILES:          # the game's own model choice goes even before the court is marked
+        if (source / name).exists() and target.is_dir() and colab_worker.changed(source / name, target / name):
+            colab_worker.copy_file(source / name, target / name)
     if not court_marked(video):
         return False
-    source, target = config.data_dir(video), inbox / stem
     target.mkdir(exist_ok=True)
+    for name in colab_worker.GAME_FILES:
+        if (source / name).exists() and colab_worker.changed(source / name, target / name):
+            colab_worker.copy_file(source / name, target / name)
     for name in colab_worker.COURT_FILES:
         if (source / name).exists() and colab_worker.changed(source / name, target / name):
             colab_worker.copy_file(source / name, target / name)
@@ -441,6 +447,13 @@ def send_plan(stem, root, top=None):
     model = config.detector_path()
     if not any((place / "models" / MODEL_NAME).exists() for place in (top, root)) and model.exists():
         todo.append((model, top / "models" / MODEL_NAME))
+    # The game's own model (its Pipeline tab), by its own name, once: player_detector.pt is never replaced by it.
+    own = config.game_detector(video)
+    if own and (config.MODELS_DIR / own).is_file() and not any((place / "models" / own).exists() for place in (top, root)):
+        todo.append((config.MODELS_DIR / own, top / "models" / own))
+        card = (config.MODELS_DIR / own).with_suffix(".json")
+        if card.is_file():
+            todo.append((card, top / "models" / card.name))
     # The jersey digits model and the net classifier go the same way (Colab reads our team's numbers with the
     # first and calls the unsure shots with the second), once each, by their own names.
     import shot_outcome

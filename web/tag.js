@@ -1,4 +1,8 @@
-/* The "Tag shots and plays" screen: one video, two modes.
+/* Tags, the fourth tab of a game (was "Tag shots and plays"): one video, two modes.
+   Shots are corrections only: the model has found them; the coach tags one it missed or got wrong. Under the
+   scrub bar a dot marks every moment still to decide (an open AI Review flag, orange; settled ones white).
+   Plays: possessions started for the coach from the ball track (GET possessions/suggested), each confirmed with
+   Use (the form opens filled in) or Skip; or marked by hand as before.
    Shots: pause at a shot, click the shooter in the picture, say made or missed. The boxes are drawn here in the
    browser from one small JSON answer per pause, so a step is quick (src/shots.py keeps data/<game>/shots.json).
    Plays: mark where each possession starts and ends, who had the ball, what they ran and what it came to
@@ -22,6 +26,9 @@ const state = {
   editing: null,       // the possession being changed, or null for a new one
   outcomeByHand: false,
   sureDelete: null,    // id of the possession whose Delete was pressed once
+  returnTo: null,      // opened from Shot Review or AI Review: where a saved shot goes back to
+  flags: [],           // the AI Review flags (the undecided-moment dots)
+  suggested: [],       // possessions guessed from the ball track, not tagged yet
 };
 
 const video = byId('video');
@@ -38,8 +45,9 @@ async function start() {
     showNotReady('Choose a game first, on the Games screen.');
     return;
   }
-  byId('back-link').href = withGame('game.html', state.game.name);
-  byId('heat-link').href = withGame('game.html', state.game.name);
+  byId('back-link').href = 'games.html';
+  byId('heat-link').href = withParams('stats.html', { game: state.game.name, view: 'shots' });
+  fillGameTabs(state.game.name, 'tags');
   try {
     state.setup = await api(base() + '/setup');
   } catch (problem) {
@@ -55,20 +63,24 @@ async function start() {
       'The court of this game was marked with stand-in clicks, so distances and 2-or-3 are provisional: check them.';
   }
   video.src = state.setup.watch.url;
-  // Opened from Camera (camera.html: Fix, + Made, + Miss): start at that moment, open that shot's editor, and go
-  // back to Camera once the shot is saved. The screen itself stays as it is: full size, nothing added to it.
+  // Opened from Shot Review (camera.html: Fix, + Made, + Miss) or AI Review: start at that moment, open that shot's editor, and go
+  // back there once the shot is saved.
   const wantT = parseFloat(urlParam('t'));
   const wantShot = Number(urlParam('shot')) || null;
   if (wantShot) state.openShot = wantShot;
   if (urlParam('from') === 'camera') {
     state.returnTo = withParams('camera.html', { game: state.game.name, shot: wantShot ? String(wantShot) : null });
     byId('back-link').href = state.returnTo;
-    byId('back-link').textContent = '← Back to Camera';
+    byId('back-link').textContent = '← Back to Shot Review';
+  } else if (urlParam('from') === 'review') {
+    state.returnTo = withParams('review.html', { game: state.game.name });
+    byId('back-link').href = state.returnTo;
+    byId('back-link').textContent = '← Back to AI Review';
   }
   if (!isNaN(wantT)) video.addEventListener('loadedmetadata', function () { seekTo(wantT); }, { once: true });
   showMode();
   showShooter();
-  await Promise.all([loadShots(), loadPossessions()]);
+  await Promise.all([loadShots(), loadPossessions(), loadFlags()]);
 }
 
 function showNotReady(text) {
@@ -89,10 +101,13 @@ function gameTitle() {
 
 function showTitle() {
   const setup = state.setup;
-  byId('back-link').textContent = '← ' + gameTitle();
-  document.title = 'Tag shots and plays · ' + gameTitle() + ' · Hoops Tracker';
+  if (!state.returnTo) {
+    byId('back-link').textContent = '← Games';
+    if (setup.info.season_id) byId('back-link').href = withParams('games.html', { season: setup.info.season_id });
+  }
+  document.title = 'Tags · ' + gameTitle() + ' · Hoops Tracker';
   const line = byId('subtitle');
-  const bits = [];
+  const bits = [gameTitle()];
   if (setup.info.date) bits.push((setup.info.date_is_guess ? 'Added ' : '') + fmtDate(setup.info.date));
   if (setup.watch.kind === 'tracked') bits.push('showing the tracked video (10 pictures a second): the browser cannot play the original file');
   line.replaceChildren(bits.join(' · ') + (bits.length ? ' · ' : ''));
@@ -412,7 +427,9 @@ async function saveShot(made) {
   showTeamChoice();
   showShooter();
   await loadShots();
-  if (state.returnTo) { location.href = withParams('camera.html', { game: state.game.name, shot: String(shot.id) }); return; }
+  if (state.returnTo && urlParam('from') === 'camera') { location.href = withParams('camera.html', { game: state.game.name, shot: String(shot.id) }); return; }
+  if (state.returnTo) { location.href = state.returnTo; return; }
+  loadFlags();
   video.play().catch(function () {});           // on to the next shot
 }
 
@@ -545,7 +562,95 @@ async function loadPossessions() {
   if (!state.possessions.length) holder.appendChild(el('div', { class: 'hint' }, 'No possessions labelled yet.'));
   for (const record of state.possessions) holder.appendChild(possessionRow(record));
   drawStrip();
+  await loadSuggested();
 }
+
+/* ---- possessions started from the ball track: the coach confirms each one ---- */
+
+function skippedKey() { return 'skipped-poss.' + state.game.name; }
+function skipped() { return (remembered(skippedKey()) || '').split(',').filter(Boolean); }
+function autoId(guess) { return guess.start_s.toFixed(1); }
+
+async function loadSuggested() {
+  let reply;
+  try { reply = await api(base() + '/possessions/suggested'); } catch (problem) { reply = { suggested: [] }; }
+  const gone = skipped();
+  state.suggested = (reply.suggested || []).filter(function (guess) { return gone.indexOf(autoId(guess)) < 0; });
+  drawSuggested();
+}
+
+function drawSuggested() {
+  const list = byId('auto-list');
+  byId('auto-wrap').hidden = !state.suggested.length;
+  byId('auto-words').textContent = plural(state.suggested.length, 'possession') + ' started for you from the ball track. ' +
+    'Check each one: Use it (the form opens filled in, nothing is kept until you Save) or Skip it.';
+  list.replaceChildren.apply(list, state.suggested.map(function (guess) {
+    return el('div', { class: 'auto-row' }, [
+      el('button', { type: 'button', class: 'when time', onclick: function () { seekTo(guess.start_s); } }, fmtClock(guess.start_s) + '–' + fmtClock(guess.end_s)),
+      teamDot(guess.team), el('span', { title: teamWords(guess.team) },
+        (guess.team === state.setup.our_team ? 'Us' : 'Them') + (guess.numbers.length ? ' · No. ' + guess.numbers.join(', ') : '')),
+      el('span', { class: 'buttons' }, [
+        el('button', { type: 'button', class: 'btn btn-outline btn-sm', onclick: function () { useSuggested(guess); } }, 'Use'),
+        el('button', { type: 'button', class: 'btn btn-light btn-sm', onclick: function () { skipSuggested(guess); } }, 'Skip')])]);
+  }));
+}
+
+function useSuggested(guess) {
+  openForm(null);
+  byId('form-title').textContent = 'Started for you: check it, then Save';
+  byId('f-start').value = fmtTenths(guess.start_s);
+  byId('f-end').value = fmtTenths(guess.end_s);
+  showTeamSegment(guess.team);
+  showPointsHint();
+  seekTo(guess.start_s);
+}
+
+function skipSuggested(guess) {
+  remember(skippedKey(), skipped().concat([autoId(guess)]).join(','));
+  state.suggested = state.suggested.filter(function (each) { return each !== guess; });
+  drawSuggested();
+}
+
+/* ---- the moments still to decide, under the scrub bar (AI Review's flags) ---- */
+
+async function loadFlags() {
+  let reply;
+  try { reply = await api('/api/ai-review/' + encodeURIComponent(state.game.name) + '?watching=' + encodeURIComponent(state.setup.watch.kind)); }
+  catch (problem) { return; }
+  state.flags = reply.flags || [];
+  drawFlags();
+}
+
+function flagTime(flag) { return flag.watch_time !== undefined && flag.watch_time !== null ? flag.watch_time : flag.time_s; }
+
+function drawFlags() {
+  const track = byId('undecided');
+  track.querySelectorAll('.u-dot').forEach(function (dot) { dot.remove(); });
+  const length = video.duration || Math.max.apply(null, [1].concat(state.flags.map(flagTime))) * 1.05;
+  state.flags.forEach(function (flag) {
+    track.appendChild(el('button', { type: 'button', class: 'u-dot' + (flag.resolved ? '' : ' open'),
+      style: 'left: ' + Math.min(100, 100 * flagTime(flag) / length) + '%',
+      title: flag.clock + ' · ' + flag.words + (flag.resolved ? ' (settled)' : ''), 'aria-label': flag.clock + ' ' + flag.kind_words,
+      onclick: function () { seekTo(Math.max(0, flagTime(flag) - 2)); } }));
+  });
+  const open = state.flags.filter(function (flag) { return !flag.resolved; });
+  const line = byId('u-line');
+  if (!state.flags.length) { line.replaceChildren('Nothing undecided: your tags and the model agree.'); return; }
+  line.replaceChildren(
+    el('span', {}, open.length ? plural(open.length, 'moment') + ' still to decide (orange)' : 'Every moment is decided'),
+    open.length ? el('button', { type: 'button', class: 'btn btn-outline btn-sm', onclick: nextUndecided }, 'Next undecided ▶') : '',
+    el('a', { href: withParams('review.html', { game: state.game.name }) }, 'Open AI Review →'));
+}
+
+// The first open flag after where the video is now (round to the start when there is none after).
+function nextUndecided() {
+  const open = state.flags.filter(function (flag) { return !flag.resolved; }).sort(function (a, b) { return flagTime(a) - flagTime(b); });
+  if (!open.length) return;
+  const after = open.find(function (flag) { return flagTime(flag) - 2 > video.currentTime + 0.5; }) || open[0];
+  seekTo(Math.max(0, flagTime(after) - 2));
+}
+
+video.addEventListener('loadedmetadata', drawFlags);
 
 function outcomeWords(record) {
   if (record.outcome === 'scored') return 'Scored';

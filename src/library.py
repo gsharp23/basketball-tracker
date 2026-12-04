@@ -1397,7 +1397,8 @@ def season_summary(season_id, leave_out=()):
      "points_by_game": [{"stem", "label": "vs X", "us", "them", "from"}] for the chart,
      "shots": {"count", "marks" (folded, for the season shot map), "court", "shares": area_shares},
      "players": season_players (the Players page), "leaders": leaders_of,
-     "provisional": True when any game's court was marked with stand-in clicks}
+     "provisional": True when any game's court was marked with stand-in clicks,
+     "drafts": stems left out because their AI Review still has open flags (ai_review.py)}
 
     leave_out: stems of games not to count at all (Stats > Season totals leaves out the games with early stats).
     """
@@ -1411,6 +1412,11 @@ def season_summary(season_id, leave_out=()):
         season = dict(season_or_problem(seasons, season_id), id=season_id)
         names = season["roster"]["players"]
     rows = [game_row(game) for game in games_in(season_id=season_id) if game["name"] not in leave_out]
+    # The gate: a game whose AI Review still has open flags is a draft. Its shots and players are not counted until
+    # every flag is resolved (its typed final score still counts in the record).
+    import ai_review                              # here, not at the top: ai_review reads this module
+    drafts = ai_review.drafts([row["stem"] for row in rows])
+    rows = [row for row in rows if row["stem"] not in drafts]
     schedule = schedule_rows(season_id)          # the fixtures, with the videos' rows where linked
     if leave_out:
         schedule = [row for row in schedule if row.get("stem") not in leave_out]
@@ -1435,7 +1441,7 @@ def season_summary(season_id, leave_out=()):
                       "court": court_of(rows[0]["stem"]) if rows else {"length_ft": config.COURT_LENGTH_FT, "width_ft": config.COURT_WIDTH_FT},
                       "shares": area_shares(marks)},
             "players": players, "leaders": leaders_of(players),
-            "provisional": any(row["stand_in_court"] for row in rows)}
+            "provisional": any(row["stand_in_court"] for row in rows), "drafts": drafts}
 
 
 # ---------------------------------------------------------------- one team (an opponent)

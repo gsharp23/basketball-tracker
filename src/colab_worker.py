@@ -80,6 +80,8 @@ VIDEO_TYPES = (".mp4", ".mov", ".m4v", ".avi", ".mkv")
 # The court set-up made on the laptop (see "Mark the court" in README.md): two files it needs,
 # one optional file and the folder of reference pictures.
 COURT_FILES = ["court_setup.json", "court_calibration.json", "hoops.json"]
+# Sent with the court files but not part of "the court is marked": the game's own detector (config.GAME_DETECTOR_FILE).
+GAME_FILES = [config.GAME_DETECTOR_FILE]
 COURT_NEEDED = ["court_setup.json", "court_calibration.json"]
 COURT_VIEWS = "court_views"
 # How often status.json and worker.log say the worker is alive (during every stage, printing or not).
@@ -300,7 +302,7 @@ def bring_in(drive, stem, video):
     # Before the court files: one the coach marked again since must stay newer than the results made from the old one.
     put_times_back(outbox, {"data": config.data_dir(local), "outputs": config.output_dir(local)})
     court = drive.inbox / stem
-    for name in COURT_FILES:
+    for name in COURT_FILES + GAME_FILES:
         if (court / name).exists() and changed(court / name, config.data_dir(local) / name):
             copy_file(court / name, config.data_dir(local) / name)
     copy_tree(court / COURT_VIEWS, config.data_dir(local) / COURT_VIEWS)
@@ -384,6 +386,13 @@ def run_pipeline(drive, stem, local, status, no_videos):
     # PYTHONUNBUFFERED: every printed line arrives at once. HOOPS_ON_COLAB tells main.py's stages they are on Colab
     # (the bigger base model as a fallback, the ball tiles).
     env = dict(os.environ, PYTHONUNBUFFERED="1", HOOPS_ON_COLAB="1")
+    # The game's own detector (chosen on its Pipeline tab), when that model file came in with the others.
+    own = config.game_detector(local)
+    env.update(config.detector_env(local))
+    if own and "HOOPS_DETECTOR" not in env:
+        drive.log(f"{stem} asks for {own}, which is not in Drive's models folder: using the usual model instead.")
+    elif own:
+        drive.log(f"{stem} is processed with its own model, {own}.")
     process = subprocess.Popen(command, cwd=config.PROJECT_ROOT, env=env, text=True, errors="replace",
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     lines = []

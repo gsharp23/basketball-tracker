@@ -751,7 +751,7 @@ def _start_job_locked(kind, video, options):
         # which stops its jobs itself (stop_all_jobs), so no job gets Ctrl+C twice.
         process = subprocess.Popen(command, cwd=config.PROJECT_ROOT, stdout=output, stderr=subprocess.STDOUT,
                                    stdin=subprocess.DEVNULL, start_new_session=True,
-                                   env=dict(os.environ, PYTHONUNBUFFERED="1"))
+                                   env=dict(os.environ, PYTHONUNBUFFERED="1", **config.detector_env(video)))
     _jobs[name] = {"process": process, "log": log, "heavy": what["heavy"], "kind": kind, "video": video,
                    "started": time.time()}
     return name

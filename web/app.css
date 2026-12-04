@@ -637,3 +637,74 @@ select.season-pick:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-co
 .key-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; color: var(--mid); }
 /* A small panel title in capitals, as on the right-hand panels: REVIEW QUEUE, COLAB CHECK-IN BY STAGE */
 .panel-title { font-family: var(--font-condensed); font-weight: 700; font-size: 14px; letter-spacing: 1.4px; text-transform: uppercase; color: #ffffff; }
+
+/* ---- the sidebar's six game steps under Home, and the NEW badge on Games ---- */
+.side-steps { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px 18px; padding-left: 10px; border-left: 1px solid var(--header-line); }
+.side-steps-title { font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--side-muted); padding: 4px 6px 2px; }
+.side-step { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; font-size: 13px; color: var(--header-text); text-decoration: none; }
+.side-step:hover { background: var(--side-on); color: #ffffff; }
+.side-step-no { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--red); display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #ffffff; }
+.side-step.active { background: var(--red-bg); color: #ffffff; }
+.side-step.active .side-step-no { background: var(--red); }
+.side-new { margin-left: auto; background: var(--blue); color: #ffffff; font-family: var(--font); font-size: 10px; font-weight: 700; letter-spacing: 0.5px; padding: 2px 8px; border-radius: 999px; }
+
+/* ---- the model badge under each game on the schedule: V6, V8 or Unknown ---- */
+.model-pill { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; padding: 1px 10px; border-radius: 999px; background: var(--raised); color: var(--header-text); }
+.model-pill.v-older { background: var(--blue-pale); color: var(--blue-soft); }
+.model-pill.v-newest { background: var(--red); color: #ffffff; }
+.sched-table td.opp .model-pill { margin-top: 4px; }
+.sched-table td.opp a, .sched-table td.opp > span:first-child { display: block; }
+
+/* ---- the game workflow page: one step, full width, a full-width card per game ---- */
+.wf-main { padding-left: 0; padding-right: 0; gap: 0; }
+.wf-head { padding: 0 28px 14px; }
+.wf-step { color: var(--red-soft); margin-left: 8px; }
+.wf-steps { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 28px; background: var(--card); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.wf-tab { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--header-text); text-decoration: none; }
+.wf-tab:hover { background: var(--card-2); color: #ffffff; }
+.wf-tab.on { background: var(--red-bg); color: #ffffff; }
+.wf-tab.on .side-step-no { background: var(--red); }
+.wf-cards { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; }
+.wf-card { border-radius: 0; border-left: 4px solid var(--blue); border-right: 0; display: grid; grid-template-columns: minmax(200px, 1.2fr) minmax(0, 2fr) auto; gap: 18px; align-items: center; padding: 16px 28px; }
+.wf-card:first-child { border-left-color: var(--red); }
+.wf-card.later { opacity: 0.7; border-left-color: var(--line-strong); }
+.wf-name { font-weight: 700; font-size: 17px; }
+.wf-name a { color: var(--ink); }
+.wf-game .model-pill { margin-top: 6px; }
+.wf-words { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.wf-side { display: flex; align-items: center; gap: 16px; justify-content: flex-end; }
+@media (max-width: 900px) { .wf-card { grid-template-columns: 1fr; } .wf-side { justify-content: flex-start; } }
+
+/* ---- Home: the 12-slot roster and the season's stats ---- */
+.roster-count { color: var(--red-soft); margin-left: 6px; }
+.roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.roster-slot { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; color: var(--ink); font: inherit; cursor: pointer; min-width: 0; }
+.roster-slot:hover { border-color: var(--line-strong); }
+.roster-slot.on { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+.roster-slot.empty { cursor: default; opacity: 0.55; border-style: dashed; }
+.roster-slot.editing { cursor: default; flex-direction: row; align-items: center; }
+.roster-no { display: inline-grid; place-items: center; min-width: 40px; height: 26px; padding: 0 8px; border-radius: 6px; background: var(--dark-pane); border: 1px solid var(--line-strong); font-family: var(--font-condensed); font-weight: 800; font-size: 15px; color: #ffffff; }
+.roster-no.big { min-width: 52px; height: 34px; font-size: 20px; }
+.roster-name { font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.roster-line { font-size: 12px; color: var(--muted); }
+.roster-no-input { width: 52px; text-align: center; font-weight: 700; }
+.roster-name-input { flex: 1; min-width: 0; }
+.team-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.team-tile { background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.team-value { font-family: var(--font-condensed); font-weight: 800; font-size: 28px; color: #ffffff; line-height: 1.1; margin-top: 4px; }
+.player-panel { margin-top: 16px; display: flex; flex-direction: column; gap: 12px; }
+.player-head { display: flex; align-items: center; gap: 12px; font-size: 18px; }
+.player-panel tr.clickable { cursor: pointer; }
+.player-panel tr.clickable:hover { background: var(--card-2); }
+.roster-slot.editing input { min-height: 34px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--input); color: #ffffff; }
+.roster-slot.editing input:focus { outline: 2px solid rgba(216, 30, 39, 0.35); border-color: var(--red); }
+.wf-later, .wf-empty { padding: 10px 28px; }
+.wf-empty { margin: 0 28px; }
+
+/* ---- the five tabs of a game: Game Stats, Pipeline, Shot Review, Tags, AI Review ---- */
+.game-tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
+.game-tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 7px; font-family: var(--font-condensed); font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; color: var(--header-text); text-decoration: none; white-space: nowrap; }
+.game-tabs a:hover { background: var(--card-2); color: #ffffff; }
+.game-tabs a.on { background: var(--red); color: #ffffff; }
+.tab-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--amber); color: #111; font-family: var(--font); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; letter-spacing: 0; }
+.game-tabs a.on .tab-badge { background: #ffffff; color: var(--red); }

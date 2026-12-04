@@ -20,6 +20,8 @@ settings.html#add-game).
                                            file to its scheduled game (downloader.link_new_videos). Returns {"linked",
                                            "clips_checked"}. Home itself never does this (it only says when it was done).
     GET  /api/pipeline/{stem}              one game's pipeline (404 when there is no such game)
+    GET  /api/pipeline/{stem}/model        the models this game may be found with (game_model.choices)
+    PUT  /api/pipeline/{stem}/model        body {"model": name or ""}: this game's own model, before detection starts
 """
 import threading
 
@@ -130,7 +132,7 @@ def add_game(body):
         fixture = library.update_fixture(season_id, fixture["id"], {key: info[key] for key in ("home", "squad", "score_us", "score_them") if key in info})
     stem = downloader.expected_stem(opponent, date)
     status = downloader.start(stem, opponent, date, season_id, fixture["id"])
-    return {"stem": stem, "video": None, "new_game": True, "download": status, "fixture_id": fixture["id"], "next": "home.html"}
+    return {"stem": stem, "video": None, "new_game": True, "download": status, "fixture_id": fixture["id"], "next": "games.html"}
 
 
 @router.post("/add")
@@ -145,6 +147,26 @@ def refresh_clips():
         downloader.forget_index()
         return {"linked": len(linked), "clips_checked": downloader.checked()}
     return guard(look)
+
+
+@router.get("/{stem}/model")
+def game_model_choices(stem: str):
+    """The models this game may be processed with, the one chosen, and whether it is locked (game_model.py)."""
+    import game_model
+    try:
+        return game_model.choices(stem)
+    except game_model.Problem as problem:
+        raise HTTPException(400, str(problem))
+
+
+@router.put("/{stem}/model")
+def choose_game_model(stem: str, body: dict):
+    """body {"model": "detector_v8.pt"} or {"model": ""} (the usual model). 400 once detection has started."""
+    import game_model
+    try:
+        return game_model.choose(stem, body.get("model"))
+    except game_model.Problem as problem:
+        raise HTTPException(400, str(problem))
 
 
 @router.get("/{stem}")

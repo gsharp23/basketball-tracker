@@ -185,7 +185,7 @@
     } else {
       view.title = 'Confirm the boxes from ' + (colab ? 'Colab' : 'the model') + '. Your fixes train the next model.';
       view.words = ['The model has drawn its boxes (ball, referees, players, hoop) on ' + plural(check.in_check, 'picture') + ' of this game. '
-        + 'Confirm or fix them in the editor' + (check.needed > 0 ? ': ' + check.needed + ' more to reach ' + check.target : '') + '. Then review the shots on Camera.'];
+        + 'Confirm or fix them in the editor' + (check.needed > 0 ? ': ' + check.needed + ' more to reach ' + check.target : '') + '. Then review the shots on Shot Review.'];
     }
     if (check.state === 'none') view.primary = el('button', { class: 'btn btn-red btn-big', type: 'button', onclick: start }, 'Check detections');
     else if (check.in_check) view.primary = primary('Check detections', check.editor_url);

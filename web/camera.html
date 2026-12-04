@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Camera · Review shots · Hoops Tracker</title>
+<title>Shot Review · Hoops Tracker</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700;800&family=Barlow+Condensed:ital,wght@1,800&display=swap">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 <style>
-/* Camera (step 5, Reviewed): one row of page head (title, score, Review · Capture · Stats), the video as large as the
+/* Shot Review (step 5, Reviewed): one row of page head (title, score, the five game tabs), the video as large as the
    screen allows with the playback bar under it, and the review queue on the right. Fix and + Made / + Miss open the
    Tag screen (tag.html), the one place a shot's spot and jersey are set. */
 main.cam-page { max-width: none; height: 100vh; min-height: 640px; padding: 12px 20px 16px; gap: 10px; }
@@ -23,7 +23,7 @@ main.cam-page { max-width: none; height: 100vh; min-height: 640px; padding: 12px
 .cam-head .head-score .name { max-width: 250px; }
 .cam-head .head-score .points { font-size: 30px; }
 .cam-head .head-score .points .none { color: var(--mid); font-style: normal; font-weight: 600; }   /* a side nobody gave a score for */
-.cam-head .view-tabs { justify-self: end; }
+.cam-head .game-tabs { justify-self: end; }
 
 /* ---- the video stage ---- */
 .cam { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
@@ -128,7 +128,7 @@ main.cam-page { max-width: none; height: 100vh; min-height: 640px; padding: 12px
 }
 @media (max-width: 700px) {
   .cam-head { grid-template-columns: minmax(0, 1fr); }
-  .cam-head .view-tabs { justify-self: start; }
+  .cam-head .game-tabs { justify-self: start; }
   .cam-title-row { flex-direction: column; gap: 2px; }
   .cam-title-row .subtitle-small { white-space: normal; }
 }
@@ -142,8 +142,8 @@ main.cam-page { max-width: none; height: 100vh; min-height: 640px; padding: 12px
     <div class="cam-title">
       <a href="home.html" class="back-link" id="back-link">← Game</a>
       <div class="cam-title-row">
-        <h1 class="title cam-h1">Review queue</h1>
-        <div class="subtitle-small" id="cam-line">Camera · Accept, or Fix opens capture</div>
+        <h1 class="title cam-h1">Shot Review</h1>
+        <div class="subtitle-small" id="cam-line">Shot Review · Accept, or Fix opens Tags</div>
       </div>
     </div>
     <div class="head-score" id="head-score" title="The score of this game">
@@ -151,11 +151,8 @@ main.cam-page { max-width: none; height: 100vh; min-height: 640px; padding: 12px
       <div class="points"><span id="score-us"></span><span class="dash">–</span><span id="score-them"></span></div>
       <div class="side"><span class="name" id="score-them-name">Opponent</span><span class="sub" id="score-them-sub"></span></div>
     </div>
-    <nav class="view-tabs" id="view-tabs" aria-label="Views of this game">
-      <a class="on" id="tab-review" href="camera.html" aria-current="page">Review</a>
-      <a id="tab-capture" href="tag.html" title="Shot tagging: tag shots by hand on the video">Capture</a>
-      <a id="link-stats" href="stats.html" title="The stats of this game">Stats</a>
-    </nav>
+    <!-- The five tabs of a game (app.js gameTabs); this is Shot Review (it was Camera). -->
+    <nav class="game-tabs" id="game-tabs" aria-label="The five tabs of this game"></nav>
   </div>
 
   <section class="card" id="not-ready" hidden>
@@ -195,7 +192,7 @@ main.cam-page { max-width: none; height: 100vh; min-height: 640px; padding: 12px
           <span><span class="kbd">,</span> <span class="kbd">.</span> one frame</span>
           <span><span class="kbd">P</span> <span class="kbd">N</span> previous/next shot</span>
           <span><span class="kbd">A</span> accept</span>
-          <span><span class="kbd">F</span> fix opens capture</span>
+          <span><span class="kbd">F</span> fix opens Tags</span>
           <span><span class="kbd">R</span> reject</span>
         </div>
       </div>
@@ -219,7 +216,7 @@ main.cam-page { max-width: none; height: 100vh; min-height: 640px; padding: 12px
           <div class="seg" id="ed-period"></div>
         </div>
       </div>
-      <div class="q-hint"><b>Fix opens capture</b> → shot tagging at this moment, for the shot spot and the jersey, then it comes back here. Same for + Made and + Miss.</div>
+      <div class="q-hint"><b>Fix opens Tags</b> → shot tagging at this moment, for the shot spot and the jersey, then it comes back here. Same for + Made and + Miss.</div>
       <div class="q-add">
         <button class="btn btn-green" type="button" id="add-made">+ Made</button>
         <button class="btn btn-outline" type="button" id="add-miss">+ Miss</button>
