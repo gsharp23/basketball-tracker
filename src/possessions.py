@@ -197,6 +197,53 @@ def add_possession(video, start, end, team, offense="", defense="", points=None,
     return record
 
 
+# ---------------------------------------------------------------- possessions started for the coach
+
+AUTO_MIN_S = 1.0       # a team holding the ball for less than this is a loose ball, not a possession
+AUTO_JOIN_S = 8.0      # one team's holds with a loose ball of this long or less between them are one possession
+
+
+def auto_starts(holds, fps, taken=(), min_s=AUTO_MIN_S, join_s=AUTO_JOIN_S):
+    """Possessions guessed from the ball track, for the coach to confirm on the Tags page. Nothing is saved here.
+
+    holds: ball_possessions.json's "holds" ({"team", "number", "start", "end"} in frames); taken: [(start_s, end_s)]
+    of the possessions already tagged, so a guess that starts inside one is left out. Each guess is
+    {"start_s", "end_s", "team", "numbers" (who held it, in order)}. A guess is a SUGGESTION: the page pre-fills the
+    possession form with it and only the coach's Save keeps it."""
+    fps = fps or 30
+    runs = []
+    for hold in sorted((h for h in holds if h.get("team")), key=lambda h: h["start"]):
+        start, end = hold["start"] / fps, hold["end"] / fps
+        last = runs[-1] if runs else None
+        if last and last["team"] == hold["team"] and start - last["end_s"] <= join_s:
+            last["end_s"] = max(last["end_s"], end)
+        else:
+            last = {"start_s": start, "end_s": end, "team": hold["team"], "numbers": []}
+            runs.append(last)
+        number = hold.get("number")
+        if number is not None and str(number) not in last["numbers"]:
+            last["numbers"].append(str(number))
+    found = []
+    for run in runs:
+        if run["end_s"] - run["start_s"] < min_s:
+            continue
+        if any(begin - 1.0 <= run["start_s"] <= finish for begin, finish in taken):
+            continue
+        found.append({"start_s": round(run["start_s"], 1), "end_s": round(run["end_s"], 1),
+                      "team": run["team"], "numbers": run["numbers"]})
+    return found
+
+
+def suggested_starts(video):
+    """auto_starts for one game, from its ball_possessions.json (worked out by the stats stage); [] before that."""
+    path = config.data_dir(video) / "ball_possessions.json"
+    if not path.exists():
+        return []
+    data = shots.read_json(path)
+    taken = [(p["start_s"], p["end_s"]) for p in load_possessions(video)["possessions"]]
+    return auto_starts(data.get("holds") or [], data.get("fps") or 30, taken)
+
+
 def find_possession(data, possession_id):
     for record in data["possessions"]:
         if record["id"] == possession_id:

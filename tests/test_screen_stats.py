@@ -1,9 +1,10 @@
-"""The Stats screen (web/stats.html, web/stats.js): one page, two views.
+"""Game Stats, the first tab of a game (web/stats.html, web/stats.js): one page, two views.
 
-The page head is one row: the title with the scope pills (This game / Season, and links to Team and Players), the
-score, and the view tabs Box score · Shot chart · Camera. Box score has the court, the roster, the box score table and
-the play-by-play; Shot chart has five shooting tiles, the filters as pills, the court and the clip panel with its
-playlist. The view is kept in the address (stats.html?game=<stem>&view=shots). Text and markup only: no browser.
+The page head: the title, the five game tabs, and the switch Box score · Shot chart, which swaps only the centre.
+Box score puts the score first, the roster numbers on the left (click one to see that player's shots) and the box
+score and play-by-play in the centre; Shot chart has five shooting tiles, the filters as pills, the court and the clip
+panel with its playlist. A draft banner shows while AI Review flags are open. The view is kept in the address
+(stats.html?game=<stem>&view=shots). Text and markup only: no browser.
 """
 import re
 from pathlib import Path
@@ -18,49 +19,42 @@ def ids(text):
     return set(re.findall(r'\bid="([^"]+)"', text))
 
 
-def test_the_page_head_has_the_scope_pills_the_score_and_the_view_tabs():
+def test_the_page_head_has_the_game_tabs_and_the_box_or_chart_switch():
     head = HTML.split('id="st-head"', 1)[1].split('id="st-sub"', 1)[0]
-    assert '<h1 class="title st-h1">Stats</h1>' in head
-    scope = head.split('id="f-scope"', 1)[1].split("</div>", 1)[0]
-    assert 'data-v="game"' in scope and ">This game</button>" in scope
-    assert 'data-v="season"' in scope and ">Season</button>" in scope
-    # Team and Players are links to pages that exist.
-    for page in re.findall(r'href="([a-z_]+\.html)', scope):
-        assert (WEB / page).exists(), page
-    assert 'id="link-team" href="teams.html?view=ours"' in scope and 'id="link-players" href="players.html"' in scope
-    assert 'class="head-score" id="st-score"' in head
+    assert '<h1 class="title st-h1">Game Stats</h1>' in head
+    assert 'id="game-tabs"' in head and "fillGameTabs(stem, 'stats')" in JS
     tabs = head.split('class="view-tabs" id="view-tabs"', 1)[1].split("</nav>", 1)[0]
-    assert re.findall(r">([^<>]+)</(?:button|a)>", tabs) == ["Box score", "Shot chart", "Camera"]
-    assert 'data-view="box"' in tabs and 'data-view="shots"' in tabs and 'id="tab-camera" href="camera.html"' in tabs
+    assert re.findall(r">([^<>]+)</(?:button|a)>", tabs) == ["Box score", "Shot chart"]
+    assert 'data-view="box"' in tabs and 'data-view="shots"' in tabs
+    assert 'id="f-scope"' not in HTML and "tab-camera" not in HTML       # the scope pills and the Camera tab are cut
 
 
-def test_the_pickers_the_season_page_link_and_the_notices_are_still_there():
+def test_the_picker_the_notices_and_the_draft_banner():
     sub = HTML.split('id="st-sub"', 1)[1].split('id="st-early"', 1)[0]
-    assert 'id="game-pick"' in sub and 'href="season.html">Season page</a>' in sub and 'id="st-line"' in sub
-    assert "seasonSelect(choices, scope.season, { id: 'stats-season-pick' })" in JS
+    assert 'id="game-pick"' in sub and 'id="st-line"' in sub and 'id="st-score"' in sub
     assert '<div class="callout" id="st-early" hidden>' in HTML          # the amber Early stats notice
     assert 'id="st-empty"' in HTML and 'id="st-empty-text"' in HTML and 'id="st-season"' in HTML
+    # the gate: open AI Review flags make the numbers a draft, with a link to resolve them
+    assert 'id="st-draft" hidden' in HTML and "'/api/ai-review/' + encodeURIComponent(stem)" in JS.replace("enc(stem)", "encodeURIComponent(stem)")
+    assert "Resolve them in AI Review" in JS
 
 
 def test_both_views_are_in_the_page_and_the_view_is_kept_in_the_address():
-    # Box score: the court, the roster, the two box scores and the play-by-play.
-    for ident in ("st-main", "court-card", "court", "st-strip", "st-caption", "cap-words", "cap-camera", "st-legend", "st-note",
-                  "roster-card", "roster-title", "roster", "st-tables", "tabs", "tab-box", "tab-opp", "tab-pbp", "st-behind"):
+    # Box score: the score first, the roster numbers on the left, the box scores and the play-by-play in the centre.
+    box = HTML.split('id="gs-box"', 1)[1]
+    assert box.index('id="roster-card"') < box.index('id="gs-center"') < box.index('id="gs-big"') < box.index('id="st-tables"') < box.index('id="st-pbp"')
+    for ident in ("roster-team", "roster", "tabs", "tab-box", "tab-opp", "st-behind"):
         assert ident in ids(HTML), ident
-    assert ">Open clip in Camera</a>" in HTML
-    # Shot chart: the tiles, the filters and the clip panel.
-    for ident in ("st-tiles", "st-filters", "clip-panel", "panel-video", "clip-head", "clip-fix", "clip-open", "pl-title",
-                  "playlist", "pl-prev", "pl-next", "pl-count"):
+    assert "showPlayerShots(p.number)" in JS                              # a roster number opens that player's shots
+    # Shot chart: the tiles, the filters, the court and the clip panel.
+    for ident in ("st-main", "court-card", "court", "st-tiles", "st-filters", "clip-panel", "panel-video", "clip-head", "clip-fix",
+                  "clip-open", "pl-title", "playlist", "pl-prev", "pl-next", "pl-count"):
         assert ident in ids(HTML), ident
     assert "urlParam('view') === 'shots' ? 'shots' : 'box'" in JS
-    assert "view: view" in JS and "scope: 'season'" in JS and "history.replaceState" in JS
-    # The older address of the season totals still opens them.
-    assert "urlParam('scope') === 'season' || urlParam('view') === 'season'" in JS
-    # One layout function decides which parts show.
-    for ident in ("st-tiles", "st-filters", "st-main", "st-tables", "st-season", "roster-card", "clip-panel"):
+    assert "history.replaceState" in JS
+    # One layout function swaps the centre.
+    for ident in ("gs-box", "st-main", "st-tiles", "st-filters", "st-season"):
         assert "byId('" + ident + "').hidden" in JS, ident
-    # Camera is one game's video: left out in the season scope.
-    assert "byId('tab-camera').hidden = season || !stem" in JS
 
 
 def test_the_five_tiles_are_counted_from_the_filtered_shots():
@@ -92,13 +86,13 @@ def test_the_court_says_what_it_shows_and_what_to_do_when_it_is_empty():
     assert "'Half court'" in JS and "plural(fg.length, 'field-goal attempt')" in JS
     assert "'Made'" in JS and "'Missed (X)'" in JS and "Zone view shades the court by FG%" in JS
     assert 'id="court-empty"' in HTML
-    assert "'No shots tagged yet'" in JS and "'Review shots on Camera'" in JS and "withParams('camera.html', { game: stem })" in JS
+    assert "'No shots tagged yet'" in JS and "'Review shots in Shot Review'" in JS and "withParams('camera.html', { game: stem })" in JS
     assert "'No shot matches'" in JS and "'Clear the filters'" in JS
 
 
 def test_the_clip_panel_links_and_the_playlist():
-    # Fix spot / # opens shot tagging at the shot; Open in Camera opens Camera at it (both take "shot" and "t").
-    assert ">Fix spot / #</a>" in HTML and ">Open in Camera</a>" in HTML
+    # Fix spot / # opens Tags at the shot; Open in Shot Review opens Shot Review at it (both take "shot" and "t").
+    assert ">Fix spot / #</a>" in HTML and ">Open in Shot Review</a>" in HTML
     assert "withParams('tag.html', { game: stemOf(row), shot: String(row.id), t: shotAt(row).toFixed(2) })" in JS
     assert "withParams('camera.html', { game: stemOf(row), shot: String(row.id), t: at.toFixed(2) })" in JS
     for page, words in (("tag.js", ("urlParam('t')", "urlParam('shot')")), ("camera.js", ("urlParam('t')", "urlParam('shot')"))):

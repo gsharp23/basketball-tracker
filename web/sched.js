@@ -1,5 +1,5 @@
-/* The Home schedule's rows: one game of GET /api/pipeline as a table row (date, opponent, home or away, the result
-   (click to type the score), the progress in words, the video pill, the detector model, the jump to its current step),
+/* The Games schedule's rows: one game of GET /api/pipeline as a table row (date, opponent, home or away, the result
+   (click to type the score), the progress in words, the video pill, the jump; the detector model is a badge under the game to its current step),
    and the live refresh of the video pills from GET /api/pipeline/downloads while a download is going.
    The page calls Sched.watchDownloads(reply, reloadPage) after drawing; it polls every 2 seconds while anything is
    downloading, redraws the pills in place and reloads the page's data once a download is done. */
@@ -75,14 +75,24 @@ function progressCell(game) {
     el('span', { class: 'progress-under' }, [dotsOf(game), el('span', {}, step)])]);
 }
 
-// The Model cell: the detector version that processed the game ("V6"), "Unknown" when the game was processed before
-// versions were written down, a dash when it has not been processed.
-function modelCell(game) {
+// The model badge under each game: the detector version that processed it ("V6"), "Unknown" when the game was
+// processed before versions were written down, nothing when it has not been processed. The newest version on the
+// list is red, older ones blue (Sched.newestModel, set by modelsOf).
+function modelPill(game) {
   const model = game.model || {};
-  if (!model.label) return el('td', { class: 'model-cell muted', title: 'Not processed yet' }, '—');
-  if (!model.known) return el('td', { class: 'model-cell muted', title: 'Processed before the tracker wrote the detector version down' }, 'Unknown');
-  return el('td', { class: 'model-cell' }, el('span', { class: 'chip chip-dark' }, model.label));
+  if (!model.label) return null;
+  if (!model.known) return el('span', { class: 'model-pill', title: 'Processed before the tracker wrote the detector version down' }, 'Unknown');
+  const newest = model.label === Sched.newestModel;
+  return el('span', { class: 'model-pill ' + (newest ? 'v-newest' : 'v-older'), title: 'Found by detector ' + model.label }, model.label);
 }
+
+// Note the newest model version among the games (V8 over V6), so its badge stands out.
+function modelsOf(games) {
+  const numbers = games.map(function (game) { return game.model && game.model.known ? Number(String(game.model.label).replace(/\D/g, '')) : 0; });
+  const top = Math.max.apply(null, [0].concat(numbers.filter(function (n) { return n > 0; })));
+  Sched.newestModel = top ? 'V' + top : null;
+}
+Sched.modelsOf = modelsOf;
 
 // The Result cell: click it to type the final score in place. Saving goes to the game (PUT /api/games/<stem>/info)
 // or, for a game with no video yet, to its line on the schedule (PUT /api/seasons/<id>/schedule/<fixture>); the
@@ -131,13 +141,14 @@ function resultCell(game) {
   return cell;
 }
 
-// One row of the schedule. compact=true (Home) leaves the season name out, except when every season is listed.
+// One row of the schedule. compact=true (one season listed) leaves the season name out, except when every season is listed.
 // A video that is not a game yet (game.unattached) says so and carries "Add this game".
 function schedRow(game, compact) {
   const stem = game.stem || game.pending_stem;
   const loose = game.unattached;
   const name = loose ? loose.file || stem : game.opponent || game.title || stem;
-  const opponent = game.stem ? el('a', { href: 'game.html?game=' + encodeURIComponent(game.stem) }, name) : el('span', {}, name);
+  // A finished game opens on Game Stats (its first tab); one still in the pipeline opens on its Pipeline tab.
+  const opponent = game.stem ? el('a', { href: (game.done ? 'stats.html' : 'game.html') + '?game=' + encodeURIComponent(game.stem) }, name) : el('span', {}, name);
   const under = [];
   if (loose) {
     under.push('New video · not on the schedule yet');
@@ -156,12 +167,11 @@ function schedRow(game, compact) {
     : nextCell(game);
   return el('tr', { id: 'sched-' + stem, 'data-stem': stem, class: [game.pending_stem ? 'pending' : '', loose ? 'loose' : ''].filter(Boolean).join(' ') || null }, [
     el('td', { class: 'date-cell' + (game.date_is_guess ? ' muted' : '') }, date),
-    el('td', { class: 'opp' }, [opponent, under.length ? el('span', { class: 'small muted' }, under.join(' · ')) : null]),
+    el('td', { class: 'opp' }, [opponent, under.length ? el('span', { class: 'small muted' }, under.join(' · ')) : null, modelPill(game)]),
     el('td', {}, homeWords(game)),
     resultCell(game),
     progressCell(game),
     el('td', { class: 'video-cell' }, videoPill(game.video)),
-    modelCell(game),
     next]);
 }
 

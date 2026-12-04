@@ -102,7 +102,7 @@ def test_a_game_added_without_a_video_waits_on_the_schedule(scratch, quiet_jobs)
     season_id = library.current_season_id()
     reply = api_pipeline.add({"opponent": "Opponent B", "date": "2026-11-20", "home": False, "season_id": season_id})
     assert reply["stem"] == "Opponent-B_2026-11-20" and reply["video"] is None and reply["download"]["state"] == "waiting"
-    assert reply["next"] == "home.html"
+    assert reply["next"] == "games.html"
     home = pipeline.home()
     pending = next(g for g in home["games"] if g["pending_stem"] == "Opponent-B_2026-11-20")
     assert pending["stem"] is None and pending["status_label"] == "Waiting on video" and pending["home"] is False

@@ -2,14 +2,60 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Home · Hoops Tracker</title>
-<!-- The old Games screen (the full schedule). Home lists every game now, so this address opens Home; the old
-     "add" and "edit" addresses open Settings > Add a game, as before. -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Games · Hoops Tracker</title>
+<!-- The old "add" and "edit" addresses of this screen open Settings > Add a game, as before. -->
 <script>
-  var toSettings = location.hash === '#add' || location.hash === '#edit';
-  location.replace(toSettings ? 'settings.html' + location.search + '#add-game' : 'home.html' + location.search);
+  if (location.hash === '#add' || location.hash === '#edit') location.replace('settings.html' + location.search + '#add-game');
 </script>
-<noscript><meta http-equiv="refresh" content="0; url=home.html"></noscript>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700;800&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
 </head>
-<body><a href="home.html">Home</a></body>
+<body class="area-games">
+<div class="train-shell">
+  <aside class="side-bar" id="side-bar"></aside>
+  <main class="train-main">
+    <div class="page-head middle">
+      <div class="head-text">
+        <h1 class="title title-small">Games</h1>
+        <div class="subtitle" id="games-line">Every game in date order</div>
+      </div>
+      <div class="head-side">
+        <a class="btn btn-outline btn-sm" href="settings.html#add-game">+ Add a game</a>
+      </div>
+    </div>
+
+    <!-- Every game of the chosen season (or of every season, "All videos") in one list, earliest first: date, the game
+         with the detector model under it (V6, V8 or Unknown), home or away, the result (click it to type the score),
+         the progress in words, the video and the jump. A video that is not a game yet has its own row with
+         "Add this game". Clicking a game opens its five tabs. -->
+    <section class="card" id="schedule-card">
+      <div class="card-head middle sched-head">
+        <h2 class="card-title">Schedule</h2>
+        <span class="sched-season" id="sched-season"></span>
+        <div class="sched-dates" id="sched-dates">
+          <label for="date-from">From</label><input type="date" id="date-from" aria-label="Show games from this date">
+          <label for="date-to">To</label><input type="date" id="date-to" aria-label="Show games up to this date">
+          <button class="btn btn-outline btn-sm" type="button" id="date-clear">Clear dates</button>
+        </div>
+      </div>
+      <div class="callout callout-yellow small" id="new-hidden" hidden style="margin: 0 0 10px"></div>
+      <!-- Shown when the clips folder was last looked at more than 2 minutes ago (the drive may be asleep). -->
+      <div class="small muted" id="clips-checked" hidden style="margin: -4px 0 8px"></div>
+      <div class="table-wrap">
+        <table class="table sched-table" id="schedule">
+          <thead><tr><th>Date</th><th>Game</th><th>Location</th><th>Result</th><th>Progress</th><th>Video</th><th>Next</th></tr></thead>
+          <tbody id="schedule-rows"><tr><td colspan="7" class="hint">Reading the games...</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="card foot-line" id="colab-line"></div>
+  </main>
+</div>
+<script src="app.js"></script>
+<script src="sched.js"></script>
+<script src="games.js"></script>
+</body>
 </html>

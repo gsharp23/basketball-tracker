@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game workflow · Hoops Tracker</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700;800&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="area-workflow">
+<div class="train-shell">
+  <aside class="side-bar" id="side-bar"></aside>
+  <!-- One step of the six (?step=1..6): the games waiting at that step, one full-width card each, with the button
+       that does the step. Full width, no side margins. -->
+  <main class="train-main wf-main">
+    <div class="wf-head">
+      <h1 class="title title-small">Game workflow <span class="wf-step" id="wf-step">Step 1</span></h1>
+      <div class="subtitle" id="wf-line">Reading the games...</div>
+    </div>
+    <nav class="wf-steps" id="wf-steps" aria-label="The six steps"></nav>
+    <div class="wf-cards" id="wf-cards"></div>
+  </main>
+</div>
+<script src="app.js"></script>
+<script src="sched.js"></script>
+<script src="workflow.js"></script>
+</body>
+</html>

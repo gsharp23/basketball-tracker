@@ -1,4 +1,4 @@
-/* Camera (pipeline step 5, Reviewed). The page head (title, the score, Review · Capture · Stats), the game video
+/* Shot Review (it was Camera; pipeline step 5, Reviewed). The page head (title, the score, the five game tabs), the game video
    with a playback bar (a track you click or drag with one dot per shot or suggestion, 5-second jumps, frame steps,
    previous/next shot, speed) and the review queue: the current shot or suggestion with Accept, Fix and Reject, the
    fix in place chips (made or miss, 2/3/FT, period), + Made / + Miss, then every shot and every waiting suggestion
@@ -57,21 +57,19 @@ function toReview() { return cam.review ? cam.review.counts.pending + (cam.revie
 /* ---- start ---- */
 
 async function start() {
-  if (!cam.stem) { notReady('Open a game first: Home › a game › Reviewed.'); return; }
+  if (!cam.stem) { notReady('Open a game first: Games › a game › Shot Review.'); return; }
   byId('back-link').href = 'game.html?game=' + enc(cam.stem);
-  byId('tab-review').href = withParams('camera.html', { game: cam.stem });
-  byId('tab-capture').href = withParams('tag.html', { game: cam.stem });
-  byId('link-stats').href = 'stats.html?game=' + enc(cam.stem);
+  fillGameTabs(cam.stem, 'review');
   drawScore();
   try {
     cam.setup = await api(tagBase() + '/setup');
   } catch (problem) {
-    notReady(problem.message + ' Camera review needs the game processed (step 3) first.');
+    notReady(problem.message + ' Shot Review needs the game processed (step 3) first.');
     return;
   }
   const info = cam.setup.info || {};
   byId('back-link').textContent = '← ' + (info.opponent ? 'vs ' + info.opponent : cam.stem);
-  const line = 'Camera · ' + (info.opponent || cam.stem) + (info.date ? ' · ' + info.date : '') + ' · Step 5 of 6 · Accept, or Fix opens capture';
+  const line = (info.opponent || cam.stem) + (info.date ? ' · ' + info.date : '') + ' · Step 5 of 6 · Accept, or Fix opens Tags';
   byId('cam-line').textContent = line;
   byId('cam-line').title = line;
   showPeriods();
@@ -373,7 +371,7 @@ function drawCard() {
     byId('q-what').textContent = sug.words;
     byId('q-sub').textContent = 'Model guess · ' + clock(sug.time_s) + ' · ' + (sug.kind !== 'shot' ? 'Accept confirms it.'
       : sug.made == null ? 'It could not tell if this one went in: press Made or Missed in the list.'
-      : 'Accept takes it as ' + (sug.made ? 'made' : 'missed') + '.') + ' Fix opens capture at this moment.';
+      : 'Accept takes it as ' + (sug.made ? 'made' : 'missed') + '.') + ' Fix opens Tags at this moment.';
     byId('q-fix-label').textContent = 'Fix in place, once it is accepted:';
     byId('caption').textContent = clock(sug.time_s) + ' · ' + sug.words;
     return;
@@ -466,9 +464,10 @@ byId('fix').addEventListener('click', fix);
 byId('reject').addEventListener('click', reject);
 byId('add-made').addEventListener('click', function () { location.href = tagLink({ made: '1' }); });
 byId('add-miss').addEventListener('click', function () { location.href = tagLink({ made: '0' }); });
-// Capture opens shot tagging where the video is now.
-byId('tab-capture').addEventListener('click', function () {
-  this.href = withParams('tag.html', { game: cam.stem, t: video.currentTime ? video.currentTime.toFixed(2) : null });
+// The Tags tab opens shot tagging where the video is now.
+byId('game-tabs').addEventListener('click', function (event) {
+  const link = event.target.closest('#gtab-tags');
+  if (link) link.href = withParams('tag.html', { game: cam.stem, t: video.currentTime ? video.currentTime.toFixed(2) : null });
 });
 
 /* ---- the models' suggestions (suggestions.py): accept as made or missed, or reject ---- */

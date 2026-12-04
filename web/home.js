@@ -1,203 +1,223 @@
-/* Home: the season at a glance, the game-to-stats pipeline and the schedule of every game.
-   Data: GET /api/pipeline?season=<id> (pipeline.home()); "all" is every game of every season ("All videos").
-   The schedule and the summary cards are the chosen season's (the dropdown on the schedule, the same choice as the
-   sidebar's picker); the strip and Next up stay on the game that needs the coach most, whatever its season.
-   The schedule is one flat list, earliest game first (the server's order: date, then time, undated last), narrowed
-   by the progress chips and the From/To dates. Its rows come from sched.js. */
+/* Home: the season. The Season dropdown, the 12-slot roster and the season's stats under it.
+   Data: GET /api/seasons/<id>/players (the roster, each player's season numbers, and the numbers the AI read that no
+   roster player explains) and GET /api/seasons/<id>/summary (the team's record and per-game numbers).
+   Saving the roster: PUT /api/seasons/<id> {roster: {name, players {number: name}, squads, merges}} — the team name,
+   squads and merges are sent back as they were, so editing numbers and names never loses them.
+   The schedule is on the Games page; the six game steps are under Home in the menu. */
 
 renderSidebar('home');
 
-let home = null;
+const SLOTS = 12;
+const home = { season: null, players: null, summary: null, picked: '', editing: false };
 
-function setCard(index, value, line, side) {
-  const card = byId('sum-cards').children[index];
-  card.querySelector('.sum-value').textContent = value;
-  card.querySelector('.sum-line').textContent = line || '';
-  const old = card.querySelector('.sum-side');
-  if (old) old.remove();
-  if (side) {
-    const row = el('div', { class: 'sum-row' }, [card.querySelector('.sum-value'), el('span', { class: 'sum-side' }, side)]);
-    card.insertBefore(row, card.querySelector('.sum-line'));
-  }
-}
-
-function showSummary(summary) {
-  const season = summary.season;
-  const all = home.season === ALL_VIDEOS;
-  const last = summary.last ? 'last: ' + summary.last.words + ' vs ' + summary.last.opponent : '';
-  // "All videos" lists every season, but a record never adds two seasons together: the card stays on the current one.
-  setCard(0, season.record || '0–0', [(all ? 'Current season ' : '') + seasonName(season.name), plural(season.games, 'game'), last].filter(Boolean).join(' · '),
-          season.margin_words ? el('span', { class: 'chip chip-green' }, season.margin_words) : null);
-  const points = season.points || { games: 0 };
-  if (points.games) {
-    const each = Math.round(10 * (points.for - points.against) / points.games) / 10;
-    setCard(1, points.for + '–' + points.against, (each > 0 ? '+' : '') + each + ' per game · ' + plural(points.games, 'game') + ' with a score');
-  } else {
-    setCard(1, '—', 'No final score typed yet. Click a Result in the schedule to type one.');
-  }
-  const count = summary.pipeline.count;
-  const game = home.current_game;
-  setCard(2, String(count), count ? plural(count, 'game') + ' not finished · ' + summary.pipeline.words : 'Nothing waiting',
-          game && !game.done ? el('a', { class: 'btn btn-outline btn-sm', href: game.next.url }, game.next.button) : null);
-  const coming = home.games.filter(function (g) { return g.video.active; });
-  const loose = home.games.filter(function (g) { return g.unattached; }).length + (home.new_hidden || 0);
-  if (coming.length) {
-    setCard(3, String(coming.length), (coming[0].opponent || coming[0].title) + ' · ' + Math.round(coming[0].video.percent || 0) + '%');
-  } else {
-    setCard(3, loose ? String(loose) : '0', loose ? plural(loose, 'new video') + ' not on the schedule yet' : 'Nothing downloading');
-  }
-}
-
-function showStrip(game) {
-  const strip = byId('pipe-strip');
-  byId('strip-title').textContent = game ? 'Pipeline · ' + (game.opponent || game.title) + (game.date_words ? ' · ' + game.date_words : '') : 'Pipeline';
-  if (!game) {
-    strip.replaceChildren(el('li', { class: 'hint', style: 'grid-column: 1 / -1' }, 'No game yet. Add one in Settings: its video is fetched by itself.'));
-    return;
-  }
-  strip.replaceChildren.apply(strip, game.steps.map(function (step) {
-    const words = step.state === 'done' ? 'Done' : step.state === 'current' ? 'Current' : 'Not started';
-    const head = el('div', { class: 'pipe-state' }, [
-      el('span', { class: 'pipe-no' }, step.state === 'done' ? icon('check', 13) : String(step.number)), words]);
-    const body = [head, el('div', { class: 'pipe-label' }, step.label), el('div', { class: 'pipe-detail' }, step.detail)];
-    const tag = step.state === 'todo' ? 'li' : 'a';
-    const node = el(tag, { class: 'pipe-step ' + step.state, href: tag === 'a' ? step.url : null }, body);
-    return tag === 'a' ? el('li', { style: 'display: contents' }, node) : node;
-  }));
-}
-
-function showNextUp(next, game) {
-  const card = byId('next-up');
-  card.querySelector('.next-title').textContent = next.title;
-  card.querySelector('.next-words').textContent = next.words || '';
-  const side = card.querySelector('.next-side');
-  side.replaceChildren();
-  if (game && game.stem) side.appendChild(el('a', { class: 'btn btn-outline', href: withParams('settings.html', { game: game.stem }) + '#add-game' }, 'Edit details'));
-  if (game && game.video.state === 'failed' && game.current === 1) {
-    side.appendChild(el('button', { class: 'btn btn-red btn-big', type: 'button', onclick: function () { retryDownload(game, this); } }, 'Try again'));
-  } else if (next.url) {
-    side.appendChild(el('a', { class: 'btn btn-red btn-big', href: next.url }, next.button));
-  }
-}
-
-// What narrows the list: one progress chip ('all' or the stage in words) and the From/To dates (empty = every date).
-const shown = { stage: 'all', from: '', to: '' };
-
-function passes(game) {
-  if (shown.stage !== 'all' && (game.progress_words || game.status_label) !== shown.stage) return false;
-  if ((shown.from || shown.to) && !game.date) return false;       // a game with no date cannot be inside a date range
-  if (shown.from && game.date < shown.from) return false;
-  if (shown.to && game.date > shown.to) return false;
-  return true;
-}
-
-// The chips: "All 26" and one per stage that some game is at, in pipeline order, each with its count.
-const STAGE_ORDER = ['Scheduled', 'Waiting on video', 'Downloading', 'Download failed', 'Needs court', 'Ready for Colab', 'In Colab',
-                     'Colab stopped', 'Check detections', 'Needs review', 'Stats pending', 'Stats ready'];
-
-function showFilters(games) {
-  const counts = {};
-  games.forEach(function (game) { const words = game.progress_words || game.status_label; counts[words] = (counts[words] || 0) + 1; });
-  if (shown.stage !== 'all' && !counts[shown.stage]) shown.stage = 'all';
-  const stages = Object.keys(counts).sort(function (a, b) { return (STAGE_ORDER.indexOf(a) + 100) % 100 - (STAGE_ORDER.indexOf(b) + 100) % 100; });
-  const chips = [['all', 'All', games.length]].concat(stages.map(function (stage) { return [stage, stage, counts[stage]]; }));
-  const holder = byId('sched-filters');
-  holder.replaceChildren.apply(holder, chips.map(function (chip) {
-    return el('button', { type: 'button', class: 'filter-chip' + (shown.stage === chip[0] ? ' on' : ''), 'aria-pressed': shown.stage === chip[0] ? 'true' : 'false',
-                          onclick: function () { shown.stage = chip[0]; showFilters(home.games); showSchedule(home.games); } }, chip[1] + ' ' + chip[2]);
-  }));
-}
-
-function showSchedule(games) {
-  const body = byId('schedule-rows');
-  body.replaceChildren();
-  if (!games.length && home.games_total) {
-    body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, 'No game in this season. Pick another season above, or "All videos" for every game.')));
-    return;
-  }
-  if (!games.length) {
-    body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, ['No game yet. ', el('a', { href: 'settings.html#add-game' }, 'Add a game'), ' in Settings, or let the nightly download bring one.'])));
-    return;
-  }
-  // One flat list in the order the server gives: earliest date first, the time breaks a tie, undated games last.
-  const rows = games.filter(passes);
-  if (!rows.length) {
-    body.appendChild(el('tr', {}, el('td', { colspan: 8, class: 'hint' }, 'No game matches the progress and dates chosen above. Press "Clear dates" or the "All" chip.')));
-    return;
-  }
-  const compact = home.season !== ALL_VIDEOS;       // every season listed: each row says its season
-  rows.forEach(function (game) { body.appendChild(schedRow(game, compact)); });
-}
-
-// The From/To dates: empty means every date of the season. "Clear dates" empties both.
-function wireDates() {
-  const from = byId('date-from'), to = byId('date-to');
-  function changed() {
-    shown.from = from.value;
-    shown.to = to.value;
-    if (shown.from && shown.to && shown.from > shown.to) toast('"From" is after "To", so no game can match.', 'bad');
-    if (home) showSchedule(home.games);
-  }
-  from.addEventListener('change', changed);
-  to.addEventListener('change', changed);
-  byId('date-clear').addEventListener('click', function () { from.value = ''; to.value = ''; changed(); });
-}
-wireDates();
-
-// Videos that are not a game yet belong to no season, so a season's list leaves them out; this line says they exist.
-function showNewHidden(count) {
-  const line = byId('new-hidden');
-  line.hidden = !count;
-  if (!count) { line.replaceChildren(); return; }
-  line.replaceChildren(plural(count, 'new video') + (count === 1 ? ' is' : ' are') + ' not on the schedule yet. ',
-    el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: function () { pickSeason(ALL_VIDEOS); } }, 'Show all videos'));
-}
-
-function showColab(line) {
-  const holder = byId('colab-line');
-  holder.replaceChildren(el('span', { class: 'dot dot-' + (line.kind === 'green' ? 'green' : line.kind === 'red' ? 'red' : line.kind === 'blue' ? 'yellow' : 'grey') }),
-                         el('span', {}, [el('b', {}, 'Colab: '), line.words]),
-                         line.url ? el('a', { class: 'push', href: line.url, style: 'font-weight: 700' }, line.button + ' →') : null);
-}
-
-// The season dropdown on the schedule card (made once; pickSeason keeps it and the sidebar's picker the same).
+// The Season dropdown in the page head (the same choice as the sidebar's picker). Home is about one season, so
+// "All videos" is not offered here: pickedSeason(false) gives the current season instead.
 async function showSeasonPick(season) {
-  const holder = byId('sched-season');
-  if (!holder || holder.dataset.done) return;
+  const holder = byId('home-season');
+  if (holder.dataset.done) return;
   holder.dataset.done = '1';
-  holder.replaceChildren(seasonSelect(await seasonChoices(), season, { id: 'home-season-pick' }));
+  const select = seasonSelect(await seasonChoices(), season, { id: 'home-season-pick' });
+  Array.from(select.options).forEach(function (option) { if (option.value === ALL_VIDEOS) option.remove(); });
+  holder.replaceChildren(el('label', { class: 'visually-hidden', for: 'home-season-pick' }, 'Season'), select);
 }
 
-onSeasonPicked(function () { load().catch(function (problem) { toast(problem.message, 'bad'); }); });
+function rosterNumbers() {
+  return Object.keys(home.players.roster.players || {}).sort(function (a, b) { return Number(a) - Number(b); });
+}
 
-// "Clips folder last checked 3 min ago": Home never reads the clips drive itself; Refresh is in Settings > Add a game.
-function showClipsChecked(checked) {
-  const line = byId('clips-checked');
-  if (!checked || !checked.stale) { line.hidden = true; return; }
-  line.replaceChildren(checked.words + ' · ', el('a', { href: 'settings.html#add-game', title: 'Read the clips folder again (the Refresh button in Settings > Add a game)' }, 'Refresh'));
-  line.hidden = false;
+function statsOf(number) {
+  return (home.players.players || []).find(function (player) { return player.number === number; }) || null;
+}
+
+// ---- the roster: view (click a player) and edit (type numbers and names) ----
+
+function viewSlot(number) {
+  const name = home.players.roster.players[number];
+  const squad = (home.players.roster.squads || {})[number];
+  const stats = statsOf(number);
+  const line = stats && stats.games ? (stats.points_per_game === null ? '—' : stats.points_per_game) + ' pts a game · ' + plural(stats.games, 'game') : 'No games yet';
+  return el('button', { type: 'button', class: 'roster-slot' + (home.picked === number ? ' on' : ''), 'aria-pressed': home.picked === number ? 'true' : 'false',
+                        title: 'Show ' + (name || 'number ' + number) + '\'s season numbers', onclick: function () { pickPlayer(number); } }, [
+    el('span', { class: 'roster-no' }, '#' + number),
+    el('span', { class: 'roster-name' }, name || el('span', { class: 'muted' }, 'No name')),
+    el('span', { class: 'roster-line' }, [line, squad && squad !== 'both' ? el('span', { class: 'chip chip-sm ' + (squad === 'red' ? 'chip-red' : 'chip-dark') }, squad === 'red' ? 'Red' : 'Black') : null])]);
+}
+
+function emptySlot() {
+  return el('div', { class: 'roster-slot empty' }, [el('span', { class: 'roster-no' }, '#'), el('span', { class: 'roster-name muted' }, 'Empty slot')]);
+}
+
+function editSlot(number, name) {
+  return el('div', { class: 'roster-slot editing' }, [
+    el('input', { class: 'roster-no-input', type: 'text', inputmode: 'numeric', maxlength: 3, placeholder: '#', value: number || '', 'aria-label': 'Jersey number' }),
+    el('input', { class: 'roster-name-input', type: 'text', maxlength: 40, placeholder: 'Name', value: name || '', 'aria-label': 'Player name' })]);
+}
+
+function showRoster() {
+  const grid = byId('roster-grid');
+  const numbers = rosterNumbers();
+  const slots = Math.max(SLOTS, numbers.length + (home.editing ? 2 : 0));
+  byId('roster-count').textContent = numbers.length + ' of ' + Math.max(SLOTS, numbers.length) + ' slots';
+  const cells = [];
+  for (let i = 0; i < slots; i++) {
+    const number = numbers[i];
+    if (home.editing) cells.push(editSlot(number, number ? home.players.roster.players[number] : ''));
+    else cells.push(number ? viewSlot(number) : emptySlot());
+  }
+  grid.replaceChildren.apply(grid, cells);
+  byId('roster-edit').hidden = home.editing;
+  byId('roster-save').hidden = byId('roster-cancel').hidden = !home.editing;
+  if (home.editing) { const first = grid.querySelector('input'); if (first) first.focus(); }
+}
+
+// The numbers the AI read that no roster player explains: "#23 · 2 games". The coach adds them to the roster
+// (or ignores them); merging a misread number into a player stays on the Players page.
+function showFlags() {
+  const flags = (home.players.unmatched || []).filter(function (player) { return player.games; });
+  const box = byId('roster-flags');
+  box.hidden = !flags.length;
+  if (!flags.length) { box.replaceChildren(); return; }
+  box.replaceChildren(el('b', {}, plural(flags.length, 'number') + ' the AI read ' + (flags.length === 1 ? 'is' : 'are') + ' not on the roster: '),
+    flags.map(function (player) { return '#' + player.number + ' (' + plural(player.games, 'game') + ')'; }).join(', ') + '. ',
+    'Add them in Edit roster, or ', el('a', { href: withParams('players.html', { season: home.season }) }, 'match them to a player'), '.');
+}
+
+function readRoster() {
+  const players = {};
+  const problems = [];
+  byId('roster-grid').querySelectorAll('.roster-slot.editing').forEach(function (slot) {
+    const number = slot.querySelector('.roster-no-input').value.trim().replace(/^#/, '');
+    const name = slot.querySelector('.roster-name-input').value.trim();
+    if (!number && !name) return;
+    if (!/^\d{1,3}$/.test(number)) { problems.push(name ? name + ' needs a jersey number (digits only).' : '"' + number + '" is not a jersey number.'); return; }
+    if (players[number] !== undefined) { problems.push('Number ' + number + ' is listed twice.'); return; }
+    players[number] = name;
+  });
+  return { players: players, problem: problems[0] || '' };
+}
+
+async function saveRoster() {
+  const read = readRoster();
+  if (read.problem) { toast(read.problem, 'bad'); return; }
+  const old = home.players.roster;
+  const roster = { name: old.name || '', players: read.players, squads: old.squads || {}, merges: old.merges || {} };
+  const button = byId('roster-save');
+  button.disabled = true;
+  const saved = await tryToast(function () { return putJSON('/api/seasons/' + encodeURIComponent(home.season), { roster: roster }); });
+  button.disabled = false;
+  if (!saved) return;
+  toast('Roster saved.', 'good');
+  home.editing = false;
+  await load();
+}
+
+byId('roster-edit').addEventListener('click', function () { home.editing = true; showRoster(); });
+byId('roster-cancel').addEventListener('click', function () { home.editing = false; showRoster(); });
+byId('roster-save').addEventListener('click', saveRoster);
+byId('roster-grid').addEventListener('keydown', function (event) {
+  if (!home.editing) return;
+  if (event.key === 'Enter') saveRoster();
+  if (event.key === 'Escape') { home.editing = false; showRoster(); }
+});
+
+// ---- the season's stats: the team tiles, then the picked player (or every player) ----
+
+function tile(label, value, line) {
+  return el('div', { class: 'team-tile' }, [el('div', { class: 'eyebrow' }, label), el('div', { class: 'team-value' }, value), line ? el('div', { class: 'small muted' }, line) : null]);
+}
+
+function showTeam() {
+  const s = home.summary;
+  const holder = byId('team-tiles');
+  if (!s) { holder.replaceChildren(el('div', { class: 'hint' }, 'No season numbers yet.')); return; }
+  const shooting = function (pair) { return pair && pair.tried ? fmtPct(pair.pct) : '—'; };
+  holder.replaceChildren(
+    tile('Record', s.record && s.record.text ? s.record.text : '—', plural(s.points_by_game ? s.points_by_game.length : 0, 'game') + ' with a score'),
+    tile('Points a game', s.points_per_game === null || s.points_per_game === undefined ? '—' : String(s.points_per_game)),
+    tile('Allowed a game', s.allowed_per_game === null || s.allowed_per_game === undefined ? '—' : String(s.allowed_per_game)),
+    tile('Field goals', shooting(s.field_goals), s.field_goals && s.field_goals.tried ? fmtMadeTried(s.field_goals) : 'no shots tagged'),
+    tile('Threes', shooting(s.threes), s.threes && s.threes.tried ? fmtMadeTried(s.threes) : ''),
+    tile('Free throws', shooting(s.free_throws), s.free_throws && s.free_throws.tried ? fmtMadeTried(s.free_throws) : ''));
+  const drafts = (s.drafts || []).length;
+  byId('season-stats-note').textContent = plural(s.games_count || 0, 'game') + ' counted' +
+    (drafts ? ' · ' + plural(drafts, 'game') + ' left out until ' + (drafts === 1 ? 'its' : 'their') + ' AI Review flags are resolved' : '') +
+    (s.provisional ? ' · some shot spots are rough (stand-in court)' : '');
+}
+
+function pickPlayer(number) {
+  home.picked = home.picked === number ? '' : number;
+  showRoster();
+  showPlayer();
+}
+
+function shotLine(pair) { return pair && pair.tried ? fmtMadeTried(pair) + ' · ' + fmtPct(pair.pct) : '—'; }
+
+// One player's season, or the whole roster's in a table when nobody is picked.
+function showPlayer() {
+  const panel = byId('player-panel');
+  const players = (home.players.players || []).filter(function (p) { return !p.unmatched; })
+    .sort(function (a, b) { return Number(a.number) - Number(b.number); });
+  if (!home.picked) {
+    if (!players.length) { panel.replaceChildren(el('div', { class: 'hint' }, 'Type the roster above; each player\'s season shows here.')); return; }
+    const head = el('tr', {}, ['#', 'Player', 'Games', 'Points', 'Pts a game', 'Field goals', 'Threes', 'Free throws'].map(function (h) { return el('th', {}, h); }));
+    const rows = players.map(function (p) {
+      return el('tr', { class: 'clickable', onclick: function () { pickPlayer(p.number); } }, [
+        el('td', { class: 'strong' }, '#' + p.number), el('td', {}, p.name || el('span', { class: 'muted' }, 'No name')),
+        el('td', {}, String(p.games)), el('td', {}, p.games ? String(p.points) : '—'),
+        el('td', {}, p.points_per_game === null || p.points_per_game === undefined ? '—' : String(p.points_per_game)),
+        el('td', {}, shotLine(p.field_goals)), el('td', {}, shotLine(p.threes)), el('td', {}, shotLine(p.free_throws))]);
+    });
+    panel.replaceChildren(el('div', { class: 'small muted', style: 'margin: 6px 0 8px' }, 'Every player this season. Click a player (here or on the roster) for theirs alone.'),
+                          el('div', { class: 'table-wrap' }, el('table', { class: 'table' }, [el('thead', {}, head), el('tbody', {}, rows)])));
+    return;
+  }
+  const p = statsOf(home.picked) || { number: home.picked, name: home.players.roster.players[home.picked], games: 0 };
+  const facts = [
+    ['Games', String(p.games || 0)], ['Points', p.games ? String(p.points) : '—'],
+    ['Points a game', p.points_per_game === null || p.points_per_game === undefined ? '—' : String(p.points_per_game)],
+    ['Field goals', shotLine(p.field_goals)], ['Threes', shotLine(p.threes)], ['Free throws', shotLine(p.free_throws)],
+    ['Distance a game', p.distance_per_game_ft ? fmtMiles(p.distance_per_game_ft) : '—']];
+  panel.replaceChildren(
+    el('div', { class: 'player-head' }, [el('span', { class: 'roster-no big' }, '#' + p.number), el('b', {}, p.name || 'No name'),
+      el('a', { class: 'btn btn-outline btn-sm push', href: withParams('player.html', { season: home.season, number: p.number }) }, 'Game by game'),
+      el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: function () { pickPlayer(home.picked); } }, 'Every player')]),
+    el('div', { class: 'team-tiles' }, facts.map(function (fact) { return tile(fact[0], fact[1]); })));
 }
 
 async function load() {
-  const season = await pickedSeason(true);
-  home = await api('/api/pipeline?season=' + encodeURIComponent(season));
+  let season = await pickedSeason(false);
+  // Home is a season's page: "No season" remembered from opening a game without one falls back to the current season
+  // (it stays only when asked for in the address, ?season=unassigned, or when there is no season at all).
+  if (season === 'unassigned' && urlParam('season') !== 'unassigned') {
+    const choices = await seasonChoices();
+    if (choices.current && choices.current !== 'unassigned') { season = choices.current; rememberSeason(season); }
+  }
+  home.season = season;
   showSeasonPick(season).catch(function () {});
-  const brand = await api('/api/branding').catch(function () { return {}; });
-  const who = [brand.school_name, brand.mascot].filter(Boolean).join(' ') || TEAM_WORDS;
-  byId('home-line').textContent = 'Game-to-stats pipeline · ' + who + (season === ALL_VIDEOS ? ' · All videos' : home.summary.season.name ? ' · Season ' + seasonName(home.summary.season.name) : '');
-  showSummary(home.summary);
-  showStrip(home.current_game);
-  showNextUp(home.next_up, home.current_game);
-  showNewHidden(home.new_hidden || 0);
-  showFilters(home.games);
-  showSchedule(home.games);
-  showColab(home.colab);
-  showClipsChecked(home.clips_checked);
-  Sched.watchDownloads(home, function () { load().catch(function () {}); });
+  const card = byId('roster-card');
+  if (season === 'unassigned') {
+    card.hidden = byId('season-stats').hidden = true;
+    byId('home-line').textContent = 'Games with no season have no roster. Pick a season above.';
+    return;
+  }
+  card.hidden = byId('season-stats').hidden = false;
+  const got = await Promise.all([api('/api/seasons/' + encodeURIComponent(season) + '/players'),
+                                 api('/api/seasons/' + encodeURIComponent(season) + '/summary').catch(function () { return null; }),
+                                 api('/api/branding').catch(function () { return {}; })]);
+  home.players = got[0];
+  home.summary = got[1];
+  if (home.picked && !home.players.roster.players[home.picked]) home.picked = '';
+  const who = [got[2].school_name, got[2].mascot].filter(Boolean).join(' ') || TEAM_WORDS;
+  byId('home-line').textContent = who + ' · Season ' + seasonName(home.players.season.name);
+  showRoster();
+  showFlags();
+  showTeam();
+  showPlayer();
 }
+
+onSeasonPicked(function () { home.picked = ''; home.editing = false; load().catch(function (problem) { toast(problem.message, 'bad'); }); });
 
 load().catch(function (problem) {
   toast(problem.message, 'bad');
-  byId('next-up').querySelector('.next-title').textContent = problem.message;
-  byId('schedule-rows').replaceChildren(el('tr', {}, el('td', { colspan: 8, class: 'callout callout-red' }, problem.message)));
+  byId('roster-grid').replaceChildren(el('div', { class: 'callout callout-red' }, problem.message));
 });

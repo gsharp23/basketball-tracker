@@ -57,7 +57,7 @@ def test_refresh_in_settings_links_the_clips(scratch, monkeypatch):
 
 def test_the_pages_wire_refresh_and_the_grey_line():
     assert "/api/pipeline/clips/refresh" in (WEB / "game_rows.js").read_text(encoding="utf-8")
-    home = (WEB / "home.js").read_text(encoding="utf-8")
-    assert "clips_checked" in home and "settings.html#add-game" in home
-    assert 'id="clips-checked"' in (WEB / "home.html").read_text(encoding="utf-8")
+    games = (WEB / "games.js").read_text(encoding="utf-8")
+    assert "clips_checked" in games and "settings.html#add-game" in games
+    assert 'id="clips-checked"' in (WEB / "games.html").read_text(encoding="utf-8")
     assert "link_new_videos" not in Path(pipeline.__file__).read_text(encoding="utf-8").split("def home(", 1)[1].split("def colab_line", 1)[0].split('"""', 2)[2]

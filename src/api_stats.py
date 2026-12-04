@@ -120,9 +120,9 @@ def tracked_parts(stem, who):
     if not review_kinds:
         words = ""
     elif confirmed >= len(review_kinds):
-        words = "AST, TO and STL confirmed on Camera"
+        words = "AST, TO and STL confirmed on Shot Review"
     else:
-        words = "AST, TO and STL from tracking until you confirm them on Camera"
+        words = "AST, TO and STL from tracking until you confirm them on Shot Review"
     return {"events": events, "counts": counts, "confirmed": confirmed, "words": words}
 
 

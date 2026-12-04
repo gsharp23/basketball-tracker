@@ -1,9 +1,10 @@
-"""The Game screen as the "Colab processing" mockup has it (2026-12-02).
+"""The Pipeline tab of a game (web/game.html), as the Game Flow Redesign has it (2026-12-04).
 
-The head carries the view tabs (Overview · Camera · Stats · Capture); under the six step cards sit the "what now"
-panel for the current step (a pill, a headline, three tiles, small buttons and the one red button) and the Colab
-check-in by stage. Everything the page had before is still there: these are text and markup checks of web/game.html,
-web/game.js and web/game_pipeline.js.
+The head carries the five game tabs (Game Stats · Pipeline · Shot Review · Tags · AI Review) with Pipeline lit;
+under the six step cards sit this game's model choice, the "what now" panel for the current step (a pill, a
+headline, three tiles, small buttons and the one red button) and the Colab check-in by stage, then the detections
+card, the processing card and the court steps. Processing only: the video, the live court, the score tiles and the
+players' cards moved to Game Stats. Text and markup checks of web/game.html, web/game.js and web/game_pipeline.js.
 """
 import re
 from pathlib import Path
@@ -19,23 +20,21 @@ def block(text, start, end):
     return text[text.index(start):text.index(end, text.index(start))]
 
 
-def test_the_head_has_the_four_view_tabs_and_overview_is_on():
-    tabs = block(HTML, '<nav class="view-tabs', "</nav>")
-    links = re.findall(r'<a href="([^"]+)" id="([^"]+)"([^>]*)>([^<]+)</a>', tabs)
-    assert [(href, ident, words) for href, ident, _, words in links] == [
-        ("game.html", "link-overview", "Overview"), ("camera.html", "link-camera", "Camera"),
-        ("stats.html", "link-stats", "Stats"), ("tag.html", "link-tag", "Capture")]
-    assert ['class="on"' in rest for _, _, rest, _ in links] == [True, False, False, False]
-    for page in ("camera.html", "stats.html", "tag.html"):
+def test_the_head_has_the_five_game_tabs_and_pipeline_is_on():
+    assert '<nav class="game-tabs head-side" id="game-tabs"' in HTML and "view-tabs" not in HTML
+    assert "fillGameTabs(current.name, 'pipeline');" in GAME_JS
+    app = (WEB / "app.js").read_text(encoding="utf-8")
+    tabs = re.search(r"const GAME_TABS = \[(.*?)\];", app, re.S).group(1)
+    assert re.findall(r"\['(\w+)', '([^']+)', '([\w.]+)'\]", tabs) == [
+        ("stats", "Game Stats", "stats.html"), ("pipeline", "Pipeline", "game.html"), ("review", "Shot Review", "camera.html"),
+        ("tags", "Tags", "tag.html"), ("ai", "AI Review", "review.html")]
+    for page in ("stats.html", "game.html", "camera.html", "tag.html", "review.html"):
         assert (WEB / page).is_file(), page
-    # game.js puts the game in every tab; Capture is the page "Tag shots and plays" opened
-    for ident, page in (("link-overview", "game.html"), ("link-camera", "camera.html"), ("link-stats", "stats.html"), ("link-tag", "tag.html")):
-        assert f"byId('{ident}').href = withParams('{page}', {{ game: current.name }});" in GAME_JS, ident
 
 
 def test_our_team_or_opponent_moved_under_the_facts_line_and_still_works():
     head = block(HTML, '<div class="page-head game-head">', "</nav>")
-    text, tabs = head[:head.index('<nav class="view-tabs')], head[head.index('<nav class="view-tabs'):]
+    text, tabs = head[:head.index('id="game-tabs"')], head[head.index('id="game-tabs"'):]
     assert 'id="link-ours"' in text and 'id="link-opponent"' in text and 'class="segment"' in text
     assert text.index('id="game-title"') < text.index('id="game-line"') < text.index('id="link-ours"')
     assert "link-ours" not in tabs and "link-opponent" not in tabs
@@ -44,11 +43,13 @@ def test_our_team_or_opponent_moved_under_the_facts_line_and_still_works():
 
 
 def test_the_order_of_the_page_steps_then_the_two_panels_then_what_was_there():
-    marks = ['id="game-strip"', 'id="now-panel"', 'id="checkin"', 'id="detections"', 'id="video"', 'id="live-court"',
-             'id="tiles"', 'id="players"', 'id="heat-court"', 'id="processing"', 'id="court"']
+    marks = ['id="game-strip"', 'id="model-card"', 'id="now-panel"', 'id="checkin"', 'id="detections"', 'id="processing"', 'id="court"']
     places = [HTML.index(mark) for mark in marks]
     assert places == sorted(places)
     assert block(HTML, 'id="now-grid"', 'id="detections"').count("</section>") == 2    # the two columns
+    # processing only: what Game Stats shows now is gone from this page
+    for gone in ('id="video"', 'id="live-court"', 'id="tiles"', 'id="players"', 'id="heat-court"'):
+        assert gone not in HTML, gone
 
 
 def test_the_what_now_panel_has_its_pill_headline_tiles_and_one_red_button():
@@ -100,20 +101,18 @@ def test_game_js_hands_over_what_it_read_instead_of_a_second_request():
 
 
 def test_every_id_the_scripts_ask_for_is_in_the_page():
-    made_in_js = {"trail", "dots"}                                    # drawn into the live court by game.js
-    wanted = set(re.findall(r"byId\('([\w-]+)'\)", GAME_JS + PIPE_JS)) - made_in_js
+    wanted = set(re.findall(r"byId\('([\w-]+)'\)", GAME_JS + PIPE_JS))
     for ident in sorted(wanted):
         assert f'id="{ident}"' in HTML, ident
-    # the forms and switches of the old head, the Step 4 card, the video and the cards below are all still there
+    # the forms and switches of the old head, the Step 4 card and the processing cards below are all still there
     for ident in ("back-link", "game-title", "game-line", "provisional", "score-form", "our-team", "opponent-form",
-                  "pipeline-where", "det-chip", "det-bar", "det-buttons", "det-score", "det-classes", "video", "play",
-                  "scrub", "timeline", "filter-made", "filter-presses", "live-court", "tile-fg", "players", "heat-court",
-                  "heat-tag", "processing", "checklist", "process-stop", "court", "court-steps", "court-colab", "court-unfold"):
+                  "pipeline-where", "det-chip", "det-bar", "det-buttons", "det-score", "det-classes", "model-pick",
+                  "processing", "checklist", "process-stop", "court", "court-steps", "court-colab", "court-unfold"):
         assert f'id="{ident}"' in HTML, ident
     assert HTML.index('src="app.js"') < HTML.index('src="game.js"') < HTML.index('src="game_pipeline.js"')
 
 
-def test_the_step_cards_keep_their_three_states_and_the_space_bar_still_plays():
+def test_the_step_cards_keep_their_three_states():
     assert "step.state === 'done' ? 'Done' : step.state === 'current' ? 'Current' : 'Not started'" in PIPE_JS
     assert "class: 'pipe-step ' + step.state" in PIPE_JS and "title: step.detail" in PIPE_JS
-    assert "event.key === ' '" in GAME_JS and "location.hash === '#detections'" in PIPE_JS
+    assert "location.hash === '#detections'" in PIPE_JS

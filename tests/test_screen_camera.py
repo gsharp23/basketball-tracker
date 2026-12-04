@@ -1,6 +1,6 @@
 """The Camera screen (web/camera.html, step 5 Reviewed) after the "06 Reviewed" restyle (2026-12-02).
 
-One row of page head (the title, the score of the game, Review · Capture · Stats), the video with the state and the
+One row of page head (the title, the score of the game, the five game tabs with Shot Review lit), the video with the state and the
 frame over it, a playback bar (a track with one dot per shot or suggestion, the buttons, the speed, the keys), and
 the review queue: the current shot or suggestion with Accept / Fix / Reject and the fix in place chips, + Made and
 + Miss, then every shot and every waiting suggestion in game order. Text checks only: the page is not opened here.
@@ -31,7 +31,7 @@ def test_every_id_the_script_asks_for_is_on_the_page():
 
 
 def test_the_ids_of_the_screen_before_the_restyle_are_all_still_there():
-    for name in ("site-header", "back-link", "cam-line", "link-stats", "not-ready", "not-ready-text", "cam", "stage", "video",
+    for name in ("site-header", "back-link", "cam-line", "not-ready", "not-ready-text", "cam", "stage", "video",
                  "boxes", "cam-state", "cam-frame", "caption", "track", "played", "marks", "head", "back5", "frame-back",
                  "play", "frame-fwd", "fwd5", "prev-shot", "next-shot", "speed", "clock", "q-count", "q-card", "q-eyebrow",
                  "q-what", "q-sub", "accept", "fix", "reject", "ed-made", "ed-kind", "ed-period", "add-made", "add-miss",
@@ -39,22 +39,18 @@ def test_the_ids_of_the_screen_before_the_restyle_are_all_still_there():
         assert 'id="%s"' % name in HTML, name
 
 
-def test_the_head_is_one_row_title_score_and_three_tabs():
+def test_the_head_is_one_row_title_score_and_the_five_game_tabs():
     head = block('id="cam-head"', 'id="not-ready"')
-    assert head.index('id="back-link"') < head.index("Review queue") < head.index('id="cam-line"')
-    assert head.index('id="cam-line"') < head.index('class="head-score"') < head.index('class="view-tabs"')
-    tabs = re.findall(r'<a ([^>]*)>([^<]+)</a>', head[head.index('class="view-tabs"'):])
-    assert [words for attrs, words in tabs] == ["Review", "Capture", "Stats"]
-    assert 'class="on"' in tabs[0][0] and 'href="camera.html"' in tabs[0][0] and 'aria-current="page"' in tabs[0][0]
-    assert 'href="tag.html"' in tabs[1][0] and 'class="on"' not in tabs[1][0]
-    assert 'href="stats.html"' in tabs[2][0] and 'class="on"' not in tabs[2][0]
+    assert head.index('id="back-link"') < head.index("Shot Review") < head.index('id="cam-line"')
+    assert head.index('id="cam-line"') < head.index('class="head-score"') < head.index('id="game-tabs"')
+    assert "Capture" not in MAIN and "view-tabs" not in head
+    assert "fillGameTabs(cam.stem,'review')" in JS.replace(" ", "")
 
 
 def test_the_tabs_and_the_back_link_carry_the_game():
     assert "byId('back-link').href = 'game.html?game=' + enc(cam.stem)" in JS
-    assert "byId('tab-review').href = withParams('camera.html', { game: cam.stem })" in JS
-    assert "byId('tab-capture').href = withParams('tag.html', { game: cam.stem })" in JS
-    assert "byId('link-stats').href = 'stats.html?game=' + enc(cam.stem)" in JS
+    # the Tags tab opens at the moment the video is at
+    assert "#gtab-tags" in JS and "video.currentTime" in JS
 
 
 def test_the_score_is_from_the_game_or_a_dash_never_a_number_in_the_page():
@@ -117,7 +113,7 @@ def test_one_dot_per_shot_or_suggestion_and_a_click_goes_there():
 def test_the_queue_panel_in_the_order_of_the_mockup():
     queue = MAIN[MAIN.index("<aside"):MAIN.index("</aside>")]
     order = ['class="panel-title"', 'id="q-count"', 'id="q-eyebrow"', 'id="q-what"', 'id="q-sub"', 'id="accept"', 'id="fix"',
-             'id="reject"', 'id="ed-made"', 'id="ed-kind"', 'id="ed-period"', "Fix opens capture", 'id="add-made"',
+             'id="reject"', 'id="ed-made"', 'id="ed-kind"', 'id="ed-period"', "Fix opens Tags", 'id="add-made"',
              'id="add-miss"', "Shots · chronological", 'id="s-reject-rest"', 'id="q-items"', 'id="mark-done"']
     places = [queue.index(mark) for mark in order]
     assert places == sorted(places)

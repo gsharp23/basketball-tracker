@@ -135,26 +135,29 @@ def test_season_dropdown_full_years_no_season_and_all_videos_last():
     assert "$1–$2" not in app                                                # the old two-digit ending year is gone
 
 
-def test_games_left_the_sidebar_and_its_address_opens_home():
+def test_the_menu_is_home_games_training_and_stats_left_it():
     app = (WEB / "app.js").read_text(encoding="utf-8")
-    tabs = app[app.index("const SIDEBAR_TABS"):app.index("const SIDEBAR_ALIASES")]
-    assert "games.html" not in tabs and "'home.html'" in tabs and "'stats.html'" in tabs and "'improve.html'" in tabs
+    tabs = app[app.index("const SIDEBAR_TABS"):app.index("const GAME_STEPS")]
+    assert "'home.html'" in tabs and "'games.html'" in tabs and "'improve.html'" in tabs and "stats.html" not in tabs
+    assert tabs.index("'home.html'") < tabs.index("'games.html'") < tabs.index("'improve.html'")
     assert (WEB / "game.html").is_file() and (WEB / "tag.html").is_file()   # the game pages stay
-    assert pipeline.step_url("downloads", "x") == "home.html"
+    assert pipeline.step_url("downloads", "x") == "games.html"
 
 
-def test_home_is_one_list_with_dates_progress_words_result_edit_and_model():
-    html = (WEB / "home.html").read_text(encoding="utf-8")
-    js = (WEB / "home.js").read_text(encoding="utf-8")
+def test_games_is_one_list_with_dates_progress_words_result_edit_and_model():
+    html = (WEB / "games.html").read_text(encoding="utf-8")
+    js = (WEB / "games.js").read_text(encoding="utf-8")
     rows = (WEB / "sched.js").read_text(encoding="utf-8")
     for gone in ("Up next", "Later this season", "sched-group", "showNewVideos", 'id="new-videos"'):
         assert gone not in html and gone not in js, gone
     head = html[html.index("<thead>"):html.index("</thead>")]
-    assert head.count("<th>Result</th>") == 1 and "<th>Model</th>" in head and "<th>Progress</th>" in head
+    # The model is a badge under each game (V6 / V8 / Unknown), not a column of its own.
+    assert head.count("<th>Result</th>") == 1 and "<th>Model</th>" not in head and "<th>Progress</th>" in head
     assert 'id="date-from"' in html and 'id="date-to"' in html and 'id="date-clear"' in html
     assert "function progressCell(" in rows and "game.progress_words" in rows
     assert "function resultCell(" in rows and "putJSON(path, body)" in rows and "Sched.reload" in rows
-    assert "'Add this game'" in rows and "function modelCell(" in rows
+    assert "'Add this game'" in rows and "function modelPill(" in rows and "modelPill(game)]" in rows
+    assert "sched-filters" not in html and "showFilters" not in js           # the filter pills were cut
 
 
 def test_training_page_has_the_timeline_above_the_six_steps():

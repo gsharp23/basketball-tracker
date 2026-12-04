@@ -1,33 +1,19 @@
-/* The Game screen: one game (?game=<name>) the way a video platform shows it.
-   The video with the possession timeline under it, the live court that follows the video, the score
-   tiles, the players table, the scoring heat map; below them the processing card and the court set-up.
-   Its API is src/api_game.py; the shared pieces (jobs, game info) are in src/dash_api.py. */
+/* The Pipeline tab of a game (?game=<name>): processing only. The head (score, opponent, our colour), the six
+   steps, what to do now and Colab's check-in by stage (game_pipeline.js), Check detections, the processing card and
+   the court set-up. The video, the live court, the score tiles, the players and the heat map left this page: the
+   game's numbers are its Game Stats tab. Its API is src/api_game.py; the shared pieces are in src/dash_api.py. */
 
 renderHeader('games');
 
 let current = null;        // {video, name, game} from currentGame()
 let summary = null;        // GET /api/game/<stem>/summary
 let brand = {};            // GET /api/branding (the mascot goes in the title)
-let table = null;          // GET /api/game/<stem>/positions: the live court's table (see api_game.py for the format)
-let watch = { url: '', kind: 'game', scale: 1 };   // which video plays; game seconds = watched seconds * scale
-let selected = null;       // the player the court follows: {team, number, tags: [...], words} or null
-let filter = '';           // '' | 'made' | 'presses': the timeline filter that is on
-let playlist = null;       // {items: [{start, end}], at, words} while clips play one after another
-let lastRow = -1;          // the table row drawn last, so a frame is not redrawn for nothing
 let stopWatching = null, stopPageWatch = null, wasRunning = false, courtOpened = false;
 let courtReady = false;    // GET /api/game/<stem>/court says the court is marked (the Send to Colab question depends on it)
 let checklist = null;      // GET /api/process/game/<stem>: the five steps and where the game is (see the checklist below)
 let checklistTimer = null;
 
-const OUR_DOT = '#141a24', SELECTED_DOT = '#d81e27', NO_TEAM_DOT = '#8a919c', THEIR_DOT = '#1d5fbf';
-const TRAIL_SECONDS = 3;        // how much of the selected player's path is drawn behind him
-const SPEED_OVER_SECONDS = 0.5; // "speed now" is measured over this much time
-const SHOT_BEFORE_S = 4, SHOT_AFTER_S = 2;   // a shot clip starts this long before the tag and ends after it
-
 function enc(text) { return encodeURIComponent(text); }
-function video() { return byId('video'); }
-function gameSeconds(watched) { return watched * watch.scale; }
-function watchedSeconds(game) { return game / watch.scale; }
 function slug(text) { return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 function ourTeam() { return summary && summary.teams.our_team; }
 function theirTeam() { return summary && summary.teams.their_team; }
@@ -38,17 +24,12 @@ async function setup() {
   current = await currentGame();
   if (!current) {
     byId('game-title').textContent = 'No game chosen';
-    byId('game-line').replaceChildren('Choose a game on the ', el('a', { href: 'home.html' }, 'Home'), ' screen first.');
-    document.querySelectorAll('main > .two-col, main > .grid-tiles, main > .now-grid, #court').forEach(function (part) { part.hidden = true; });
+    byId('game-line').replaceChildren('Choose a game on the ', el('a', { href: 'games.html' }, 'Games'), ' screen first.');
+    document.querySelectorAll('main > .now-grid, #court, #detections, #pipeline-card').forEach(function (part) { part.hidden = true; });
     return;
   }
   byId('link-ours').href = withParams('game.html', { game: current.name });
-  // The view tabs in the head: Overview (this page) · Camera · Stats · Capture (Tag shots and plays).
-  byId('link-overview').href = withParams('game.html', { game: current.name });
-  byId('link-camera').href = withParams('camera.html', { game: current.name });
-  byId('link-stats').href = withParams('stats.html', { game: current.name });
-  byId('link-tag').href = withParams('tag.html', { game: current.name });
-  byId('heat-tag').href = withParams('tag.html', { game: current.name });
+  fillGameTabs(current.name, 'pipeline');
   const [reply, branding] = await Promise.all([
     api('/api/game/' + enc(current.name) + '/summary'),
     api('/api/branding').catch(function () { return {}; })]);
@@ -56,22 +37,50 @@ async function setup() {
   brand = branding || {};
   showAll();
   fillTeamNames();
-  loadPositions();
   watchProcessing();
   loadCourt();
   loadChecklist();
-  startPlaylistFromUrl();
+  loadModelChoice();
 }
+
+/* ================================ this game's model ================================ */
+
+// GET /api/pipeline/<stem>/model: the usual model or one of the trained ones, chosen before the game is processed
+// (src/game_model.py). Locked once players are being found in it.
+async function loadModelChoice() {
+  let reply;
+  try { reply = await api('/api/pipeline/' + enc(current.name) + '/model'); } catch (problem) { return; }
+  drawModelChoice(reply);
+}
+
+function drawModelChoice(reply) {
+  const pick = byId('model-pick');
+  const usual = el('option', { value: '' }, 'The usual model (' + reply.usual.label + ', player_detector.pt on Drive)');
+  pick.replaceChildren.apply(pick, [usual].concat(reply.models.map(function (model) {
+    return el('option', { value: model.name }, model.label + ' · ' + model.name + (model.on_drive ? '' : ' (goes to Drive when the game is sent)'));
+  })));
+  pick.value = reply.chosen || '';
+  pick.disabled = reply.locked;
+  byId('model-note').textContent = reply.locked ? reply.why_locked
+    : 'Choose before the game goes to Colab. The usual model file is never replaced, so other games are not affected.';
+  byId('model-card').hidden = false;
+}
+
+byId('model-pick').addEventListener('change', async function () {
+  const pick = this;
+  pick.disabled = true;
+  const reply = await tryToast(function () { return putJSON('/api/pipeline/' + enc(current.name) + '/model', { model: pick.value }); });
+  if (reply) {
+    toast(pick.value ? 'This game will be processed with ' + pick.value + '.' : 'This game will use the usual model.', 'good');
+    drawModelChoice(reply);
+  } else {
+    loadModelChoice();
+  }
+});
 
 // Everything drawn from the summary (again after a change: the score, our team, a finished run).
 function showAll() {
   showHead();
-  showVideo();
-  showTimeline();
-  showTiles();
-  showPlayers();
-  showHeatPills();
-  showHeat(selectedShooter());
   tell('game:summary', summary);
 }
 
@@ -90,11 +99,11 @@ function showHead() {
   const info = summary.info, row = summary.row;
   const back = byId('back-link');
   if (summary.season) {
-    back.textContent = '← ' + summary.season.name + ' season';
-    back.href = withParams('season.html', { season: summary.season.id });
+    back.textContent = '← Games · ' + seasonName(summary.season.name);
+    back.href = withParams('games.html', { season: summary.season.id });
   } else {
-    back.textContent = '← Home';
-    back.href = 'home.html';
+    back.textContent = '← Games';
+    back.href = 'games.html';
   }
   const us = brand.mascot || (summary.season && summary.season.roster.name) || 'Us';
   // The title as the mockup has it: "[MASCOT] 58 · 49 [OPPONENT]" once the score is typed, else "[MASCOT] vs [OPPONENT]";
@@ -160,7 +169,6 @@ async function chooseOurTeam() {
   if (!saved) return;
   closeForms();
   toast('Our team is the ' + saved.our_team + ' team in this game.', 'good');
-  selected = null;
   reload().catch(function (problem) { toast(problem.message, 'bad'); });
 }
 
@@ -184,605 +192,7 @@ async function fillTeamNames() {
   names.replaceChildren.apply(names, Object.keys(all.teams).map(function (id) { return el('option', { value: all.teams[id].name }); }));
 }
 
-/* ================================ the video ================================ */
-
-function showVideo() {
-  const player = video();
-  watch = summary.watch;
-  if (player.getAttribute('src') !== watch.url) {
-    player.src = watch.url;
-    byId('video-pane').title = watch.kind === 'tracked' ? 'The tool\'s check video (the browser cannot play the game file itself): a tracking number over every person, not a jersey number' : 'The game video';
-  }
-}
-
-function wireVideo() {
-  const player = video(), play = byId('play');
-  function showButton() {
-    play.innerHTML = player.paused
-      ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"></path></svg>'
-      : '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"></path></svg>';
-    play.setAttribute('aria-label', player.paused ? 'Play' : 'Pause');
-  }
-  function toggle() { if (player.paused) player.play(); else player.pause(); }
-  play.addEventListener('click', toggle);
-  player.addEventListener('click', toggle);
-  player.addEventListener('play', function () { showButton(); tick(); });
-  player.addEventListener('pause', showButton);
-  player.addEventListener('timeupdate', follow);
-  player.addEventListener('seeked', follow);
-  player.addEventListener('loadedmetadata', function () { if (!summary.seconds) showTimeline(); follow(); });
-  player.addEventListener('error', function () {
-    byId('video-pane').replaceChildren('The browser cannot play this video file.');
-  });
-  byId('scrub').addEventListener('click', function (event) {
-    if (!isFinite(player.duration)) return;
-    const box = this.getBoundingClientRect();
-    player.currentTime = player.duration * (event.clientX - box.left) / box.width;
-  });
-  document.addEventListener('keydown', function (event) {
-    if (event.key === ' ' && !/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(document.activeElement.tagName)) { event.preventDefault(); toggle(); }
-  });
-}
-
-// While the video plays, follow it between the browser's own (slow) time events, so the court moves 10 times a second.
-function tick() {
-  const player = video();
-  if (player.paused || player.ended) return;
-  follow();
-  requestAnimationFrame(tick);
-}
-
-// Everything that moves with the video: the clock, the scrub bar, the current possession, the court, the playlist.
-function follow() {
-  const player = video(), seconds = gameSeconds(player.currentTime);
-  byId('video-clock').textContent = fmtClock(seconds);
-  if (isFinite(player.duration)) byId('scrub-played').style.width = (100 * player.currentTime / player.duration) + '%';
-  markNow(seconds);
-  if (table) {
-    const row = rowAt(seconds);
-    if (row !== lastRow) { lastRow = row; showRow(row); }
-  }
-  if (playlist) {
-    const item = playlist.items[playlist.at];
-    if (seconds >= item.end - 0.05 || player.ended) nextClip();
-  }
-}
-
-let askedToPressPlay = false;
-function seekTo(seconds, andPlay) {
-  const player = video();
-  player.currentTime = Math.max(0, watchedSeconds(seconds));
-  if (!andPlay) return;
-  const started = player.play();
-  // A page opened with ?playlist= may not be allowed to start the video by itself: the coach presses play.
-  if (started && started.catch) started.catch(function () {
-    if (!askedToPressPlay) { askedToPressPlay = true; toast('Press play to watch the clips.', ''); }
-  });
-}
-
-/* ================================ the possession timeline ================================ */
-
-function totalSeconds() {
-  const player = video();
-  if (summary.seconds) return summary.seconds;
-  if (isFinite(player.duration) && player.duration) return gameSeconds(player.duration);
-  const last = summary.possessions[summary.possessions.length - 1];
-  return last ? last.end_s : 1;
-}
-
-function possessionWords(record) {
-  const who = record.team === ourTeam() ? 'Our possession' : 'Their possession';
-  const what = [record.offense_label, record.defense_label ? 'vs ' + record.defense_label : ''].filter(Boolean).join(' ');
-  const got = record.turnover ? 'turnover' : (record.points ? plural(record.points, 'point') : 'no points');
-  return who + (what ? ' · ' + what : '') + ' · ' + got + ' · ' + fmtClock(record.start_s) + '–' + fmtClock(record.end_s);
-}
-
-function blockClass(record) {
-  if (record.turnover) return 'turnover';
-  if (record.team === ourTeam()) return 'ours';
-  return record.points ? 'theirs-scored' : '';
-}
-
-function showTimeline() {
-  const strip = byId('timeline'), total = totalSeconds();
-  strip.replaceChildren();
-  strip.classList.remove('marks');
-  const records = summary.possessions;
-  if (records.length) {
-    let reached = 0;
-    records.forEach(function (record) {
-      if (record.start_s - reached > 0.5) strip.appendChild(el('span', { class: 'gap', style: 'flex-grow: ' + (record.start_s - reached) }));
-      const block = el('button', { type: 'button', class: blockClass(record), style: 'flex-grow: ' + Math.max(0.2, record.end_s - record.start_s),
-                                   title: possessionWords(record), 'aria-label': possessionWords(record),
-                                   onclick: function () { stopPlaylist(false); seekTo(record.start_s, true); } });
-      block.record = record;
-      strip.appendChild(block);
-      reached = Math.max(reached, record.end_s);
-    });
-    if (total - reached > 0.5) strip.appendChild(el('span', { class: 'gap', style: 'flex-grow: ' + (total - reached) }));
-    byId('timeline-words').textContent = 'Click a block to jump the video and the court to that possession';
-    byId('timeline-legend').hidden = false;
-    byId('filter-presses').disabled = false;
-    byId('filter-presses').title = '';
-  } else {
-    // No possessions labelled yet: the tagged shots stand in, as marks along the video.
-    strip.classList.add('marks');
-    const marks = (summary.marks.us || []).concat(summary.marks.them || []);
-    marks.forEach(function (mark) {
-      const theirs = !(summary.marks.us || []).includes(mark);
-      const words = (theirs ? 'Their' : 'Our') + (mark.made ? ' made ' : ' missed ') + (mark.kind === 'free throw' ? 'free throw' : (mark.worth === 3 ? 'three' : 'shot')) +
-                    (mark.number ? ' by No. ' + mark.number : '') + ' at ' + fmtClock(mark.time_s);
-      const dot = el('button', { type: 'button', class: (theirs ? 'theirs' : '') + (mark.made ? '' : ' missed'), style: 'left: ' + (100 * mark.time_s / total) + '%',
-                                 title: words, 'aria-label': words, onclick: function () { stopPlaylist(false); seekTo(mark.time_s - SHOT_BEFORE_S, true); } });
-      dot.mark = mark;
-      strip.appendChild(dot);
-    });
-    if (!marks.length) strip.appendChild(el('span', { class: 'empty-words' }, 'Nothing tagged yet'));
-    byId('timeline-words').textContent = marks.length
-      ? 'No possessions labelled yet, so the marks are the tagged shots (click one to watch it). Label possessions on Tag shots and plays.'
-      : 'Tag shots and label possessions on Tag shots and plays; they appear here as a clickable timeline.';
-    byId('timeline-legend').hidden = true;
-    byId('filter-presses').disabled = true;
-    byId('filter-presses').title = 'Presses are possession labels: label possessions first.';
-  }
-  applyFilter();
-}
-
-// Outline the possession (or shot mark) the video is in right now.
-function markNow(seconds) {
-  document.querySelectorAll('#timeline > button').forEach(function (block) {
-    const on = block.record ? (block.record.start_s <= seconds && seconds < block.record.end_s)
-                            : (block.mark && Math.abs(block.mark.time_s - seconds) <= SHOT_AFTER_S);
-    block.classList.toggle('now', on);
-  });
-}
-
-/* ================================ filters and playlists ================================ */
-
-// Does a possession (or a shot mark) match a filter word?
-function matches(thing, kind) {
-  if (!kind) return true;
-  if (thing.start_s !== undefined) {           // a possession
-    if (kind === 'made') return thing.points > 0;
-    if (kind === 'presses') return /press/i.test(thing.defense_label || '');
-    if (kind === 'ours') return thing.team === ourTeam();
-    if (kind === 'theirs') return thing.team === theirTeam();
-    if (kind === 'turnovers') return !!thing.turnover;
-    return slug(thing.offense_label) === kind || slug(thing.defense_label) === kind;
-  }
-  if (kind === 'made') return !!thing.made;     // a shot mark
-  return false;
-}
-
-function applyFilter() {
-  byId('filter-made').classList.toggle('on', filter === 'made');
-  byId('filter-presses').classList.toggle('on', filter === 'presses');
-  document.querySelectorAll('#timeline > button').forEach(function (block) {
-    block.classList.toggle('dim', !!filter && !matches(block.record || block.mark, filter));
-  });
-}
-
-// A filter button: on -> dim the rest and play the matching clips one after another; off -> stop.
-function toggleFilter(kind) {
-  if (filter === kind) { filter = ''; applyFilter(); stopPlaylist(true); return; }
-  filter = kind;
-  applyFilter();
-  const words = kind === 'made' ? 'Made shots' : 'Presses';
-  startPlaylist(clipsFor(kind), words);
-}
-
-// The clips a filter word stands for: possessions when there are any, else the tagged shots.
-function clipsFor(kind) {
-  if (summary.possessions.length) {
-    return summary.possessions.filter(function (record) { return matches(record, kind); })
-      .map(function (record) { return { start: record.start_s, end: record.end_s }; });
-  }
-  return shotClips((summary.marks.us || []).concat(summary.marks.them || []).filter(function (mark) { return matches(mark, kind); }));
-}
-
-function shotClips(marks) {
-  return marks.slice().sort(function (a, b) { return a.time_s - b.time_s; })
-    .map(function (mark) { return { start: Math.max(0, mark.time_s - SHOT_BEFORE_S), end: mark.time_s + SHOT_AFTER_S }; });
-}
-
-function startPlaylist(items, words) {
-  if (!items.length) { toast('Nothing to play for "' + words + '" in this game.'); return; }
-  playlist = { items: items, at: 0, words: words };
-  playClip(0);
-}
-
-function playClip(index) {
-  playlist.at = index;
-  const line = byId('playing-line');
-  line.hidden = false;
-  byId('playing-words').textContent = playlist.words + ' · ' + (index + 1) + ' of ' + playlist.items.length;
-  seekTo(playlist.items[index].start, true);
-}
-
-function nextClip() {
-  if (!playlist) return;
-  if (playlist.at + 1 < playlist.items.length) playClip(playlist.at + 1);
-  else { video().pause(); stopPlaylist(false); toast('That was the last clip.', ''); }
-}
-
-function stopPlaylist(clearFilter) {
-  playlist = null;
-  byId('playing-line').hidden = true;
-  if (clearFilter) { filter = ''; applyFilter(); }
-}
-
-// ?playlist=made | presses | ours | theirs | turnovers | <an offense or defense type, like fast-break> | shots-<number>
-function startPlaylistFromUrl() {
-  const raw = new URLSearchParams(location.search).get('playlist');
-  if (!raw) return;
-  const shots = /^shots-(\d+)$/.exec(raw);
-  if (shots) { playPlayer(shots[1], 'all'); return; }
-  const wanted = slug(raw);      // the Team page links with the play type's words ("Fast break"); a typed link may use the slug
-  if (wanted === 'made' || wanted === 'presses') { filter = wanted; applyFilter(); }
-  const labels = {}.hasOwnProperty.call({ made: 1, presses: 1, ours: 1, theirs: 1, turnovers: 1 }, wanted) ? null : wanted;
-  const named = summary.possessions.find(function (record) { return slug(record.offense_label) === wanted || slug(record.defense_label) === wanted; });
-  const words = labels ? (named ? (slug(named.offense_label) === wanted ? named.offense_label : named.defense_label) : wanted)
-                       : { made: 'Made shots', presses: 'Presses', ours: 'Our possessions', theirs: 'Their possessions', turnovers: 'Turnovers' }[wanted];
-  startPlaylist(clipsFor(wanted), words);
-}
-
-// Play one of our players' shots: which = 'all' | 'made' | 'field goals' | 'threes'
-function playPlayer(number, which) {
-  const marks = (summary.marks.us || []).filter(function (mark) {
-    if (String(mark.number) !== String(number)) return false;
-    if (which === 'made') return mark.made;
-    if (which === 'field goals') return mark.kind === 'field goal';
-    if (which === 'threes') return mark.kind === 'field goal' && mark.worth === 3;
-    return true;
-  });
-  const words = 'No. ' + number + (which === 'all' ? ': every shot' : ': ' + which);
-  startPlaylist(shotClips(marks), words);
-}
-
-/* ================================ the live court ================================ */
-
-const SVG = 'http://www.w3.org/2000/svg';
-function shape(parent, tag, attrs, text) {
-  const node = document.createElementNS(SVG, tag);
-  for (const name in attrs) node.setAttribute(name, attrs[name]);
-  if (text !== undefined) node.textContent = text;
-  parent.appendChild(node);
-  return node;
-}
-
-// Court feet -> picture units. x runs along the court from the left baseline; y across from the near
-// sideline, which is drawn at the bottom (the camera side), so the picture is the court as the camera sees it.
-let courtScale = 480 / 84, courtWidth = 50;
-function px(x) { return 10 + x * courtScale; }
-function py(y) { return 10 + (courtWidth - y) * courtScale; }
-
-// The whole court from court_model.py's numbers: lanes 12 ft wide and 19 ft long, 6 ft circles,
-// the three-point line 19.75 ft round a hoop 5.25 ft from the baseline.
-function drawFullCourt(court) {
-  const svg = byId('live-court');
-  const length = court.length_ft, width = court.width_ft;
-  courtScale = 480 / length;
-  courtWidth = width;
-  svg.setAttribute('viewBox', '0 0 500 ' + Math.round(width * courtScale + 20));
-  svg.replaceChildren();
-  const lines = shape(svg, 'g', { fill: 'none', stroke: '#15171c', 'stroke-width': 2 });
-  const line = function (tag, attrs) { return shape(lines, tag, attrs); };
-  line('rect', { x: px(0), y: py(width), width: length * courtScale, height: width * courtScale });
-  line('line', { x1: px(length / 2), y1: py(0), x2: px(length / 2), y2: py(width) });
-  line('circle', { cx: px(length / 2), cy: py(width / 2), r: 6 * courtScale });
-  const laneFt = court.lane_ft || 12, ftFt = court.free_throw_ft || 19, threeFt = court.three_point_ft || 19.75;   // this gym's markings
-  [[0, 1], [length, -1]].forEach(function (end) {
-    const baseline = end[0], dir = end[1];
-    const freeThrow = baseline + dir * ftFt, hoop = baseline + dir * 5.25, middle = width / 2;
-    line('rect', { x: px(Math.min(baseline, freeThrow)), y: py(middle + laneFt / 2), width: ftFt * courtScale, height: laneFt * courtScale });
-    line('circle', { cx: px(freeThrow), cy: py(middle), r: 6 * courtScale });
-    const r = threeFt * courtScale, sweep = dir > 0 ? 1 : 0;
-    line('path', { d: 'M' + px(baseline) + ' ' + py(middle + threeFt) + ' L' + px(hoop) + ' ' + py(middle + threeFt) +
-                      ' A ' + r + ' ' + r + ' 0 0 ' + sweep + ' ' + px(hoop) + ' ' + py(middle - threeFt) + ' L' + px(baseline) + ' ' + py(middle - threeFt) });
-    line('circle', { cx: px(hoop), cy: py(middle), r: 0.75 * courtScale + 1.5, stroke: '#c2410c' });
-  });
-  shape(svg, 'polyline', { id: 'trail', points: '', fill: 'none', stroke: SELECTED_DOT, 'stroke-width': 3, opacity: 0.7 });
-  shape(svg, 'g', { id: 'dots' });
-}
-
-async function loadPositions() {
-  drawFullCourt(summary.court);
-  const over = byId('live-over');
-  over.hidden = false;
-  over.textContent = 'Loading the positions...';
-  let reply;
-  try {
-    reply = await api('/api/game/' + enc(current.name) + '/positions');
-  } catch (problem) {
-    over.textContent = problem.message;
-    return;
-  }
-  if (!reply.ready) { over.textContent = reply.why; byId('live-note').textContent = 'Not yet'; return; }
-  table = reply;
-  over.hidden = true;
-  drawFullCourt(table.court);
-  lastRow = -1;
-  follow();
-}
-
-// The table row for a moment of the game: frame = seconds * fps, then the last listed frame at or before it
-// (a video shows a frame until the next one is due, so this is the picture on the screen).
-function rowAt(seconds) {
-  const frames = table.frames, frame = seconds * table.fps + 0.5;
-  let low = 0, high = frames.length - 1;
-  while (low < high) {
-    const mid = (low + high + 1) >> 1;
-    if (frames[mid] <= frame) low = mid; else high = mid - 1;
-  }
-  return low;
-}
-
-function secondsPerRow() { return table.step * table.stride / table.fps; }
-function isSelected(tag) { return selected && selected.tags.indexOf(tag) >= 0; }
-
-// The selected player's position in a row, or null.
-function spotIn(row) {
-  if (!selected || row < 0 || row >= table.rows.length) return null;
-  const found = table.rows[row].find(function (entry) { return isSelected(entry[0]); });
-  return found ? [found[1] / 10, found[2] / 10] : null;
-}
-
-function dotColour(who, tag) {
-  if (isSelected(tag)) return SELECTED_DOT;
-  if (!who || !who.team) return NO_TEAM_DOT;
-  if (who.team === ourTeam()) return OUR_DOT;
-  return (summary.opponent && summary.opponent.colour) || THEIR_DOT;
-}
-
-// Draw one moment: a dot per player (team colour, jersey number), the selected player's trail, the panel.
-function showRow(row) {
-  const dots = byId('dots'), trail = byId('trail');
-  if (!dots) return;
-  dots.replaceChildren();
-  (table.rows[row] || []).forEach(function (entry) {
-    const tag = entry[0], x = entry[1] / 10, y = entry[2] / 10, who = table.players[String(tag)] || {};
-    const mine = isSelected(tag), colour = dotColour(who, tag);
-    const group = shape(dots, 'g', { class: 'dot', 'data-tag': tag });
-    group.addEventListener('click', function () { selectTag(tag); });
-    shape(group, 'title', {}, who.number ? 'No. ' + who.number + (who.team ? ' (' + who.team + ')' : '') : 'Tag ' + tag + ': no number read');
-    shape(group, 'circle', { cx: px(x), cy: py(y), r: mine ? 13 : (who.number ? 11 : 8), fill: colour,
-                             stroke: mine ? '#ffffff' : 'none', 'stroke-width': 2 });
-    if (who.number) {
-      shape(group, 'text', { x: px(x), y: py(y) + 4, 'text-anchor': 'middle', 'font-size': mine ? 12 : 11, 'font-weight': 700,
-                             fill: '#ffffff', 'font-family': 'Barlow, sans-serif' }, who.number);
-    }
-  });
-  // the trail: where the selected player was over the last few seconds
-  const points = [];
-  if (selected) {
-    const back = Math.round(TRAIL_SECONDS / secondsPerRow());
-    for (let r = Math.max(0, row - back); r <= row; r++) {
-      const spot = spotIn(r);
-      if (spot) points.push(px(spot[0]) + ',' + py(spot[1]));
-    }
-  }
-  trail.setAttribute('points', points.join(' '));
-  showPanel(row);
-}
-
-// Click-to-isolate: one dot -> that player (every tag with his team and number), his row, his heat map.
-function selectTag(tag) {
-  const who = table.players[String(tag)] || {};
-  if (who.number && who.team) {
-    const tags = Object.keys(table.players).filter(function (key) {
-      return table.players[key].team === who.team && table.players[key].number === who.number;
-    }).map(Number);
-    selected = { team: who.team, number: who.number, tags: tags, words: 'No. ' + who.number };
-  } else {
-    selected = { team: who.team || null, number: null, tags: [tag], words: 'Tag ' + tag };
-  }
-  afterSelection();
-}
-
-function selectPlayer(team, number) {
-  if (!table) { toast('The live court is not ready for this game yet.'); return; }
-  const tags = Object.keys(table.players).filter(function (key) {
-    return table.players[key].team === team && table.players[key].number === String(number);
-  }).map(Number);
-  if (!tags.length) { toast('No. ' + number + ' has no position in this game.'); return; }
-  selected = { team: team, number: String(number), tags: tags, words: 'No. ' + number };
-  afterSelection();
-}
-
-function showAllPlayers(event) {
-  if (event) event.preventDefault();
-  selected = null;
-  afterSelection();
-}
-
-function afterSelection() {
-  if (table) { lastRow = -1; follow(); if (lastRow < 0) showRow(rowAt(gameSeconds(video().currentTime))); }
-  highlightRow();
-  showHeatPills();
-  showHeat(selectedShooter());
-}
-
-// The jersey number the heat map should show: the selected player when he is ours and has shots.
-function selectedShooter() {
-  if (!selected || selected.team !== ourTeam() || !selected.number) return '';
-  return (summary.marks.us || []).some(function (mark) { return String(mark.number) === selected.number; }) ? selected.number : '';
-}
-
-function ourRow(number) {
-  return (summary.players.us || []).concat(summary.players.them || []).find(function (row) { return String(row.number) === String(number); });
-}
-
-// The panel under the court: who is followed and his speed now, nearest defender, sprints and distance.
-function showPanel(row) {
-  const who = byId('live-who'), facts = byId('live-facts');
-  byId('live-all').hidden = !selected;
-  if (!selected) {
-    const here = (table.rows[row] || []).length;
-    who.textContent = 'Everyone on the map';
-    // A moment with no position at all is a gap in the data (feet below the picture, or no court mapping there), not the page.
-    facts.replaceChildren(el('span', {}, here
-      ? [plural(here, 'player'), ' with a position at this moment. Click a dot to follow one player.']
-      : 'No position for anyone at this moment: a gap in the data (feet out of the picture, or the court not mapped here). The dots come back when the video moves on.'));
-    return;
-  }
-  const name = selected.number && selected.team === ourTeam() ? (ourRow(selected.number) || {}).name : '';
-  who.textContent = selected.words + (name ? ' · ' + name : (selected.team && selected.team !== ourTeam() ? ' · opponent' : ''));
-  const now = spotIn(row);
-  let speed = '—', nearest = '—';
-  if (now) {
-    const back = Math.max(1, Math.round(SPEED_OVER_SECONDS / secondsPerRow()));
-    for (let r = row - 1; r >= Math.max(0, row - back); r--) {
-      const before = spotIn(r);
-      if (before) {
-        const dt = (table.frames[row] - table.frames[r]) / table.fps;
-        if (dt > 0) speed = Math.round(Math.hypot(now[0] - before[0], now[1] - before[1]) / dt) + ' ft/s';
-        break;
-      }
-    }
-    const others = selected.team === ourTeam() ? theirTeam() : ourTeam();
-    let best = null;
-    (table.rows[row] || []).forEach(function (entry) {
-      const player = table.players[String(entry[0])] || {};
-      if (player.team !== others || !others) return;
-      const distance = Math.hypot(entry[1] / 10 - now[0], entry[2] / 10 - now[1]);
-      if (best === null || distance < best) best = distance;
-    });
-    if (best !== null) nearest = fmtFeet(best);
-  }
-  const sprints = selected.number && summary.sprints[selected.team] ? summary.sprints[selected.team][selected.number] : undefined;
-  const stats = selected.number ? ourRow(selected.number) : null;
-  const fact = function (label, value) { return el('span', {}, [label + ' ', el('b', {}, value)]); };
-  facts.replaceChildren(
-    now ? null : el('span', {}, 'Not on the court map at this moment.'),
-    fact('Speed now', now ? speed : '—'),
-    fact(selected.team === ourTeam() ? 'Nearest defender' : 'Nearest of ours', nearest),
-    fact('Sprints', sprints === undefined ? '—' : String(sprints)),
-    fact('Distance', stats && stats.distance_ft !== null && stats.distance_ft !== undefined ? fmtMiles(stats.distance_ft) : '—'));
-}
-
-/* ================================ the score tiles ================================ */
-
-function showTiles() {
-  const tiles = summary.tiles.us;
-  byId('tile-points').textContent = tiles.points;
-  byId('tile-fg-value').textContent = fmtMadeTried(tiles.field_goals);
-  byId('tile-threes-value').textContent = fmtMadeTried(tiles.threes);
-  byId('tile-ft-value').textContent = fmtMadeTried(tiles.free_throws);
-  const turnovers = summary.possessions.filter(function (record) { return record.team === ourTeam() && record.turnover; });
-  byId('tile-to-value').textContent = summary.possessions.length ? String(turnovers.length) : '—';
-  byId('tile-to').title = summary.possessions.length ? 'Watch our turnovers' : 'Turnovers come from the labelled possessions: label them on Tag shots and plays';
-}
-
-function ourShots(which) {
-  return (summary.marks.us || []).filter(function (mark) {
-    if (which === 'field goals') return mark.kind === 'field goal';
-    if (which === 'threes') return mark.kind === 'field goal' && mark.worth === 3;
-    if (which === 'free throws') return mark.kind === 'free throw';
-    return true;
-  });
-}
-
-function wireTiles() {
-  byId('tile-fg').addEventListener('click', function (event) { event.preventDefault(); startPlaylist(shotClips(ourShots('field goals')), 'Our field goals'); });
-  byId('tile-threes').addEventListener('click', function (event) { event.preventDefault(); startPlaylist(shotClips(ourShots('threes')), 'Our threes'); });
-  byId('tile-ft').addEventListener('click', function (event) { event.preventDefault(); startPlaylist(shotClips(ourShots('free throws')), 'Our free throws'); });
-  byId('tile-to').addEventListener('click', function (event) {
-    event.preventDefault();
-    const items = summary.possessions.filter(function (record) { return record.team === ourTeam() && record.turnover; })
-      .map(function (record) { return { start: record.start_s, end: record.end_s }; });
-    startPlaylist(items, 'Our turnovers');
-  });
-}
-
-/* ================================ the players table ================================ */
-
-function showPlayers() {
-  const body = byId('players'), empty = byId('players-empty'), notes = [];
-  body.replaceChildren();
-  const rows = summary.players.us || [];
-  byId('players-wrap').hidden = !rows.length;
-  empty.hidden = !!rows.length;
-  if (!rows.length) {
-    empty.replaceChildren(el('div', {}, summary.has_stats
-      ? (ourTeam() ? 'No player of the ' + ourTeam() + ' team got a jersey number in this game.' : 'The teams of this game are not known yet.')
-      : 'The players table appears when the game has been processed.'));
-    byId('players-note').textContent = '';
-    return;
-  }
-  rows.forEach(function (player) {
-    const sprints = summary.sprints[ourTeam()] ? summary.sprints[ourTeam()][player.number] : undefined;
-    const link = function (words, which, title) {
-      return el('a', { href: '#', title: title, onclick: function (event) { event.preventDefault(); event.stopPropagation(); playPlayer(player.number, which); } }, words);
-    };
-    const tr = el('tr', { class: 'pick', 'data-number': player.number, title: 'Click the row to follow this player on the court',
-                          onclick: function () { selectPlayer(ourTeam(), player.number); } }, [
-      el('td', { class: 'num' }, link(player.number, 'all', 'Watch every shot of No. ' + player.number)),
-      el('td', { class: 'strong' }, player.name || '—'),
-      el('td', {}, link(String(player.points), 'made', 'Watch the made shots')),
-      el('td', {}, link(fmtMadeTried(player.field_goals), 'field goals', 'Watch the field goals')),
-      el('td', {}, link(fmtMadeTried(player.threes), 'threes', 'Watch the threes')),
-      el('td', {}, player.seen_s === null || player.seen_s === undefined ? '—' : fmtClock(player.seen_s)),
-      el('td', {}, sprints === undefined ? '—' : String(sprints))]);
-    body.appendChild(tr);
-  });
-  highlightRow();
-  if (rows.every(function (player) { return !player.name; })) notes.push('Names come from the season’s roster (Settings).');
-  if (summary.players_without_number.us) {
-    notes.push(plural(summary.players_without_number.us, 'player') + ' of this team could not be given a number and ' +
-               (summary.players_without_number.us === 1 ? 'is' : 'are') + ' not listed.');
-  }
-  if (!summary.has_stats) notes.push('On camera and sprints come at the last step of processing.');
-  notes.push('Points and shots come from the shots you tagged. A sprint is a run faster than 12 ft/s for at least a second while the player had a position.');
-  if (summary.stand_in_court) notes.push('Sprints are provisional: the court was marked with stand-in clicks.');
-  byId('players-note').textContent = notes.join(' ');
-}
-
-function highlightRow() {
-  document.querySelectorAll('#players tr').forEach(function (tr) {
-    tr.classList.toggle('hilite', !!selected && selected.team === ourTeam() && tr.getAttribute('data-number') === selected.number);
-  });
-}
-
-/* ================================ the scoring heat map ================================ */
-
-function shooters() {
-  const numbers = {};
-  (summary.marks.us || []).forEach(function (mark) { if (mark.number !== null && mark.number !== undefined) numbers[mark.number] = true; });
-  return Object.keys(numbers).sort(function (a, b) { return Number(a) - Number(b); });
-}
-
-function showHeatPills() {
-  const pills = byId('heat-pills'), chosen = selectedShooter();
-  pills.replaceChildren(el('button', { class: 'pill' + (chosen ? '' : ' on'), type: 'button', 'data-player': '', onclick: pickHeat }, 'Team'));
-  shooters().forEach(function (number) {
-    pills.appendChild(el('button', { class: 'pill' + (chosen === number ? ' on' : ''), type: 'button', 'data-player': number, onclick: pickHeat }, 'No. ' + number));
-  });
-}
-
-function pickHeat() {
-  const chosen = this;
-  document.querySelectorAll('#heat-pills .pill').forEach(function (pill) { pill.classList.toggle('on', pill === chosen); });
-  showHeat(chosen.getAttribute('data-player'));
-}
-
-function showHeat(player) {
-  const marks = (summary.marks.us || []).filter(function (mark) { return !player || String(mark.number) === String(player); });
-  const empty = !(summary.marks.us || []).length;
-  byId('heat-empty').hidden = !empty;
-  byId('heat-pills').hidden = empty;
-  byId('heat-legend').hidden = empty;
-  byId('heat-note').hidden = empty;
-  byId('heat-areas').hidden = empty;
-  drawHalfCourt(byId('heat-court'), summary.court, marks, '#d81e27');
-  const areas = byId('heat-areas');
-  areas.replaceChildren.apply(areas, pointsByArea(marks).map(function (row) {
-    return el('div', {}, [el('span', {}, row.area), el('span', { class: 'value' }, plural(row.points, 'pt'))]);
-  }));
-  byId('heat-note').textContent = empty ? '' : undrawnNote(marks) + (summary.stand_in_court ? ' Positions are provisional (stand-in court clicks).' : '');
-}
-
-/* ================================ processing (the run of main.py) ================================ */
-
+// What each stage of main.py does, in words (game_pipeline.js reads it too).
 const STEP_WORDS = { detect: 'Finding the players', ball: 'Following the ball', court: 'Mapping the court', teams: 'Sorting the players into teams',
                      jerseys: 'Reading the jersey numbers', tactical: 'Drawing the court view', stats: 'Working out the stats' };
 
@@ -842,7 +252,7 @@ function showProcessing(info, status) {
   if (!running && wasRunning) {
     // The run just ended: show the new results and the game's new status.
     wasRunning = false;
-    reload().then(function () { watchProcessing(); loadPositions(); loadCourt(); }).catch(function (problem) { toast(problem.message, 'bad'); });
+    reload().then(function () { watchProcessing(); loadCourt(); }).catch(function (problem) { toast(problem.message, 'bad'); });
   }
   if (running) wasRunning = true;
 }
@@ -1065,12 +475,6 @@ function watchClickPage(kind, tab) {
 
 /* ================================ wiring ================================ */
 
-wireVideo();
-wireTiles();
-byId('filter-made').addEventListener('click', function () { toggleFilter('made'); });
-byId('filter-presses').addEventListener('click', function () { toggleFilter('presses'); });
-byId('playing-stop').addEventListener('click', function () { video().pause(); stopPlaylist(true); });
-byId('live-all').addEventListener('click', showAllPlayers);
 byId('score-cancel').addEventListener('click', closeForms);
 byId('score-form').addEventListener('submit', saveScore);
 byId('our-team').addEventListener('change', chooseOurTeam);

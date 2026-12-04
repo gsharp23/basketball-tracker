@@ -103,15 +103,47 @@ def detector_path():
     ("Use this one"). Nothing saved, or no settings file at all, means PLAYER_MODEL, so a laptop
     without the dashboard behaves as it always did. A name that is not a plain .pt file name
     is ignored. The file itself may be missing: detect_track.py then stops with a plain message.
+
+    One game may have its own model (data/<video>/detector.json, chosen on its Pipeline tab): whoever starts main.py
+    for that game puts the name in the HOOPS_DETECTOR setting of the run (detector_env), and it wins here.
     """
+    chosen = os.environ.get("HOOPS_DETECTOR", "")
+    if plain_model_name(chosen):
+        return MODELS_DIR / chosen
     try:
         with open(DATA_DIR / "_dashboard" / "settings.json", "r", encoding="utf-8") as f:
             name = str(json.load(f).get("detector_model") or "").strip()
     except (OSError, ValueError, AttributeError):
         name = ""
-    if name and name.endswith(".pt") and "/" not in name and "\\" not in name:
+    if plain_model_name(name):
         return MODELS_DIR / name
     return PLAYER_MODEL
+
+
+GAME_DETECTOR_FILE = "detector.json"   # data/<video>/detector.json {"model": "detector_v8.pt"}: this game's own model
+
+
+def plain_model_name(name):
+    """True for a plain model file name like "detector_v8.pt" (no folders)."""
+    name = str(name or "")
+    return bool(name) and name.endswith(".pt") and "/" not in name and "\\" not in name and name not in (".pt", "..pt")
+
+
+def game_detector(video):
+    """The model file name this game was given on its Pipeline tab, or "" (none: the usual model)."""
+    try:
+        with open(data_dir(video) / GAME_DETECTOR_FILE, "r", encoding="utf-8") as f:
+            name = str(json.load(f).get("model") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return name if plain_model_name(name) else ""
+
+
+def detector_env(video):
+    """{"HOOPS_DETECTOR": name} for a run of main.py on this game when it has its own model and the file is here;
+    {} otherwise (the run then uses the usual model)."""
+    name = game_detector(video)
+    return {"HOOPS_DETECTOR": name} if name and (MODELS_DIR / name).is_file() else {}
 
 def detector_version_label(model_path):
     """The short version label of a detector file: "V6". From the card next to it (<name>.json, "dataset_version":

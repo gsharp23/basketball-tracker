@@ -15,70 +15,39 @@
     <div class="page-head middle">
       <div class="head-text">
         <h1 class="title title-small">Home</h1>
-        <div class="subtitle" id="home-line">Game-to-stats pipeline</div>
+        <div class="subtitle" id="home-line">The season: roster and stats</div>
       </div>
-      <div class="head-side">
-        <a class="btn btn-outline btn-sm" href="settings.html#add-game">+ Add a game</a>
-      </div>
+      <div class="head-side" id="home-season"></div>
     </div>
 
-    <!-- The four summary cards: the season record, the points, the games in the pipeline, the video on its way. -->
-    <div class="sum-cards" id="sum-cards">
-      <section class="card sum-card"><div class="eyebrow">Season record</div><div class="sum-value">…</div><div class="sum-line"></div></section>
-      <section class="card sum-card"><div class="eyebrow">Points</div><div class="sum-value">…</div><div class="sum-line"></div></section>
-      <section class="card sum-card"><div class="eyebrow">In pipeline</div><div class="sum-value">…</div><div class="sum-line"></div></section>
-      <section class="card sum-card"><div class="eyebrow">Incoming video</div><div class="sum-value">…</div><div class="sum-line"></div></section>
-    </div>
-
-    <!-- The six steps of the current game: green and ticked when done, red when current, grey when not started. -->
-    <div class="stack" style="gap: 10px">
-      <div class="strip-head">
-        <div class="eyebrow" id="strip-title">Pipeline</div>
-        <div class="path">Downloads → Mark the court → Colab processing → Check detections → Reviewed → Stats</div>
-      </div>
-      <ol class="pipe-strip" id="pipe-strip"></ol>
-    </div>
-
-    <!-- Next up: the one thing to do, with the one button that goes there. -->
-    <section class="card next-up" id="next-up">
-      <div class="next-text">
-        <div class="next-eyebrow">Next up · single priority action</div>
-        <div class="next-title">Reading the games...</div>
-        <div class="next-words"></div>
-      </div>
-      <div class="next-side"></div>
-    </section>
-
-    <!-- Every game of the chosen season (or of every season, "All videos") in one list, earliest first: date, opponent,
-         home or away, the result (click it to type the score), the progress in words, the video, the model, the jump.
-         A video that is not a game yet has its own row with "Add this game". -->
-    <section class="card" id="schedule-card">
-      <div class="card-head middle sched-head">
-        <h2 class="card-title">Schedule</h2>
-        <span class="sched-season" id="sched-season"></span>
-        <div class="sched-dates" id="sched-dates">
-          <label for="date-from">From</label><input type="date" id="date-from" aria-label="Show games from this date">
-          <label for="date-to">To</label><input type="date" id="date-to" aria-label="Show games up to this date">
-          <button class="btn btn-outline btn-sm" type="button" id="date-clear">Clear dates</button>
+    <!-- The roster: 12 slots (more when the team has more players). The coach types the jersey numbers and names;
+         the AI reads them for detection and tagging. Click a player for their season numbers below. -->
+    <section class="card" id="roster-card">
+      <div class="card-head middle">
+        <h2 class="card-title">Roster <span class="roster-count" id="roster-count">12 slots</span></h2>
+        <div class="row push" style="gap: 8px">
+          <button class="btn btn-outline btn-sm" type="button" id="roster-edit">Edit roster</button>
+          <button class="btn btn-outline btn-sm" type="button" id="roster-cancel" hidden>Cancel</button>
+          <button class="btn btn-red btn-sm" type="button" id="roster-save" hidden>Save roster</button>
         </div>
       </div>
-      <div class="sched-filters" id="sched-filters"></div>
-      <div class="callout callout-yellow small" id="new-hidden" hidden style="margin: 0 0 10px"></div>
-      <!-- Shown when the clips folder was last looked at more than 2 minutes ago (the drive may be asleep). -->
-      <div class="small muted" id="clips-checked" hidden style="margin: -4px 0 8px"></div>
-      <div class="table-wrap">
-        <table class="table sched-table" id="schedule">
-          <thead><tr><th>Date</th><th>Opponent</th><th>Location</th><th>Result</th><th>Progress</th><th>Video</th><th>Model</th><th>Next</th></tr></thead>
-          <tbody id="schedule-rows"><tr><td colspan="8" class="hint">Reading the games...</td></tr></tbody>
-        </table>
-      </div>
+      <!-- Numbers the AI read in the games that no roster player explains. -->
+      <div class="callout callout-yellow small" id="roster-flags" hidden></div>
+      <div class="roster-grid" id="roster-grid"><div class="hint">Reading the roster...</div></div>
     </section>
 
-    <div class="card foot-line" id="colab-line"></div>
+    <!-- The season's numbers: the team first, then the player picked on the roster (or every player). -->
+    <section class="card" id="season-stats">
+      <div class="card-head middle">
+        <h2 class="card-title">Season stats</h2>
+        <span class="small muted push" id="season-stats-note"></span>
+      </div>
+      <div class="team-tiles" id="team-tiles"></div>
+      <div id="player-panel" class="player-panel"></div>
+    </section>
   </main>
 </div>
 <script src="app.js"></script>
-<script src="sched.js"></script>
 <script src="home.js"></script>
 </body>
 </html>

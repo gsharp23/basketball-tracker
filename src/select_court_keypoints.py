@@ -487,7 +487,7 @@ def open_page(video, setup, landmarks):
         gr.Markdown(
             f"# Mark the court for {video}\n"
             "## 1. Pick a picture where the lines at one end of the court are easy to see.\n"
-            "## 2. Choose a landmark in the list. The court diagram at the bottom shows which is which.\n"
+            "## 2. Choose a landmark in the list. The court diagram under the pictures shows which is which.\n"
             "## 3. Click the landmark in the LEFT picture. Then click it EXACTLY in the RIGHT (enlarged) picture.\n"
             "## 4. Do at least 4 landmarks at EACH end of the court. 10 to 14 in total is ideal. "
             "Then press \"Save and close\".\n"
@@ -503,6 +503,11 @@ def open_page(video, setup, landmarks):
                                format="jpeg", buttons=[])
             enlarged = gr.Image(None, label="Enlarged: click exactly on the landmark", interactive=False,
                                 format="jpeg", buttons=[])
+        # Diagram sits right under the pictures so it is easy to check while clicking.
+        with gr.Row():
+            diagram = gr.Image(first[3], label="Court diagram (green = clicked, red = not yet)", interactive=False,
+                               format="jpeg", buttons=[])
+            table = gr.Markdown(first[4])
         with gr.Row():
             suggest_button = gr.Button("Suggest the landmarks")
             undo_button = gr.Button("Undo last click")
@@ -519,10 +524,6 @@ def open_page(video, setup, landmarks):
             gym_name = gr.Textbox(label="Gym name (to save this court for other videos)", placeholder="Home gym",
                                   value=setup.get("gym") or "")
             gym_button = gr.Button("Save this court as a gym")
-        with gr.Row():
-            diagram = gr.Image(first[3], label="Court diagram (green = clicked, red = not yet)", interactive=False,
-                               format="jpeg", buttons=[])
-            table = gr.Markdown(first[4])
 
         outputs = [picture, enlarged, message, diagram, table]
         view_box.input(on_view, view_box, outputs)
