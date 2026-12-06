@@ -349,21 +349,29 @@ function showSideRecord(id) {
 
 /* ---- the brand block, shared by the top bar and the sidebar ---- */
 
-// The emblem is web/img/emblem.png, served at /img/emblem.png and never tracked by git (pictures stay out of the
-// repo). When it is missing the picture hides itself and the words stand alone.
+// The emblem is the school picture dropped on Settings > School (GET /api/branding's logo_url), else web/img/emblem.png
+// (served at /img/emblem.png); neither is tracked by git (pictures stay out of the repo). When there is none the
+// picture hides itself and the words stand alone.
 const TEAM_WORDS = 'Our team';
 
 function brandBlock() {
-  const emblem = el('img', { class: 'brand-emblem', src: '/img/emblem.png', alt: '' });
-  emblem.addEventListener('error', function () { emblem.remove(); });
+  const emblem = el('img', { class: 'brand-emblem', alt: '', hidden: true });
+  emblem.addEventListener('load', function () { emblem.hidden = false; });
+  emblem.addEventListener('error', function () {
+    if (emblem.dataset.tried) { emblem.remove(); return; }
+    emblem.dataset.tried = '1';
+    emblem.src = '/img/emblem.png';
+  });
   const area = el('span', { class: 'brand-area' }, TEAM_WORDS);
   const words = el('span', { class: 'brand-words' }, [el('span', { class: 'brand-name' }, 'HOOPS TRACKER'), area]);
   if (!STATIC) {
     api('/api/branding').then(function (info) {
       const said = [info.school_name, info.mascot].filter(Boolean).join(' ');
       if (said) area.textContent = said;
-    }).catch(function () {});
-  }
+      if (info.logo_url) emblem.src = info.logo_url;
+      else { emblem.dataset.tried = '1'; emblem.src = '/img/emblem.png'; }
+    }).catch(function () { emblem.dataset.tried = '1'; emblem.src = '/img/emblem.png'; });
+  } else emblem.src = '/img/emblem.png';
   return el('a', { class: 'brand', href: 'home.html' }, [emblem, words]);
 }
 
