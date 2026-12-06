@@ -459,21 +459,21 @@ pre.log { font-size: 13px; line-height: 1.35; background: var(--dark-pane); padd
 .strip-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .strip-head .path { font-size: 13px; color: var(--muted); }
 .pipe-strip { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
-.pipe-step { border: 1px solid var(--line); border-radius: 10px; padding: 14px 14px 12px; background: var(--card); display: flex; flex-direction: column; gap: 6px; min-width: 0; text-decoration: none; color: var(--ink); }
+.pipe-step { border: 1px solid #232327; border-radius: 8px; padding: 14px; background: #161618; display: flex; flex-direction: column; gap: 8px; min-width: 0; text-decoration: none; color: var(--ink); }
 a.pipe-step:hover { border-color: var(--line-strong); color: var(--ink); }
-.pipe-step .pipe-state { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
-.pipe-step .pipe-no { width: 22px; height: 22px; border-radius: 50%; background: var(--raised); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; flex: none; }
-.pipe-step .pipe-label { font-family: var(--font-condensed); font-weight: 800; font-size: 19px; letter-spacing: 0.5px; text-transform: uppercase; line-height: 1.1; color: var(--muted); }
-.pipe-step .pipe-detail { font-size: 12px; color: var(--muted); line-height: 1.35; }
-.pipe-step.done { border-color: rgba(34, 197, 94, 0.45); background: #122018; }
-.pipe-step.done .pipe-state { color: var(--green-soft); }
-.pipe-step.done .pipe-no { background: var(--green); color: #06180d; }
-.pipe-step.done .pipe-label { color: var(--ink); }
-.pipe-step.current { border-color: var(--red); background: var(--red-bg); box-shadow: 0 0 0 1px var(--red) inset; }
-.pipe-step.current .pipe-state { color: var(--red-soft); }
+.pipe-step .pipe-state { display: flex; align-items: center; gap: 8px; font: 700 11px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #8b8b92; }
+.pipe-step .pipe-no { width: 20px; height: 20px; border-radius: 50%; background: #2a2a2e; color: #a1a1a8; display: inline-grid; place-items: center; font: 700 11px/1 var(--font); flex: none; }
+.pipe-step .pipe-label { font-family: var(--font-condensed); font-style: italic; font-weight: 700; font-size: 18px; letter-spacing: 0; text-transform: uppercase; line-height: 1; color: #a1a1a8; }
+.pipe-step .pipe-detail { font: 500 12px/1.45 var(--font); color: #8b8b92; }
+.pipe-step.done { border-color: rgba(47,191,90,.45); background: rgba(47,191,90,.07); }
+.pipe-step.done .pipe-state { color: #2fbf5a; }
+.pipe-step.done .pipe-no { background: #2fbf5a; color: #0b0b0c; }
+.pipe-step.done .pipe-label { color: #f4f4f5; }
+.pipe-step.current { border-color: var(--red); background: rgba(216,30,39,.12); box-shadow: none; }
+.pipe-step.current .pipe-state { color: var(--red); }
 .pipe-step.current .pipe-no { background: var(--red); color: #ffffff; }
-.pipe-step.current .pipe-label { color: #ffffff; }
-.pipe-step.current .pipe-detail { color: var(--header-text); }
+.pipe-step.current .pipe-label { color: #f4f4f5; }
+.pipe-step.current .pipe-detail { color: #e6e6e8; }
 .next-up { border-left: 4px solid var(--red); display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 14px 24px; padding: 20px 24px; }
 .next-up .next-text { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .next-up .next-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--red-soft); }
@@ -721,11 +721,11 @@ select.season-pick:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-co
 .wf-empty { margin: 0 28px; }
 
 /* ---- the five tabs of a game: Game Stats, Pipeline, Shot Review, Tags, AI Review ---- */
-.game-tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
-.game-tabs a { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 7px; font-family: var(--font-condensed); font-weight: 700; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; color: var(--header-text); text-decoration: none; white-space: nowrap; }
-.game-tabs a:hover { background: var(--card-2); color: #ffffff; }
+.game-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; background: #161618; border: 1px solid #232327; border-radius: 10px; padding: 6px; }
+.game-tabs a { height: 36px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 6px; font-family: var(--font-condensed); font-style: italic; font-weight: 700; font-size: 14px; letter-spacing: 0; text-transform: uppercase; color: #e6e6e8; text-decoration: none; white-space: nowrap; }
+.game-tabs a:hover { background: #1b1b1e; color: #ffffff; }
 .game-tabs a.on { background: var(--red); color: #ffffff; }
-.tab-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--amber); color: #111; font-family: var(--font); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; letter-spacing: 0; }
+.tab-badge { width: 18px; height: 18px; border-radius: 50%; background: var(--red); color: #ffffff; font: normal 700 11px/1 var(--font); display: inline-grid; place-items: center; letter-spacing: 0; }
 .game-tabs a.on .tab-badge { background: #ffffff; color: var(--red); }
 
 /* ================================ Home, as the design draws it (01 · Home) ================================ */
@@ -833,3 +833,15 @@ select.season-pick:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-co
   .hm-sched-row { grid-template-columns: 80px minmax(0, 1fr) 100px 160px 150px; }
   .hm-sched-row > :nth-child(3), .hm-sched-row > :nth-child(6), .hm-sched-row > :nth-child(7) { display: none; }
 }
+
+/* ================================ the game screens' shared head, as the design draws it (01a–01f) ================================ */
+.gm-main { padding: 24px 28px 32px; gap: 16px; }
+.gm-head { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.gm-head-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.gm-back { font: 500 13px var(--font); color: #a1a1a8; text-decoration: none; }
+.gm-back:hover { color: #ffffff; }
+.gm-title { margin: 0; font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 34px; line-height: 1; color: #f4f4f5; }
+.gm-line { font: 500 13px var(--font); color: #a1a1a8; }
+.gm-line a { color: #f4f4f5; }
+.gm-head .game-tabs { flex: none; }
+.gm-card { background: #161618; border: 1px solid #232327; border-radius: 10px; }

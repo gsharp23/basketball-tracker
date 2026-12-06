@@ -25,7 +25,8 @@ The files (all under data/, never in git)
                             "links": [{"label": "MaxPreps", "url": "https://..."}],
                             "info": {"record": "12-4", "points_for": "48", "points_against": "39", "coach": "",
                                      "level": "", "source": "", "updated": "2026-10-12"},   (typed or pasted by the coach)
-                            "roster": {"5": "Name"}}},            their players by number, kept on this laptop
+                            "roster": {"5": "Name"},             their players by number, kept on this laptop
+                            "jersey": "black", "our_jersey": "white"}},   the shirts when we play them (JERSEY_COLOURS)
          "home": {"place": "<our town>", "lat": null, "lon": null}}     the opponents; our own team is not a row
     data/<stem>/game_info.json      what the coach said about one game (INFO_DEFAULTS lists every key)
         "season_id" (None = Unassigned), "opponent_id", "opponent" (the name, kept for display), "date",
@@ -337,6 +338,15 @@ def merges_for(season_id):
 
 # ---------------------------------------------------------------- teams (the opponents)
 
+# The jersey colours the Game stats roster card offers (the design's eight swatches), by name. "" = not said.
+JERSEY_COLOURS = ("white", "black", "red", "navy", "gray", "royal", "green", "gold")
+
+
+def check_jersey(colour):
+    colour = str(colour or "").strip().lower()
+    return colour if colour in JERSEY_COLOURS else ""
+
+
 TEAM_INFO_KEYS = ("record", "points_for", "points_against", "coach", "level", "source", "updated")
 
 
@@ -372,7 +382,8 @@ def clean_team(saved):
             "lat": clean_number(saved.get("lat")), "lon": clean_number(saved.get("lon")),
             "links": clean_links(saved.get("links")),
             "info": {key: str(info.get(key) or "")[:200] for key in TEAM_INFO_KEYS},
-            "roster": {str(number): str(name) for number, name in roster.items()}}
+            "roster": {str(number): str(name) for number, name in roster.items()},
+            "jersey": check_jersey(saved.get("jersey")), "our_jersey": check_jersey(saved.get("our_jersey"))}
 
 
 def clean_home(saved):
@@ -456,7 +467,8 @@ def team_or_create(name):
 def update_team(team_id, changes):
     """Change a team: name, short, colour, notes ({number: text}; an empty text removes the note), place, lat, lon,
     links ([{label, url}], the whole list), info ({record, points_for, points_against, coach, level, source}: what the
-    coach typed or pasted about them; "updated" is set to today), roster ({number: name}, the whole list)."""
+    coach typed or pasted about them; "updated" is set to today), roster ({number: name}, the whole list), jersey and
+    our_jersey (their shirts and ours when we play them: one of JERSEY_COLOURS, "" for not said)."""
     data = load_teams()
     if team_id not in data["teams"]:
         raise Problem("There is no team with that id any more. Reload the page.")
@@ -500,6 +512,9 @@ def update_team(team_id, changes):
         row["info"]["updated"] = today().isoformat()
     if "roster" in changes:
         row["roster"] = check_roster({"players": changes["roster"]})["players"]
+    for key in ("jersey", "our_jersey"):
+        if key in changes:
+            row[key] = check_jersey(changes[key])
     save_teams(data)
     return row
 

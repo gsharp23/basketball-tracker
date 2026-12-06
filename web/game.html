@@ -128,22 +128,27 @@
 .det-map { font-family: var(--font-condensed); font-weight: 800; font-size: 44px; line-height: 1; color: var(--ink); }
 .det-table td, .det-table th { padding: 6px 8px; }
 @media (max-width: 900px) { .det-body { grid-template-columns: 1fr; } }
-.model-card { padding: 12px 16px; }
+.model-card { padding: 12px 16px; border-radius: 10px; }
+.model-row { display: flex; align-items: center; gap: 16px; }
+.model-row .label { font: 600 12px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #a1a1a8; white-space: nowrap; }
+.model-row #model-pick { height: 38px; background: #0f0f11; border: 1px solid #2a2a2e; border-radius: 7px; font: 600 14px var(--font); color: #f4f4f5; }
+.model-row #model-note { font: 500 13px/1.4 var(--font); color: #a1a1a8; }
+.game-head { padding-bottom: 0; border-bottom: 0; }
 .model-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 </style>
 </head>
 <body class="area-analysis">
 <header class="site-header" id="site-header"></header>
 
-<main class="page page-wide">
+<main class="page page-wide gm-main">
   <div class="page-head game-head">
     <div class="head-text">
-      <a href="games.html" class="back-link" id="back-link">← Games</a>
-      <h1 class="title title-medium" id="game-title">Game</h1>
+      <a href="home.html" class="back-link gm-back" id="back-link">← Games</a>
+      <h1 class="title title-medium gm-title" id="game-title">Game</h1>
       <!-- One line under the title, as in the mockup: date · home · length · where it was processed, then the small
            links "Set final score", "we wear white · change" and "Name the opponent". Each link opens one of the
            small forms below, which are hidden until then. -->
-      <div class="subtitle-small" id="game-line">Loading...</div>
+      <div class="subtitle-small gm-line" id="game-line">Loading...</div>
       <!-- Whose numbers: this page (our team) or the opponent's team page. It sat in the top right corner; the view tabs are there now. -->
       <div class="head-switch">
         <div class="segment" id="team-switch" aria-label="Our team or the opponent">
@@ -172,8 +177,8 @@
         <button class="btn btn-light btn-sm" id="opponent-cancel" type="button">Cancel</button>
       </form>
     </div>
-    <!-- The five tabs of a game (app.js gameTabs): Game Stats, Pipeline (this page), Shot Review, Tags, AI Review. -->
-    <nav class="game-tabs head-side" id="game-tabs" aria-label="The five tabs of this game"></nav>
+    <!-- The six tabs of a game (app.js fillGameTabs): Game stats, Pipeline (this page), Shot review, Tags, AI review, Final review. -->
+    <nav class="game-tabs head-side" id="game-tabs" aria-label="The six tabs of this game"></nav>
   </div>
 
   <!-- Phase 2: the game's six steps (pipeline.py), drawn by game_pipeline.js. -->

@@ -5,6 +5,7 @@ score and the play-by-play. Pure functions on shots already judged (shots.judge 
     zones(rows)                           [{"zone", "made", "attempts", "pct"}] of the field goals with a known spot
     box_score(rows, names)                {"players": [...most points first], "totals": {...}} for one team's rows
     play_by_play(rows, our_team)          the shots in game order with the running score
+    quarters(rows)                        the points of each team in each quarter (Game stats' box score card)
 A row: {"id", "team", "number", "name", "made", "worth", "kind", "period", "half", "time_s", "watch_time",
         "across", "from_baseline", "zone"}.
 """
@@ -90,3 +91,26 @@ def play_by_play(rows, our_team):
             them += gained
         out.append(dict(row, points=gained, score_us=us, score_them=them))
     return out
+
+
+PERIODS = ("1", "2", "3", "4")
+
+
+def quarters(rows):
+    """{"periods": ["1", "2", "3", "4"] plus "OT" (and "OT2"...) when a shot was tagged there, "us": {period: points},
+    "them": {period: points}, "us_total", "them_total"}, from the tagged shots (row "us" says whose). Every listed
+    period has a number for both teams, 0 when nobody scored in it."""
+    periods = list(PERIODS)
+    for row in rows:
+        period = str(row.get("period") or "1")
+        if period not in periods:
+            periods.append(period)
+    extra = sorted(periods[len(PERIODS):], key=lambda period: (len(period), period))
+    periods = list(PERIODS) + extra
+    reply = {"periods": periods, "us": {period: 0 for period in periods}, "them": {period: 0 for period in periods}}
+    for row in rows:
+        side = "us" if row.get("us") else "them"
+        reply[side][str(row.get("period") or "1")] += points(row)
+    reply["us_total"] = sum(reply["us"].values())
+    reply["them_total"] = sum(reply["them"].values())
+    return reply

@@ -1,10 +1,12 @@
-/* Game Stats, the first of a game's five tabs (pipeline step 6). GET /api/stats/games for the game picker,
+/* Game stats, the first of a game's six tabs (pipeline step 6). GET /api/stats/games for the game picker,
    GET /api/stats/<game> for one game, GET /api/stats/season/<id> for the season totals (stats.html?scope=season; the
-   season's numbers are on Home now). Two views, switched by Box score / Shot chart in the page head, which swaps only
-   the middle of the page, kept in the address (stats.html?game=<stem>&view=shots):
+   season's numbers are on Home now). Two views, switched by Box score / Shot chart under the page head, which swaps
+   only the middle of the page, kept in the address (stats.html?game=<stem>&view=shots):
 
-   Box score   the roster numbers on the left; in the middle the score, the box score (our team or the opponent) and
-               the play-by-play. Clicking a number opens the Shot chart on that player's shots.
+   Box score   as the design draws it: the points of each quarter and the final for both teams; our box score on the
+               left, theirs on the right over the opponent's roster & colours card (GET /api/stats/<game>/opponent,
+               saved with PUT /api/teams/<id>); the play-by-play under them. Clicking a player opens the Shot chart on
+               that player's shots.
    Shot chart  five tiles (FG, 2PT, 3PT, FT, eFG%) of exactly the shots that pass the filters, the filters as rows of
                pills, the court (made dots and missed crosses, or the zones by FG%), and the clip panel: the shot that
                was clicked, Fix spot / # and Open in Shot Review, and the playlist with Previous and Next. In the season
@@ -14,6 +16,9 @@
    data does not give is a dash. */
 
 renderHeader('stats');
+
+// The season names, for the back link ("← Games · 2026-27").
+let seasonNames = {};
 
 const SVG = 'http://www.w3.org/2000/svg';
 const BEFORE = 4, AFTER = 2;
@@ -74,6 +79,10 @@ const scope = { season: null, mode: urlParam('scope') === 'season' || urlParam('
 async function start() {
   const listed = await api('/api/stats/games');
   scope.games = listed.games;
+  api('/api/seasons').then(function (reply) {
+    reply.seasons.forEach(function (row) { seasonNames[row.id] = row.name; });
+    if (st.data) drawGameHead();
+  }).catch(function () {});
   scope.season = await pickedSeason();
   // A link to one game (?game=) opens that game's season.
   const linked = scope.games.find(function (g) { return g.stem === urlParam('game'); });
@@ -89,6 +98,9 @@ async function start() {
   if (!STATIC) {
     api('/api/branding').then(function (info) {
       st.ourName = [info.school_name, info.mascot].filter(Boolean).join(' ');
+      // The box score cards say the mascot large and the school under it, as the design does.
+      st.ourShort = info.mascot || info.school_name || '';
+      st.ourSchool = info.mascot ? info.school_name || '' : '';
       if (st.data) drawGameHead();
       drawAll();
     }).catch(function () {});
@@ -146,7 +158,7 @@ async function show() {
   if (!byId('game-pick').value) {
     st.data = null;
     byId('st-score').replaceChildren();
-    byId('st-line').textContent = 'Tagged shots';
+    byId('st-line').textContent = '';
     address();
     empty('No game with a video in this season yet. Pick another season, or add a game in Settings.');
     return;
@@ -278,7 +290,7 @@ async function load(stem) {
     if (scope.mode !== 'game' || byId('game-pick').value !== stem) return;
     st.data = null;
     byId('st-score').replaceChildren();          // not the score of the game shown before
-    byId('st-line').textContent = 'Tagged shots';
+    byId('st-line').textContent = '';
     address();
     empty(problem.message + ' Stats come from the shots reviewed on Shot Review and tagged on Tags, after the game is processed.');
     return;
@@ -294,8 +306,8 @@ async function load(stem) {
   byId('st-early').hidden = !early;
   address();
   layout();
-  byId('st-line').textContent = d.title + (d.info.date ? ' · ' + d.info.date : '') + ' · from ' + plural(d.shots.length, 'tagged shot');
   drawGameHead();
+  loadOpponent(stem);
   aimVideo();
   drawAll();
   drawDraft(stem);
@@ -333,13 +345,12 @@ function drawGameHead() {
     el('div', { class: 'side us' }, [el('span', { class: 'name' }, st.ourName || 'Our team'), el('span', { class: 'sub' }, [squad, from].filter(Boolean).join(' · '))]),
     el('div', { class: 'points' }, [points(us), el('span', { class: 'dash' }, TO), points(them)]),
     el('div', { class: 'side' }, [el('span', { class: 'name' }, info.opponent || 'Opponent'), el('span', { class: 'sub' }, fmtDate(info.date))]));
-  // Box score: the same score, large, in the middle of the page ("overall score"), our side first.
-  byId('gs-big').replaceChildren(
-    el('div', { class: 'gs-side' }, [el('span', { class: 'gs-num us' + (known(us) ? '' : ' none') }, known(us) ? String(us) : NONE), el('span', { class: 'gs-who' }, st.ourName || 'Our team')]),
-    el('span', { class: 'gs-dash' }, TO),
-    el('div', { class: 'gs-side' }, [el('span', { class: 'gs-num them' + (known(them) ? '' : ' none') }, known(them) ? String(them) : NONE), el('span', { class: 'gs-who' }, info.opponent || 'Opponent')]));
-  byId('gs-score-from').textContent = from === 'Final score' ? 'Overall score' : from;
-  byId('back-link').href = withParams('games.html', { season: scope.season && scope.season !== ALL_VIDEOS ? scope.season : null });
+  // The line under the title, as the design writes it: vs Opponent · 17 Nov 2026 · Home, then how many shots are tagged.
+  const where = info.home === true ? 'Home' : info.home === false ? 'Away' : '';
+  byId('st-line').textContent = [d.title, fmtDate(info.date), where, plural(d.shots.length, 'tagged shot')].filter(Boolean).join(' · ');
+  const season = scope.season && scope.season !== ALL_VIDEOS ? scope.season : null;
+  byId('back-link').textContent = '← Games' + (season && seasonNames[season] ? ' · ' + seasonNames[season] : '');
+  byId('back-link').href = withParams('games.html', { season: season });
 }
 
 // A roster number (or a line of the box score): that player's shot spots, makes and misses, on the Shot chart.
@@ -407,7 +418,7 @@ function tidy() {
 function drawAll() {
   tidy();
   drawFilters(); drawTiles(); drawCourt(); drawCourtHead(); drawLegend(); drawPanel(); drawCaption();
-  if (st.data) { drawRoster(); drawTables(); drawPbp(); }
+  if (st.data) { drawQuarters(); drawBoxes(); drawPbp(); }
 }
 
 /* ---- Shot chart: the tiles and the filters ---- */
@@ -433,7 +444,7 @@ function drawTiles() {
   setTile('tile-efg', fg.length ? ((madeOf(fg) + 0.5 * madeOf(threes)) / fg.length * 100).toFixed(1) + '%' : null, '');
 }
 
-const SEGS = { 'f-view': 'view', 'f-game': 'game', 'f-team': 'team', 'roster-team': 'team', 'f-type': 'type', 'f-half': 'half',
+const SEGS = { 'f-view': 'view', 'f-game': 'game', 'f-team': 'team', 'f-type': 'type', 'f-half': 'half',
                'f-result': 'result', 'f-player': 'player' };
 
 function drawFilters() {
@@ -730,69 +741,207 @@ function drawCaption() {
 }
 byId('cap-watch').addEventListener('click', function () { if (st.picked) playClip(st.picked); });
 
-/* ---- Box score: the roster beside the court ---- */
+/* ---- Box score: the points of each quarter ---- */
 
-function drawRoster() {
-  const box = st.data.box[st.team];
-  byId('roster-title').textContent = st.team === 'us' ? 'Our roster' : (st.data.info.opponent || 'Opponent');
-  const holder = byId('roster');
-  const shooting = function (p) { return p.fgm + TO + p.fga + ' FG · ' + p.tpm + TO + p.tpa + ' 3P'; };
-  // One round number per player, two to a row (as on Home's roster). The title says the name and the shooting.
-  holder.replaceChildren.apply(holder, box.players.map(function (p) {
-    const name = p.name || (p.number === '?' ? 'Number not known' : 'No. ' + p.number);
-    return el('button', { type: 'button', class: 'gs-no' + (st.player === p.number ? ' on' : ''), 'data-player': p.number,
-                          title: name + ' · ' + p.pts + ' pts · ' + shooting(p) + '. Click for their shots on the court.',
-                          onclick: function () { showPlayerShots(p.number); } }, p.number === '?' ? '?' : p.number);
-  }));
-  if (!box.players.length) holder.replaceChildren(el('div', { class: 'small muted' }, 'No player has a shot yet.'));
+// Two rows, us then them: Q1 to Q4 (and OT when a shot was tagged there) from the tagged shots, then the final. The
+// final is the score typed in when there is one, else the tagged points; a side nobody knows is a dash.
+function finalOf(side) {
+  const score = st.data.score || {};
+  const typed = side === 'us' ? score.typed_us : score.typed_them;
+  if (typed !== null && typed !== undefined) return typed;
+  return st.data.shots.length ? (side === 'us' ? score.us : score.them) : null;
 }
-
-/* ---- Box score: the tables ---- */
-
-// One line per player and the team totals, with only the columns the reply has. A click on a line picks the player.
-function boxTable(box) {
-  const tracked = st.data.tracking && st.data.tracking.events > 0;
-  const titles = { AST: st.data.tracking ? st.data.tracking.words : '', TO: st.data.tracking ? st.data.tracking.words : '', STL: st.data.tracking ? st.data.tracking.words : '' };
-  const head = el('tr', {}, ['Player', 'PTS', 'FG', 'FG%', '3P', '3P%', 'FT', 'FT%'].concat(tracked ? ['AST', 'TO', 'STL'] : [])
-    .map(function (h) { return el('th', { title: titles[h] || null }, h); }));
-  function tr(p, total) {
-    const cells = [el('td', {}, total ? 'Team totals' : '#' + p.number + (p.name ? ' ' + p.name : '')), el('td', {}, String(p.pts)),
-      el('td', {}, p.fgm + TO + p.fga), el('td', {}, pctWords(p.fg_pct)), el('td', {}, p.tpm + TO + p.tpa), el('td', {}, pctWords(p.tp_pct)),
-      el('td', {}, p.ftm + TO + p.fta), el('td', {}, pctWords(p.ft_pct))];
-    if (tracked) cells.push(el('td', {}, String(p.ast || 0)), el('td', {}, String(p.to || 0)), el('td', {}, String(p.stl || 0)));
-    if (total) return el('tr', { class: 'tot' }, cells);
-    return el('tr', { class: 'line' + (st.player === p.number ? ' hilite' : ''), title: 'Show this player\'s shots on the Shot chart',
-                      onclick: function () { showPlayerShots(p.number); } }, cells);
+function quarterWords(period) { return /^\d$/.test(period) ? 'Q' + period : period; }
+function drawQuarters() {
+  const q = st.data.quarters || { periods: ['1', '2', '3', '4'], us: {}, them: {} };
+  const info = st.data.info || {}, tagged = st.data.shots.length > 0;
+  const holder = byId('gs-quarters');
+  holder.style.setProperty('--q', q.periods.length);
+  function row(side, name, who) {
+    const final = finalOf(side);
+    return el('div', { class: 'gs-q-row', 'data-side': side }, [
+      el('span', { class: 'gs-q-team' }, [el('span', { class: 'gs-q-name' }, name), el('span', { class: 'gs-q-who' }, who)])]
+      .concat(q.periods.map(function (period) {
+        const value = tagged ? q[side][period] : null;
+        return el('span', { class: 'gs-q-pts' + (value === null ? ' gs-q-none' : '') }, value === null ? NONE : String(value));
+      }))
+      .concat([el('span', { class: 'gs-q-final' + (side === 'us' ? ' us' : '') + (final === null ? ' gs-q-none' : '') }, final === null ? NONE : String(final))]));
   }
-  const rows = box.players.filter(function (p) { return p.fga || p.fta || p.ast || p.to || p.stl || p.number === st.player; }).map(function (p) { return tr(p, false); });
-  const note = tracked && st.data.tracking.words ? el('div', { class: 'small muted box-note' }, st.data.tracking.words) : null;
-  return el('div', {}, [el('div', { class: 'table-wrap' }, el('table', { class: 'table box' }, [el('thead', {}, head), el('tbody', {}, rows.concat([tr(box.totals, true)]))])), note]);
+  const score = st.data.score || {};
+  const typed = (score.typed_us !== null && score.typed_us !== undefined) || (score.typed_them !== null && score.typed_them !== undefined);
+  let note = '';
+  if (typed && tagged && (score.us !== score.typed_us || score.them !== score.typed_them)) {
+    note = 'The quarters add up the tagged shots (' + score.us + TO + score.them + '); the final is the score typed in.';
+  } else if (!typed && tagged) note = 'From the tagged shots: no final score has been typed in yet.';
+  holder.replaceChildren.apply(holder, [
+    el('div', { class: 'gs-q-row head' }, [el('span', {}, 'Box score')].concat(q.periods.map(function (p) { return el('span', {}, quarterWords(p)); }), [el('span', {}, 'Final')])),
+    row('us', st.ourShort || st.ourName || 'Our team', st.ourSchool || 'Us'),
+    row('them', info.opponent || 'Opponent', 'Opponent')].concat(note ? [el('div', { class: 'gs-q-note' }, note)] : []));
 }
-function drawBox() { byId('tab-box').replaceChildren(boxTable(st.data.box.us)); }
-function drawOpp() { byId('tab-opp').replaceChildren(boxTable(st.data.box.them)); }
-// The two tabs are the two teams: the tab, the roster and the court all show the same one.
-function drawTables() {
-  const box = st.data.box, tabs = byId('tabs').querySelectorAll('button');
-  tabs[0].textContent = (st.ourName || 'Our team') + ' box · ' + plural(box.us.totals.pts, 'tagged pt');
-  tabs[1].textContent = (st.data.info.opponent || 'Opponent') + ' · ' + plural(box.them.totals.pts, 'tagged pt');
-  tabs[0].classList.toggle('on', st.team === 'us');
-  tabs[1].classList.toggle('on', st.team === 'them');
-  byId('tab-box').hidden = st.team !== 'us';
-  byId('tab-opp').hidden = st.team === 'us';
-  drawBox(); drawOpp(); drawBehind();
+
+/* ---- Box score: the two teams' players ---- */
+
+// One card per team, as the design draws it: the name and the points, then #, Player, PTS, FG, 3P, FT for each
+// player who did something, and the Team line. A player with no name reads "Unknown". A click on a line opens
+// the Shot chart on that player's shots.
+function boxCard(side) {
+  const box = st.data.box[side];
+  const name = side === 'us' ? (st.ourShort || st.ourName || 'Our team') : (st.data.info.opponent || 'Opponent');
+  const line = function (cells, cls, extra) { return el('div', Object.assign({ class: 'gs-line' + (cls ? ' ' + cls : '') }, extra || {}), cells); };
+  const players = box.players.filter(function (p) { return p.fga || p.fta; });       // a line per player with a tagged shot
+  const parts = [
+    el('div', { class: 'gs-box-head' }, [el('span', { class: 'gs-box-name' }, name), el('span', { class: 'gs-box-pts' }, players.length ? String(box.totals.pts) : NONE)]),
+    line(['#', 'Player', 'PTS', 'FG', '3P', 'FT'].map(function (h) { return el('span', {}, h); }), 'head')];
+  players.forEach(function (p) {
+    const known = p.number && p.number !== '?';
+    parts.push(line([el('span', { class: 'no' }, known ? p.number : '?'),
+      el('span', { class: 'nm' + (p.name ? '' : ' unknown') }, p.name || (known ? 'Unknown' : 'Number not read')),
+      el('span', { class: 'pts' }, String(p.pts)), el('span', {}, p.fgm + TO + p.fga), el('span', {}, p.tpm + TO + p.tpa), el('span', {}, p.ftm + TO + p.fta)],
+      'player', { title: 'Show this player\'s shots on the Shot chart', onclick: function () { st.team = side; showPlayerShots(p.number); } }));
+  });
+  if (!players.length) parts.push(el('div', { class: 'gs-box-empty' }, 'No shots tagged for this team yet.'));
+  const t = box.totals;
+  parts.push(line([el('span', {}), el('span', {}, 'Team'), el('span', {}, players.length ? String(t.pts) : NONE),
+    el('span', {}, players.length ? t.fgm + TO + t.fga : NONE), el('span', {}, players.length ? t.tpm + TO + t.tpa : NONE),
+    el('span', {}, players.length ? t.ftm + TO + t.fta : NONE)], 'team'));
+  if (side === 'us' && st.data.tracking && st.data.tracking.events > 0 && st.data.tracking.words) {
+    parts.push(el('div', { class: 'gs-box-note' }, 'AST ' + t.ast + ' · TO ' + t.to + ' · STL ' + t.stl + '. ' + st.data.tracking.words));
+  }
+  return parts;
 }
-// The chosen player's made shots, one button each: the plays behind the points.
-function drawBehind() {
-  const holder = byId('st-behind');
-  const made = st.player ? filtered().filter(function (row) { return row.made; }) : [];
-  holder.hidden = !made.length;
-  if (!made.length) return;
-  const points = made.reduce(function (sum, row) { return sum + (isFree(row) ? 1 : (row.worth || 2)); }, 0);
-  holder.replaceChildren.apply(holder, [el('span', { class: 'lab' }, 'Plays behind ' + plural(points, 'pt') + ':')].concat(made.map(function (row) {
-    return el('button', { type: 'button', class: row === st.picked ? 'on' : null, title: rowWords(row), onclick: function () { pick(row, true); } },
-              [el('b', {}, kindOf(row)), [periodWords(row.period), clock(shotAt(row))].filter(Boolean).join(' · ')]);
-  })));
+function drawBoxes() {
+  byId('gs-us').replaceChildren.apply(byId('gs-us'), boxCard('us'));
+  byId('gs-them').replaceChildren.apply(byId('gs-them'), boxCard('them'));
 }
+
+/* ---- Box score: the opponent's roster & colours ---- */
+
+// The design's eight jersey swatches. The names are what is saved (library.JERSEY_COLOURS).
+const JERSEYS = [['white', 'White', '#f4f4f5'], ['black', 'Black', '#141414'], ['red', 'Red', '#c8202a'], ['navy', 'Navy', '#1e2b4a'],
+                 ['gray', 'Gray', '#8b8b92'], ['royal', 'Royal', '#2f55c8'], ['green', 'Green', '#1f7a43'], ['gold', 'Gold', '#d4a62a']];
+const MIN_SLOTS = 14;
+const opp = { stem: '', team: null, jersey: '', ourJersey: '', slots: [] };
+
+// What the card needs, read afresh for each game: the team (its saved roster and colours) and the game it was
+// carried over from.
+async function loadOpponent(stem) {
+  let reply;
+  try { reply = await api('/api/stats/' + enc(stem) + '/opponent'); } catch (problem) { reply = { team: null, problem: problem.message }; }
+  if (!st.data || st.data.stem !== stem) return;
+  opp.stem = stem;
+  opp.team = reply.team;
+  opp.jersey = reply.team ? reply.team.jersey : '';
+  opp.ourJersey = reply.team ? reply.team.our_jersey : '';
+  const roster = reply.team ? reply.team.roster : {};
+  opp.slots = Object.keys(roster).sort(function (a, b) { return Number(a) - Number(b); }).map(function (number) { return { number: number, name: roster[number] }; });
+  while (opp.slots.length < MIN_SLOTS) opp.slots.push({ number: '', name: '' });
+  drawOpponent(reply);
+}
+
+function oppShort(name) { return (name || '').split(/\s+/)[0] || 'Opponent'; }
+function drawOpponent(reply) {
+  const team = opp.team;
+  byId('opp-title').textContent = (team ? oppShort(team.name) : 'Opponent') + ' roster & colors';
+  byId('opp-why').textContent = 'Jersey numbers give the model a reference when it reads numbers.' + (team ? ' Saved to every game vs ' + team.name + '.' : '');
+  for (const id of ['opp-colours', 'opp-roster', 'opp-foot']) byId(id).hidden = !team;
+  byId('opp-none').hidden = !!team;
+  if (!team) {
+    byId('opp-carried').hidden = true;
+    byId('opp-none').replaceChildren(reply.problem ? reply.problem
+      : 'This game has no opponent yet. Name the opponent on the ', el('a', { href: withParams('game.html', { game: st.data.stem }) }, 'Pipeline tab'),
+      reply.problem ? '' : ', then their roster and colors are kept here for every game against them.');
+    return;
+  }
+  const filled = opp.slots.filter(function (slot) { return slot.number; });
+  const named = filled.filter(function (slot) { return slot.name; });
+  const carried = byId('opp-carried');
+  if (reply.last_game && filled.length) {
+    carried.textContent = 'Carried over from your last game vs ' + team.name + ' (' + fmtDate(reply.last_game.date) + '): ' +
+      plural(filled.length, 'number') + ', ' + plural(named.length, 'name') + '. Edit them or fill the open slots.';
+    carried.hidden = false;
+  } else if (!filled.length) {
+    carried.textContent = reply.last_game ? 'Nothing saved from your last game vs ' + team.name + ' (' + fmtDate(reply.last_game.date) + '). Type the numbers you know.'
+      : 'First game vs ' + team.name + ' on record. Type the numbers you know; the next game against them starts with them.';
+    carried.hidden = false;
+  } else carried.hidden = true;
+  drawSwatches('jersey-them', 'jersey');
+  drawSwatches('jersey-us', 'ourJersey');
+  drawSlots();
+}
+
+function drawSwatches(id, key) {
+  const holder = byId(id);
+  holder.replaceChildren.apply(holder, JERSEYS.map(function (colour) {
+    const on = opp[key] === colour[0];
+    return el('button', { type: 'button', class: 'gs-swatch' + (on ? ' on' : ''), role: 'radio', 'aria-checked': on ? 'true' : 'false', 'data-colour': colour[0],
+                          title: on ? colour[1] + ' (click again to clear)' : colour[1],
+                          onclick: function () { opp[key] = on ? '' : colour[0]; drawSwatches(id, key); } },
+      [el('span', { class: 'dot', style: 'background:' + colour[2] }), el('span', { class: 'word' }, colour[1])]);
+  }));
+}
+
+function drawSlots() {
+  const holder = byId('opp-slots');
+  holder.replaceChildren.apply(holder, opp.slots.map(function (slot) {
+    const number = el('input', { class: 'num', placeholder: '#', inputmode: 'numeric', maxlength: '3', value: slot.number, 'aria-label': 'Jersey number' });
+    const name = el('input', { class: 'name', placeholder: 'Name (optional)', maxlength: '40', value: slot.name, 'aria-label': 'Name' });
+    number.addEventListener('input', function () { slot.number = number.value.replace(/\D/g, ''); if (number.value !== slot.number) number.value = slot.number; countSlots(); });
+    name.addEventListener('input', function () { slot.name = name.value; });
+    return el('div', { class: 'gs-slot' }, [number, name]);
+  }));
+  countSlots();
+}
+function countSlots() {
+  byId('opp-count').textContent = opp.slots.filter(function (slot) { return slot.number; }).length + ' of ' + opp.slots.length + ' slots filled';
+}
+
+// {number: name} from the slots. A number twice is a problem the coach has to fix (the server says the same).
+function rosterOfSlots() {
+  const roster = {};
+  for (const slot of opp.slots) {
+    if (!slot.number) continue;
+    const number = String(Number(slot.number));
+    if (number in roster) throw new Error('Number ' + number + ' is listed twice.');
+    roster[number] = slot.name.trim();
+  }
+  return roster;
+}
+
+async function saveOpponent() {
+  if (!opp.team) return false;
+  let roster;
+  try { roster = rosterOfSlots(); } catch (problem) { toast(problem.message, 'bad'); return false; }
+  try {
+    await putJSON('/api/teams/' + enc(opp.team.id), { roster: roster, jersey: opp.jersey, our_jersey: opp.ourJersey });
+  } catch (problem) { toast(problem.message, 'bad'); return false; }
+  toast(opp.team.name + ': roster and colors saved.', 'good');
+  return true;
+}
+
+byId('opp-add').addEventListener('click', function () {
+  opp.slots.push({ number: '', name: '' });
+  drawSlots();
+  const inputs = byId('opp-slots').querySelectorAll('input.num');
+  inputs[inputs.length - 1].focus();
+});
+byId('opp-save').addEventListener('click', async function () {
+  this.disabled = true;
+  if (await saveOpponent()) { const stem = opp.stem; await load(stem); }
+  this.disabled = false;
+});
+// Saves, then sends the game to Colab (the shared question first: app.js sendGameToColab), so the jersey numbers are
+// read against the roster.
+byId('opp-run').addEventListener('click', async function () {
+  const button = this;
+  button.disabled = true;
+  try {
+    if (!(await saveOpponent())) return;
+    let marked = false;
+    try { marked = !!(await api('/api/game/' + enc(opp.stem) + '/court')).ready; } catch (problem) { marked = false; }
+    await sendGameToColab({ stem: opp.stem, title: st.data ? st.data.title : opp.stem, court_marked: marked });
+  } finally { button.disabled = false; }
+});
+
 function drawPbp() {
   const list = st.data.play_by_play;
   const them = st.data.info.opponent || 'Opponent';
@@ -808,15 +957,6 @@ function drawPbp() {
   byId('pbp-title').textContent = 'Play by play · ' + list.length;
   byId('tab-pbp').replaceChildren(rows.length ? el('div', { class: 'pbp-list' }, rows) : el('div', { class: 'small muted pbp-none' }, 'No shots tagged yet.'));
 }
-
-byId('tabs').addEventListener('click', function (event) {
-  const b = event.target.closest('button');
-  if (!b) return;
-  const team = b.dataset.tab === 'opp' ? 'them' : 'us';
-  if (team === st.team) return;
-  st.team = team; st.player = ''; st.zone = '';
-  drawAll();
-});
 
 /* ---- the switches ---- */
 

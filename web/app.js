@@ -451,13 +451,14 @@ function renderHeader(active, options) {
   renderSidebar(active);
 }
 
-/* ---- the five tabs of one game, the same bar on each of its screens ---- */
+/* ---- the six tabs of one game, the same bar on each of its screens ---- */
 
-// [id, words, page]. Game Stats is first: the score sits in the middle of it by default.
-const GAME_TABS = [['stats', 'Game Stats', 'stats.html'], ['pipeline', 'Pipeline', 'game.html'], ['review', 'Shot Review', 'camera.html'],
-                   ['tags', 'Tags', 'tag.html'], ['ai', 'AI Review', 'review.html']];
+// [id, words, page]. Game Stats is first: the score sits in the middle of it by default. Final Review is the last
+// step: the coach's decisions matched against the AI's, then the stats are locked.
+const GAME_TABS = [['stats', 'Game stats', 'stats.html'], ['pipeline', 'Pipeline', 'game.html'], ['review', 'Shot review', 'camera.html'],
+                   ['tags', 'Tags', 'tag.html'], ['ai', 'AI review', 'review.html'], ['final', 'Final review', 'final.html']];
 
-// Fill <nav id="game-tabs"> (or the holder given) with the five tabs of this game, `active` lit. AI Review carries
+// Fill <nav id="game-tabs"> (or the holder given) with the six tabs of this game, `active` lit. AI Review carries
 // the number of flags still open, read from GET /api/ai-review/<stem> (nothing shows when that cannot be read).
 function fillGameTabs(stem, active, holder) {
   holder = holder || document.getElementById('game-tabs');

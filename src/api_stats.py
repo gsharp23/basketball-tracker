@@ -11,6 +11,12 @@
                                   The box score's AST, TO and STL and the play-by-play's passes and turnovers come
                                   from the ball track (ball_possession.py), "from tracking" until the coach confirms
                                   them on Camera; the coach's hand-tagged possessions win where both exist.
+                                  "quarters" (shot_chart.quarters) is the points per quarter for the box score card.
+    GET /api/stats/{stem}/opponent  Game stats' "roster & colors" card: the opponent ({"id", "name", "roster",
+                                  "jersey", "our_jersey"}, or null when the game has no opponent yet), "colours"
+                                  (library.JERSEY_COLOURS) and "last_game" ({"stem", "date"}: the newest other game
+                                  against them, the one the saved roster was carried over from; null for a first
+                                  meeting). The card saves with PUT /api/teams/{id} {roster, jersey, our_jersey}.
 """
 from fastapi import APIRouter, HTTPException
 
@@ -178,14 +184,41 @@ def game(stem: str):
     theirs = [row for row in rows if not row["us"]]
     pbp = shot_chart.play_by_play(rows, who["our_team"])
     tracked = tracked_parts(stem, who)
-    box = {"us": shot_chart.box_score(ours, {str(k): v for k, v in roster.items()}), "them": shot_chart.box_score(theirs)}
+    team = library.load_teams()["teams"].get(info.get("opponent_id") or "")
+    their_names = {number: name for number, name in (team["roster"] if team else {}).items() if name}
+    box = {"us": shot_chart.box_score(ours, {str(k): v for k, v in roster.items()}),
+           "them": shot_chart.box_score(theirs, their_names)}
     add_tracked(box["us"], tracked["counts"], who["our_team"])
     add_tracked(box["them"], tracked["counts"], who["their_team"])
     import pipeline
     return {"stem": stem, "early": pipeline.early_of(stem), "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
             "court": library.court_of(stem), "watch": watch, "our_team": who["our_team"], "their_team": who["their_team"],
-            "shots": rows, "zones": {"us": shot_chart.zones(ours), "them": shot_chart.zones(theirs)},
+            "shots": rows, "quarters": shot_chart.quarters(rows), "zones": {"us": shot_chart.zones(ours), "them": shot_chart.zones(theirs)},
             "box": box, "tracking": {"events": len(tracked["events"]), "confirmed": tracked["confirmed"],
                                      "words": tracked["words"]},
             "play_by_play": with_events(pbp, tracked["events"], who), "score": {"us": pbp[-1]["score_us"] if pbp else 0, "them": pbp[-1]["score_them"] if pbp else 0,
                                            "typed_us": info.get("score_us"), "typed_them": info.get("score_them")}}
+
+
+@router.get("/{stem}/opponent")
+def opponent(stem: str):
+    api_tag.need_video(stem)
+    info = library.game_info(stem)
+    team_id = info.get("opponent_id") or ""
+    team = library.load_teams()["teams"].get(team_id)
+    reply = {"team": None, "colours": list(library.JERSEY_COLOURS), "last_game": None}
+    if not team:
+        return reply
+    reply["team"] = {"id": team_id, "name": team["name"], "roster": team["roster"],
+                     "jersey": team["jersey"], "our_jersey": team["our_jersey"]}
+    reply["last_game"] = last_game_against(stem, team_id, info.get("date") or "")
+    return reply
+
+
+def last_game_against(stem, team_id, date):
+    """The newest game against the team other than this one ({"stem", "date"}), preferring one played before this
+    game's date; None when this is the first meeting on record."""
+    others = [game for game in library.games_in(team_id=team_id) if game["name"] != stem]
+    before = [game for game in others if date and game["info"]["date"] and game["info"]["date"] < date]
+    chosen = (before or others)[-1:]
+    return {"stem": chosen[0]["name"], "date": chosen[0]["info"]["date"]} if chosen else None
