@@ -1413,7 +1413,8 @@ def season_summary(season_id, leave_out=()):
      "shots": {"count", "marks" (folded, for the season shot map), "court", "shares": area_shares},
      "players": season_players (the Players page), "leaders": leaders_of,
      "provisional": True when any game's court was marked with stand-in clicks,
-     "drafts": stems left out because their AI Review still has open flags (ai_review.py)}
+     "drafts": stems left out because their AI Review still has open flags (ai_review.py) and their final stats
+               are not locked (final_review.py)}
 
     leave_out: stems of games not to count at all (Stats > Season totals leaves out the games with early stats).
     """
@@ -1428,9 +1429,11 @@ def season_summary(season_id, leave_out=()):
         names = season["roster"]["players"]
     rows = [game_row(game) for game in games_in(season_id=season_id) if game["name"] not in leave_out]
     # The gate: a game whose AI Review still has open flags is a draft. Its shots and players are not counted until
-    # every flag is resolved (its typed final score still counts in the record).
+    # every flag is resolved (its typed final score still counts in the record), or until the coach locks its final
+    # stats on Final Review (final_review.py): a locked game always counts.
     import ai_review                              # here, not at the top: ai_review reads this module
-    drafts = ai_review.drafts([row["stem"] for row in rows])
+    import final_review
+    drafts = [stem for stem in ai_review.drafts([row["stem"] for row in rows]) if not final_review.locked(stem)]
     rows = [row for row in rows if row["stem"] not in drafts]
     schedule = schedule_rows(season_id)          # the fixtures, with the videos' rows where linked
     if leave_out:

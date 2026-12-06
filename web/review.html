@@ -4,60 +4,69 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Review · Hoops Tracker</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700;800&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 <style>
-/* AI Review: compare (worked out on this computer), mark (a dot per flag on the video's timeline, with a short
-   reason), correct (the coach steps through and resolves each one; the AI decides nothing). */
-.ai-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px; justify-content: space-between; }
-.ai-summary { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
-.ai-summary .words { font-size: 15px; flex: 1 1 360px; min-width: 0; }
-.ai-gate { font-weight: 700; }
-.ai-gate.open { color: var(--amber-soft); }
-.ai-gate.done { color: var(--green-soft); }
+/* AI review (01e in the design): compare (worked out on this computer), mark (a dot per flag on the video's
+   timeline, with a short reason), correct (the coach steps through and resolves each one; the AI decides nothing).
+   The design's values: a red dot ring and red words for an open flag, grey for a resolved one. */
+#ai-page { max-width: none; margin: 0; }
+.ai-summary { background: #161618; border: 1px solid #232327; border-radius: 10px; padding: 16px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.ai-summary .words { font: 500 14px var(--font); color: #e6e6e8; flex: 1 1 360px; min-width: 0; }
 .ai-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
-.ai-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(340px, 1fr); gap: 16px; align-items: start; }
-.ai-video { background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; position: relative; }
+.ai-kinds .chip { padding: 4px 10px; border-radius: 12px; border: 1px solid rgba(216, 30, 39, .6); background: rgba(216, 30, 39, .1); font: 600 12px var(--font); color: #ff5c63; letter-spacing: 0; text-transform: none; }
+.ai-gate { font: 700 14px var(--font); }
+.ai-gate.open { color: #d81e27; }
+.ai-gate.done { color: #2fbf5a; }
+.ai-grid { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; align-items: start; }
+.ai-card { background: #161618; border: 1px solid #232327; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ai-flags { padding: 16px; gap: 8px; }
+.ai-video { background: #000; border-radius: 6px; overflow: hidden; aspect-ratio: 16 / 9; position: relative; }
 .ai-video video { width: 100%; height: 100%; display: block; }
-.ai-track { position: relative; height: 26px; margin: 12px 4px 4px; }
-.ai-track .bar { position: absolute; left: 0; right: 0; top: 11px; height: 4px; border-radius: 2px; background: var(--raised); }
-.ai-track .played { position: absolute; left: 0; top: 11px; height: 4px; border-radius: 2px; background: var(--header-text); }
-.ai-dot { position: absolute; top: 5px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; border: 2px solid var(--card); background: var(--amber); cursor: pointer; padding: 0; }
-.ai-dot.done { background: var(--green); width: 12px; height: 12px; margin-left: -6px; top: 7px; }
-.ai-dot.on { box-shadow: 0 0 0 3px #ffffff; }
-.ai-now { min-height: 64px; padding: 12px 14px; border-radius: 10px; background: var(--card-2); border: 1px solid var(--line); margin-top: 10px; }
-.ai-now .reason { font-weight: 700; font-size: 16px; }
-.ai-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
-.ai-compare div { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
-.ai-compare b { display: block; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.ai-track { position: relative; height: 16px; margin: 0 6px; }
+.ai-track .bar { position: absolute; left: 0; right: 0; top: 7px; height: 2px; background: #2a2a2e; }
+.ai-track .played { position: absolute; left: 0; top: 7px; height: 2px; background: #e6e6e8; }
+.ai-dot { position: absolute; top: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; border: 2px solid #d81e27; background: #0b0b0c; cursor: pointer; padding: 0; }
+.ai-dot.done { border-color: #6b6b73; background: #6b6b73; }
+.ai-dot.on { box-shadow: 0 0 0 3px rgba(244, 244, 245, .85); }
+.ai-now { min-height: 48px; padding: 14px 16px; border-radius: 6px; background: #1b1b1e; border: 1px solid #2a2a2e; font: 500 13px var(--font); color: #a1a1a8; }
+.ai-now .reason { font: 700 16px var(--font); color: #f4f4f5; }
+.ai-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; color: #e6e6e8; }
+.ai-compare div { background: #161618; border: 1px solid #2a2a2e; border-radius: 8px; padding: 10px 12px; }
+.ai-compare b { display: block; font: 600 11px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #a1a1a8; margin-bottom: 6px; }
 .ai-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ai-flags-head { display: flex; align-items: center; gap: 6px; }
+.ai-flags-title { margin: 0 auto 0 0; font: 700 18px var(--font); color: #f4f4f5; letter-spacing: 0; text-transform: none; }
+.ai-btn { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #3a3a40; border-radius: 6px; background: transparent; color: #f4f4f5; font: 600 13px var(--font); cursor: pointer; }
+.ai-btn:hover { border-color: #6b6b73; }
 .ai-list { display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow-y: auto; }
-.ai-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; background: var(--card-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--ink); font: inherit; cursor: pointer; }
-.ai-row:hover { border-color: var(--line-strong); }
-.ai-row.on { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); }
+.ai-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; align-items: center; text-align: left; background: #1b1b1e; border: 1px solid #2a2a2e; border-radius: 6px; padding: 9px 12px; color: #e6e6e8; font: inherit; cursor: pointer; }
+.ai-row:hover { border-color: #3a3a40; }
+.ai-row.on { border-color: #d81e27; box-shadow: inset 0 0 0 1px #d81e27; }
 .ai-row.done { opacity: 0.6; }
-.ai-row .when { font-family: var(--font-condensed); font-weight: 800; font-size: 16px; }
-.ai-row .kind { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--amber-soft); font-weight: 700; }
-.ai-row.done .kind { color: var(--green-soft); }
-.ai-row .what { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 1000px) { .ai-grid { grid-template-columns: 1fr; } }
+.ai-row .when { font: 700 13px var(--font); color: #f4f4f5; }
+.ai-row .kind { font: 700 11px/1.2 var(--font); letter-spacing: .04em; text-transform: uppercase; color: #d81e27; }
+.ai-row.done .kind { color: #8b8b92; }
+.ai-row .what { font: 500 12px var(--font); color: #e6e6e8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .ai-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body class="area-games">
 <header class="site-header" id="site-header"></header>
-<main class="page page-wide">
-  <div class="ai-head">
-    <div>
-      <a href="games.html" class="back-link" id="back-link">← Games</a>
-      <h1 class="title title-small">AI Review</h1>
-      <div class="subtitle-small" id="ai-line">Checking your tags against the model...</div>
+<main class="page page-wide gm-main" id="ai-page">
+  <!-- The head as the design draws it: back link, title and line, the six game tabs at the right. -->
+  <div class="gm-head">
+    <div class="gm-head-words">
+      <a href="home.html" class="gm-back" id="back-link">← Games</a>
+      <h1 class="gm-title">AI review</h1>
+      <span class="gm-line" id="ai-line">Checking your tags against the model...</span>
     </div>
-    <nav class="game-tabs" id="game-tabs" aria-label="The five tabs of this game"></nav>
+    <nav class="game-tabs" id="game-tabs" aria-label="The six tabs of this game"></nav>
   </div>
 
   <!-- The summary: worked out on this computer from the flags (no outside service), and the gate. -->
-  <section class="card ai-summary" id="ai-summary">
+  <section class="ai-summary" id="ai-summary">
     <div class="words" id="ai-words">Reading the tags...</div>
     <div class="ai-kinds" id="ai-kinds"></div>
     <div class="ai-gate" id="ai-gate"></div>
@@ -67,22 +76,20 @@
 
   <div class="ai-grid" id="ai-grid">
     <!-- The video, with a dot on its timeline for every flag; the flag being looked at, and what to do with it. -->
-    <section class="card card-tight">
+    <section class="ai-card">
       <div class="ai-video"><video id="video" playsinline preload="metadata" controls></video></div>
-      <div class="ai-track" id="ai-track" title="Each dot is a flag: amber still open, green resolved. Click one to go there.">
+      <div class="ai-track" id="ai-track" title="Each dot is a flag: red still open, grey resolved. Click one to go there.">
         <div class="bar"></div><div class="played" id="ai-played"></div>
       </div>
       <div class="ai-now" id="ai-now"><span class="muted">Click a flag to watch it: 4 seconds before, 2 after.</span></div>
     </section>
 
     <!-- Every flag in game order. -->
-    <section class="card">
-      <div class="card-head middle">
-        <h2 class="card-title">Flags</h2>
-        <div class="row push" style="gap: 6px">
-          <button class="btn btn-outline btn-sm" type="button" id="ai-prev">◀ Previous</button>
-          <button class="btn btn-outline btn-sm" type="button" id="ai-next">Next open ▶</button>
-        </div>
+    <section class="ai-card ai-flags">
+      <div class="ai-flags-head">
+        <h2 class="ai-flags-title">Flags</h2>
+        <button class="ai-btn" type="button" id="ai-prev">◀ Previous</button>
+        <button class="ai-btn" type="button" id="ai-next">Next open ▶</button>
       </div>
       <div class="ai-list" id="ai-list"></div>
     </section>

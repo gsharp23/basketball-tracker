@@ -20,15 +20,15 @@ def block(text, start, end):
     return text[text.index(start):text.index(end, text.index(start))]
 
 
-def test_the_head_has_the_five_game_tabs_and_pipeline_is_on():
+def test_the_head_has_the_six_game_tabs_and_pipeline_is_on():
     assert '<nav class="game-tabs head-side" id="game-tabs"' in HTML and "view-tabs" not in HTML
     assert "fillGameTabs(current.name, 'pipeline');" in GAME_JS
     app = (WEB / "app.js").read_text(encoding="utf-8")
     tabs = re.search(r"const GAME_TABS = \[(.*?)\];", app, re.S).group(1)
     assert re.findall(r"\['(\w+)', '([^']+)', '([\w.]+)'\]", tabs) == [
-        ("stats", "Game Stats", "stats.html"), ("pipeline", "Pipeline", "game.html"), ("review", "Shot Review", "camera.html"),
-        ("tags", "Tags", "tag.html"), ("ai", "AI Review", "review.html")]
-    for page in ("stats.html", "game.html", "camera.html", "tag.html", "review.html"):
+        ("stats", "Game stats", "stats.html"), ("pipeline", "Pipeline", "game.html"), ("review", "Shot review", "camera.html"),
+        ("tags", "Tags", "tag.html"), ("ai", "AI review", "review.html"), ("final", "Final review", "final.html")]
+    for page in ("stats.html", "game.html", "camera.html", "tag.html", "review.html", "final.html"):
         assert (WEB / page).is_file(), page
 
 
