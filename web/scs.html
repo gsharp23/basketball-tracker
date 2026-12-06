@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCS Training · Hoops Tracker</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="training.css">
+</head>
+<body class="area-training">
+<div class="train-shell">
+  <aside class="side-bar" id="side-bar"></aside>
+  <!-- SCS Training as the design draws it: the coach's own games (from the Game Library) that train and test the
+       detector. Tick the games for the next build, pick the test game, then Use in next build. -->
+  <main class="train-main mt-main">
+    <div class="mt-head bottom">
+      <div class="mt-head-text">
+        <a href="improve.html" class="mt-back">← Model Training</a>
+        <h1 class="mt-title">SCS Training</h1>
+        <span class="mt-sub">Your own games used to train and test the detector. These come from the Game Library; their stats are never changed here.</span>
+      </div>
+      <div class="mt-facts" id="scs-facts"><span>Reading...</span></div>
+    </div>
+
+    <div class="mt-bar-card">
+      <span class="mt-bar-text">The test score always comes from held-out SCS games, so you can see whether random games help or hurt on your own video.</span>
+      <label class="mt-test-pick">Test game
+        <select class="mt-red-pill" id="test-game" aria-label="Test game"></select>
+      </label>
+    </div>
+
+    <div class="mt-table-card" id="scs-table">
+      <div class="mt-grid mt-scs-grid head"><span></span><span>Game</span><span>Date</span><span>Season</span><span class="num">Pictures</span><span>Confirmed</span><span>Used in</span><span>Status</span></div>
+      <div id="scs-rows"><div class="mt-empty">Reading the games...</div></div>
+    </div>
+
+    <div class="mt-foot">
+      <span class="mt-foot-words" id="scs-picked"></span>
+      <button class="mt-btn mt-btn-red mt-btn-big" type="button" id="scs-save">Use in next build</button>
+    </div>
+    <span class="mt-hint">Ticked games go into the next version built on Model Training (step 3). The test game is never trained on, and the test pictures stay the same for every version so their scores compare. Games from the Training Videos folder are on <a href="random.html">Random Games</a>.</span>
+  </main>
+</div>
+<script src="app.js"></script>
+<script src="scs.js"></script>
+</body>
+</html>
