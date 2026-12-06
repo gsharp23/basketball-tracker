@@ -46,7 +46,7 @@ def test_no_page_says_capture_or_tag_shots_and_plays_any_more():
     for path in WEB.glob("*.html"):
         text = path.read_text(encoding="utf-8")
         assert ">Capture<" not in text and "<title>Tag shots and plays" not in text, path.name
-    assert "<title>Tags · Hoops Tracker</title>" in read("tag.html") and '<h1 class="title">Tags</h1>' in read("tag.html")
+    assert "<title>Tags · Hoops Tracker</title>" in read("tag.html") and '<h1 class="gm-title">Tags</h1>' in read("tag.html")
     assert "<title>Shot Review" in read("camera.html")
 
 
@@ -182,7 +182,7 @@ def test_possessions_are_started_from_who_held_the_ball():
 
 def test_the_tags_page_has_the_dots_the_scrub_bar_and_the_suggested_possessions():
     html, js = read("tag.html"), read("tag.js")
-    assert 'class="page page-full"' in html
+    assert 'class="train-main gm-main tg-main"' in html and '<link rel="stylesheet" href="tag.css">' in html     # the design's Tags (01d)
     assert html.index('id="scrub"') < html.index('id="undecided"') < html.index('id="u-line"')   # the scrub bar stays
     assert 'id="auto-wrap"' in html and 'id="auto-list"' in html and "corrections only" in html
     assert "base() + '/possessions/suggested'" in js and "'Use'" in js and "'Skip'" in js

@@ -1,6 +1,6 @@
 /* Tags, the fourth tab of a game (was "Tag shots and plays"): one video, two modes.
    Shots are corrections only: the model has found them; the coach tags one it missed or got wrong. Under the
-   scrub bar a dot marks every moment still to decide (an open AI Review flag, orange; settled ones white).
+   scrub bar a dot marks every moment still to decide (an open AI Review flag, red; settled ones white).
    Plays: possessions started for the coach from the ball track (GET possessions/suggested), each confirmed with
    Use (the form opens filled in) or Skip; or marked by hand as before.
    Shots: pause at a shot, click the shooter in the picture, say made or missed. The boxes are drawn here in the
@@ -637,7 +637,7 @@ function drawFlags() {
   const line = byId('u-line');
   if (!state.flags.length) { line.replaceChildren('Nothing undecided: your tags and the model agree.'); return; }
   line.replaceChildren(
-    el('span', {}, open.length ? plural(open.length, 'moment') + ' still to decide (orange)' : 'Every moment is decided'),
+    el('span', {}, open.length ? plural(open.length, 'moment') + ' still to decide (red)' : 'Every moment is decided'),
     open.length ? el('button', { type: 'button', class: 'btn btn-outline btn-sm', onclick: nextUndecided }, 'Next undecided ▶') : '',
     el('a', { href: withParams('review.html', { game: state.game.name }) }, 'Open AI Review →'));
 }

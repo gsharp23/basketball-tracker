@@ -1,0 +1,181 @@
+/* Tags (01d in the design): web/tag.html. The page's own look, with the design's exact sizes and colours. Its own
+   rules start with tg-; the older class names the script draws (pbox, u-dot, shot-row, poss-row...) are styled here
+   under .tg-main only, so nothing here touches another screen.
+   The head: back link, title and line, the six game tabs, Shots / Plays and the period. Under it the video card on
+   the left and a 440px column on the right (the shot form and the list, or the possessions in Plays mode). */
+
+.tg-main { min-width: 0; }
+
+/* ---- the head ---- */
+.tg-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+.tg-words { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.tg-words .gm-back { align-self: flex-start; }
+.tg-words .gm-line a { color: #f4f4f5; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.tg-head .game-tabs { flex: none; margin-left: auto; }
+.tg-head .game-tabs a { font-size: 13px; }
+.tg-box { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px; background: #161618; border: 1px solid #232327; border-radius: 10px; }
+.tg-box[hidden] { display: none; }
+.tg-modes button { height: 34px; padding: 0 12px; display: flex; align-items: center; border: 1px solid transparent; border-radius: 6px; background: transparent; font: 600 13px var(--font); color: #e6e6e8; cursor: pointer; }
+.tg-modes button:hover { background: #1b1b1e; }
+.tg-modes button.on { border-color: #d81e27; background: rgba(216, 30, 39, 0.12); font-weight: 700; color: #f4f4f5; }
+.tg-periods { gap: 4px; padding: 6px 6px 6px 12px; }
+.tg-period-label { font: 700 11px/1 var(--font); letter-spacing: .1em; color: #8b8b92; margin-right: 6px; }
+.tg-periods #periods { display: flex; gap: 4px; }
+.tg-periods #periods button { width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; font: 700 13px var(--font); color: #f4f4f5; cursor: pointer; }
+.tg-periods #periods button:hover { background: #1b1b1e; }
+.tg-periods #periods button.on { border-color: #d81e27; background: rgba(216, 30, 39, 0.12); }
+
+/* ---- the body ---- */
+.tg-work { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; align-items: stretch; }
+.tg-work[hidden] { display: none; }
+.tg-card { background: #161618; border: 1px solid #232327; border-radius: 10px; }
+.tg-video-card { padding: 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+/* the video and the player boxes over the paused picture */
+.tg-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 300px; border-radius: 6px; overflow: hidden; background: #0b0b0c; }
+.tg-stage video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #0b0b0c; }
+.tg-stage-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; padding: 10px 16px; background: rgba(11, 11, 12, 0.8); font: 500 13px/1.45 var(--font); color: #f4f4f5; border-radius: 6px; pointer-events: none; max-width: 80%; }
+.tg-stage-note[hidden] { display: none; }
+.tg-boxes { position: absolute; inset: 0; }
+/* a player box: sizes are percentages of the picture, so they follow it at any width */
+.tg-main .pbox { position: absolute; border: 1.5px solid rgba(244, 244, 245, 0.85); border-radius: 0; cursor: pointer; background: transparent; padding: 0; }
+.tg-main .pbox:hover { border-color: #ffffff; background: rgba(255, 255, 255, 0.10); }
+.tg-main .pbox.chosen { border: 2px solid #d81e27; }
+.tg-main .pbox .tagline { position: absolute; left: -1px; bottom: 100%; margin-bottom: 2px; padding: 1px 4px; background: rgba(11, 11, 12, 0.8); font: 700 11px/1.3 var(--font); color: #f4f4f5; white-space: nowrap; }
+.tg-main .pbox.chosen .tagline { background: #d81e27; font-size: 13px; }
+
+/* -5s ▶ +5s, the time and the scrub bar */
+.tg-transport { display: flex; align-items: center; gap: 8px; }
+.tg-btn { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #3a3a40; border-radius: 6px; background: transparent; color: #f4f4f5; font-family: var(--font-condensed); font-weight: 700; text-transform: uppercase; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.tg-btn:hover { background: #1b1b1e; }
+.tg-btn svg[hidden] { display: none; }
+.tg-clock { font: 700 13px var(--font); color: #f4f4f5; font-variant-numeric: tabular-nums; min-width: 36px; }
+.tg-scrub { flex: 1; height: 4px; border-radius: 2px; background: #2a2a2e; margin-left: 8px; cursor: pointer; position: relative; }
+.tg-scrub::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; bottom: -8px; }   /* an easier target */
+.tg-scrub > span { display: block; height: 100%; width: 0; background: #e6e6e8; border-radius: 2px; }
+.tg-scrub:focus { outline: 2px solid rgba(216, 30, 39, 0.5); outline-offset: 4px; }
+
+/* the moments still to decide (AI Review's open flags: red rings), the settled ones grey */
+.tg-dots { position: relative; height: 16px; }
+.tg-dots .bar { position: absolute; left: 0; right: 0; top: 7px; height: 2px; background: #2a2a2e; }
+.tg-main .u-dot { position: absolute; top: 4px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; padding: 0; cursor: pointer; border: 0; background: #3a3a40; }
+.tg-main .u-dot.open { top: 3px; width: 10px; height: 10px; margin-left: -5px; border: 2px solid #d81e27; background: #0b0b0c; }
+.tg-main .u-dot:hover { transform: scale(1.4); }
+.tg-u-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font: 500 12px var(--font); color: #8b8b92; }
+.tg-u-line .tg-btn { font-size: 12px; }
+.tg-u-line a { color: #f4f4f5; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.tg-help { font: 500 12px/1.45 var(--font); color: #a1a1a8; }
+.tg-help[hidden] { display: none; }
+
+/* Plays mode: the possessions along the video */
+.tg-main .strip { position: relative; height: 22px; background: #0f0f11; border-radius: 4px; overflow: hidden; }
+.tg-main .strip > button { position: absolute; top: 0; height: 100%; min-width: 3px; border: 0; padding: 0; border-radius: 3px; background: var(--line-strong); cursor: pointer; }
+.tg-main .strip > .ours { background: var(--red); }
+.tg-main .strip > .theirs-scored { background: var(--mid); }
+.tg-main .strip > .turnover { background: var(--red-pale); }
+.tg-main .strip > .on { outline: 2px solid #f4f4f5; outline-offset: -2px; }
+.tg-main .strip > .now { position: absolute; top: 0; width: 2px; height: 100%; background: #f4f4f5; pointer-events: none; }
+.tg-legend { margin-top: 8px; font-size: 12px; }
+
+/* ---- the right column ---- */
+.tg-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.tg-side[hidden] { display: none; }
+.tg-form { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.tg-note { padding: 10px 12px; border-radius: 6px; background: #1b1b1e; border: 1px solid #2a2a2e; font: 500 12px/1.5 var(--font); color: #e6e6e8; }
+
+/* the shooter */
+.tg-shooter { display: flex; gap: 12px; align-items: center; }
+.tg-main .shooter-number { width: 48px; height: 48px; line-height: 1; padding: 0; text-align: center; flex: none; border-radius: 8px; background: #d81e27; display: grid; place-items: center; font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 26px; color: #ffffff; }
+.tg-main .shooter-number.empty { background: #1b1b1e; color: #e6e6e8; }
+.tg-shooter-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tg-label { font: 500 11px var(--font); color: #8b8b92; }
+.tg-shooter-name { font: 700 16px var(--font); color: #f4f4f5; }
+
+/* "Not boxed? Type it:" Us / Them and the number */
+.tg-typed { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tg-typed-words { font: 500 12px var(--font); color: #8b8b92; white-space: nowrap; }
+.tg-teams { display: flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid #2a2a2e; border-radius: 6px; min-width: 0; }
+.tg-teams button { height: 26px; padding: 0 8px; display: flex; align-items: center; gap: 5px; border: 0; border-radius: 4px; background: transparent; font: 700 12px var(--font); color: #f4f4f5; white-space: nowrap; cursor: pointer; }
+.tg-teams button:hover { background: #1b1b1e; }
+.tg-teams button.on { background: rgba(216, 30, 39, 0.12); box-shadow: inset 0 0 0 1px #d81e27; }
+.tg-main .team-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+.tg-number { width: 56px; height: 32px; padding: 0 8px; border: 0; border-radius: 5px; background: #26262a; font: 500 12px var(--font); color: #f4f4f5; }
+.tg-number::placeholder { color: #6b6b73; }
+.tg-number:focus { outline: 1px solid #d81e27; }
+
+/* 2 points / 3 points / Free throw, then Made / Missed */
+.tg-kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.tg-kinds button { height: 38px; display: grid; place-items: center; border: 1px solid transparent; border-radius: 6px; background: #0f0f11; font: 700 13px var(--font); color: #f4f4f5; cursor: pointer; }
+.tg-kinds button:hover { background: #1b1b1e; }
+.tg-kinds button.on { border-color: #d81e27; background: rgba(216, 30, 39, 0.12); }
+.tg-kind-hint { font: 500 12px var(--font); color: #ff5c63; }
+.tg-kind-hint[hidden] { display: none; }
+.tg-result { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tg-result button { height: 58px; border-radius: 6px; font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 26px; cursor: pointer; }
+.tg-made { border: 0; background: #d81e27; color: #ffffff; }
+.tg-made:hover { background: #b3131b; }
+.tg-missed { border: 1.5px solid #e6e6e8; background: transparent; color: #f4f4f5; }
+.tg-missed:hover { background: #1b1b1e; }
+.tg-result button:disabled { opacity: 0.55; cursor: default; }
+
+/* "Tagged so far" */
+.tg-list-card { padding: 16px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.tg-list-head { display: flex; align-items: center; }
+.tg-list-title { margin: 0; font: 700 16px var(--font); color: #f4f4f5; }
+.tg-undo { margin-left: auto; padding: 0; border: 0; background: transparent; font: 500 12px var(--font); color: #8b8b92; cursor: pointer; }
+.tg-undo:hover:not(:disabled) { color: #f4f4f5; text-decoration: underline; }
+.tg-undo:disabled { color: #5f5f67; cursor: default; }
+.tg-small { font: 500 12px var(--font); color: #8b8b92; }
+.tg-small[hidden] { display: none; }
+.tg-tagged { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
+.tg-heat { height: 36px; display: grid; place-items: center; border-radius: 6px; background: #26262a; color: #f4f4f5; font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 12px; text-decoration: none; }
+.tg-heat:hover { background: #34343b; color: #ffffff; }
+.tg-main .shot-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid #232327; cursor: pointer; font: 500 13px var(--font); color: #f4f4f5; }
+.tg-main .shot-row:first-child { border-top: 0; }
+.tg-main .shot-row .dot-made { width: 8px; height: 8px; border-radius: 50%; background: #e6e6e8; flex: none; }
+.tg-main .shot-row .dot-missed { width: 8px; height: 8px; border-radius: 50%; border: 2px solid #6b6b73; flex: none; }
+.tg-main .shot-row .who { font-weight: 700; width: 26px; flex: none; }
+.tg-main .shot-row .what { flex-grow: 1; min-width: 0; }
+.tg-main .when { color: #8b8b92; font: 500 12px var(--font); background: none; border: 0; padding: 0; text-decoration: underline dotted; cursor: pointer; }
+.tg-main .when:hover { color: #f4f4f5; }
+.tg-main .shot-edit { background: #1b1b1e; border-radius: 6px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.tg-main .shot-edit .segment { padding: 3px; }
+.tg-main .shot-edit .segment > button { min-height: 30px; padding: 0 10px; }
+.tg-main .shot-edit select { width: auto; min-height: 32px; padding: 0 8px; }
+.tg-hint { font: 500 12px var(--font); color: #8b8b92; }
+
+/* ---- Plays mode: the possessions ---- */
+.tg-plays { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.tg-plays .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tg-main .auto-list { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow-y: auto; padding-right: 4px; }
+.tg-main .auto-row { display: flex; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 6px; background: #1b1b1e; border: 1px dashed #3a3a40; font: 500 13px var(--font); }
+.tg-main .auto-row .time { font-weight: 700; }
+.tg-main .auto-row .buttons { margin-left: auto; display: flex; gap: 4px; }
+.tg-main .poss-list { display: flex; flex-direction: column; }
+.tg-main .poss-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid #232327; font-size: 13px; }
+.tg-main .poss-row:last-child { border-bottom: 0; }
+.tg-main .poss-row.on { background: rgba(216, 30, 39, 0.1); margin: 0 -12px; padding-left: 12px; padding-right: 12px; border-radius: 6px; }
+.tg-main .poss-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.tg-main .poss-row .time { font-weight: 700; }
+.tg-main .poss-row .what { flex: 1 1 160px; min-width: 0; }
+.tg-main .poss-row .pts { font-weight: 800; }
+.tg-main .poss-row .typed { font-weight: 500; font-size: 12px; color: #8b8b92; }
+.tg-main .poss-row .unlabelled { color: #8b8b92; }
+.tg-main .poss-row .buttons { margin-left: auto; display: flex; gap: 4px; }
+.tg-main .poss-form { display: flex; flex-direction: column; gap: 12px; background: #1b1b1e; border-radius: 8px; padding: 14px; }
+.tg-main .poss-form[hidden] { display: none; }
+.tg-main .form-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.tg-main .time-pick { display: flex; gap: 6px; }
+.tg-main .time-pick input { flex: 1 1 60px; min-width: 0; }
+.tg-main .time-pick .btn { flex: none; min-height: 40px; padding: 0 12px; }
+.tg-main .form-title { font: 700 16px var(--font); color: #f4f4f5; }
+.tg-main #f-team > button { gap: 6px; }
+
+.tg-not-ready { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.tg-not-ready[hidden] { display: none; }
+
+/* A narrow window: the column goes under the video. */
+@media (max-width: 1100px) {
+  .tg-work { grid-template-columns: minmax(0, 1fr); }
+  .tg-head .game-tabs { margin-left: 0; }
+}
