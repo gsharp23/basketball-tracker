@@ -144,20 +144,13 @@ def test_the_menu_is_home_games_training_and_stats_left_it():
     assert pipeline.step_url("downloads", "x") == "games.html"
 
 
-def test_games_is_one_list_with_dates_progress_words_result_edit_and_model():
-    html = (WEB / "games.html").read_text(encoding="utf-8")
-    js = (WEB / "games.js").read_text(encoding="utf-8")
+def test_the_schedule_rows_keep_progress_words_result_edit_and_model():
+    # The Game Library is the design's cards now (tests/test_game_library_design.py); the schedule rows that Home
+    # draws still come from sched.js.
     rows = (WEB / "sched.js").read_text(encoding="utf-8")
-    for gone in ("Up next", "Later this season", "sched-group", "showNewVideos", 'id="new-videos"'):
-        assert gone not in html and gone not in js, gone
-    head = html[html.index("<thead>"):html.index("</thead>")]
-    # The model is a badge under each game (V6 / V8 / Unknown), not a column of its own.
-    assert head.count("<th>Result</th>") == 1 and "<th>Model</th>" not in head and "<th>Progress</th>" in head
-    assert 'id="date-from"' in html and 'id="date-to"' in html and 'id="date-clear"' in html
     assert "function progressCell(" in rows and "game.progress_words" in rows
     assert "function resultCell(" in rows and "putJSON(path, body)" in rows and "Sched.reload" in rows
     assert "'Add this game'" in rows and "function modelPill(" in rows and "modelPill(game)]" in rows
-    assert "sched-filters" not in html and "showFilters" not in js           # the filter pills were cut
 
 
 def test_training_page_has_the_timeline_above_the_six_steps():

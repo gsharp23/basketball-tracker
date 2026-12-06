@@ -50,7 +50,7 @@ def test_the_scan_catches_a_link():
 def test_games_has_the_add_button():
     # Games is the schedule of every game, so the button lives there.
     html = (ROOT / "web" / "games.html").read_text(encoding="utf-8")
-    assert 'href="settings.html#add-game"' in html and "+ Add a game" in html
+    assert 'href="settings.html#add-game"' in html and ">Add a game</a>" in html
 
 
 def test_old_links_still_redirect():
