@@ -1,0 +1,140 @@
+/* ================================ Settings, as the design draws it (05 · Settings) ================================
+   The head ("← Home", the title, "Save settings"), the section menu on the left and one card per section. The values
+   are the design's own (the same card, field and button values as Home and the game screens). */
+
+.st-main { padding: 24px 28px 32px; gap: 16px; }
+
+/* ---- the head ---- */
+.st-head { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.st-head-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.st-back { font: 500 13px var(--font); color: #a1a1a8; text-decoration: none; }
+.st-back:hover { color: #ffffff; }
+.st-title { margin: 0; font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 34px; line-height: 1; color: #f4f4f5; }
+.st-line { font: 500 13px var(--font); color: #a1a1a8; }
+
+/* ---- buttons ---- */
+.st-btn-red { height: 40px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--red); color: #ffffff;
+  font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 15px; letter-spacing: .02em;
+  cursor: pointer; white-space: nowrap; }
+.st-btn-red:hover { background: var(--red-dark); }
+.st-btn-red:disabled { opacity: .6; cursor: default; }
+.st-save { flex: none; }
+.st-btn-big { height: 46px; padding: 0 22px; font-size: 17px; }
+.st-btn { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  border: 1px solid #3a3a40; border-radius: 7px; background: transparent; color: #f4f4f5; font: 600 13px var(--font);
+  text-decoration: none; cursor: pointer; white-space: nowrap; }
+.st-btn:hover { border-color: #6b6b73; color: #ffffff; }
+.st-btn:disabled { opacity: .6; cursor: default; }
+.st-btn-quiet { color: #a1a1a8; }
+.st-link-btn { padding: 0; border: 0; background: none; color: #f4f4f5; font: 600 12px var(--font); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #5f5f67; cursor: pointer; }
+.st-link-btn:hover { text-decoration-color: var(--red); }
+
+/* ---- the section menu beside the cards ---- */
+.st-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
+.st-menu { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 2px; }
+.st-menu a { padding: 11px 14px; border-radius: 8px; font: 500 14px/1 var(--font); color: #a1a1a8; text-decoration: none; }
+.st-menu a:hover { background: #1b1b1e; color: #f4f4f5; }
+.st-menu a.on { background: #232327; color: #f4f4f5; font-weight: 600; box-shadow: inset 3px 0 0 var(--red); }
+.st-cards { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+/* ---- a card ---- */
+.st-card { background: #161618; border: 1px solid #232327; border-radius: 10px; padding: 22px 24px; display: flex; flex-direction: column; gap: 16px;
+  scroll-margin-top: 24px; }
+.st-card-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.st-card-head > :last-child:not(:first-child) { margin-left: auto; }
+.st-card-head-top { align-items: flex-start; }
+.st-card-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.st-card-title { margin: 0; font: 600 18px/1.2 var(--font); color: #f4f4f5; }
+.st-card-note { font: 500 13px var(--font); color: #8b8b92; }
+.st-card-sub { font: 500 13px/1.4 var(--font); color: #a1a1a8; }
+.st-pill { height: 24px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 12px; background: #232327; font: 600 12px var(--font); color: #e6e6e8; white-space: nowrap; }
+.st-text { margin: 0; font: 400 14px/1.5 var(--font); color: #a1a1a8; }
+.st-text b { color: #f4f4f5; font-weight: 600; }
+.st-hint { font: 500 12px/1.45 var(--font); color: #8b8b92; }
+.st-code { padding: 1px 5px; border-radius: 4px; background: #1b1b1e; border: 1px solid #2a2a2e; font: 500 12px ui-monospace, Consolas, monospace; color: #e6e6e8; }
+.st-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* ---- fields ---- */
+.st-form { display: flex; flex-direction: column; gap: 16px; }
+.st-grid { display: grid; gap: 16px 16px; align-items: start; }
+.st-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.st-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.st-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.st-narrow { max-width: 360px; }
+.st-label { font: 600 11px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #8b8b92; }
+.st-input { width: 100%; height: 40px; padding: 0 12px; background: #0f0f11; border: 1px solid #2a2a2e; border-radius: 7px;
+  color: #f4f4f5; font: 500 14px var(--font); outline: none; color-scheme: dark; }
+.st-input::placeholder { color: #6b6b73; }
+.st-input:focus { border-color: #6b6b73; }
+.st-select { appearance: none; -webkit-appearance: none; padding-right: 34px; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, #e6e6e8 50%), linear-gradient(135deg, #e6e6e8 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.st-select option { background: #161618; color: #f4f4f5; }
+.st-area { height: auto; padding: 10px 12px; line-height: 1.5; resize: vertical; }
+.st-mono { font: 500 13px ui-monospace, Consolas, monospace; }
+.st-seg { height: 40px; padding: 3px; display: flex; gap: 3px; background: #0f0f11; border: 1px solid #2a2a2e; border-radius: 7px; }
+.st-seg button { flex: 1; border: 0; border-radius: 5px; background: transparent; color: #a1a1a8; font: 600 14px var(--font); cursor: pointer; }
+.st-seg button:hover { color: #f4f4f5; }
+.st-seg button.on { background: #232327; color: #f4f4f5; }
+.st-score { display: flex; align-items: center; gap: 8px; color: #8b8b92; }
+.st-score-box { width: 72px; text-align: center; font: 700 17px var(--font-condensed); }
+.st-score-box::placeholder { font: 500 14px var(--font); }
+.st-check { display: flex; align-items: center; gap: 10px; font: 500 14px var(--font); color: #e6e6e8; cursor: pointer; }
+.st-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--red); flex: none; cursor: pointer; }
+.st-check-low { align-self: end; height: 40px; }
+
+/* ---- "New videos downloaded, not a game yet" ---- */
+.st-new { padding-top: 16px; border-top: 1px solid #232327; display: flex; flex-direction: column; gap: 10px; }
+.st-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.st-chip-btn { height: 32px; padding: 0 14px; border-radius: 16px; border: 1px solid #2a2a2e; background: transparent; color: #a1a1a8;
+  font: 600 13px var(--font); cursor: pointer; white-space: nowrap; }
+.st-chip-btn:hover { color: #f4f4f5; border-color: #3a3a40; }
+
+/* ---- School: the emblem box and the two names ---- */
+.st-school { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.st-drop { width: 148px; height: 148px; flex: none; padding: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  border: 1px dashed #3a3a40; border-radius: 10px; background: #0f0f11; font: 500 12px/1.3 var(--font); color: #8b8b92; text-align: center; cursor: pointer; }
+.st-drop:hover, .st-drop.over { border-color: var(--red); color: #f4f4f5; }
+.st-drop img { max-width: 96px; max-height: 96px; object-fit: contain; }
+.st-drop-word { font: 700 15px var(--font-condensed); letter-spacing: .08em; text-transform: uppercase; color: #e6e6e8; }
+.st-school-fields { flex: 1 1 260px; display: flex; flex-direction: column; gap: 16px; }
+
+/* ---- status chips, the storage bar, Colab's line ---- */
+.st-chip { height: 24px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 12px; background: #232327; font: 600 12px var(--font); color: #e6e6e8; white-space: nowrap; }
+.st-chip-green { background: rgba(47, 191, 90, .12); color: #2fbf5a; }
+.st-chip-red { background: rgba(216, 30, 39, .12); color: #ff5a60; }
+.st-bar-row { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.st-bar-name { font: 600 14px var(--font); color: #f4f4f5; overflow-wrap: anywhere; }
+.st-bar-row .st-card-note { margin-left: auto; }
+.st-bar { height: 8px; border-radius: 4px; background: #232327; overflow: hidden; }
+.st-bar span { display: block; height: 100%; width: 0; border-radius: 4px; background: #e6e6e8; }
+.st-dot-line { display: inline-flex; align-items: center; gap: 8px; font: 500 13px var(--font); color: #a1a1a8; }
+.st-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b6b73; flex: none; }
+.st-dot-green { background: #2fbf5a; }
+.st-dot-red { background: var(--red); }
+
+/* ---- Roster ---- */
+.st-roster { display: flex; flex-direction: column; gap: 8px; }
+.st-roster-head, .st-roster-row { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 8px; align-items: center; }
+.st-roster-head { font: 600 11px/1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: #8b8b92; }
+.st-roster-rows { display: flex; flex-direction: column; gap: 8px; }
+.st-num { padding: 0 8px; text-align: center; font: 700 17px var(--font-condensed); }
+
+/* ---- About: "Check everything" ---- */
+.st-results { display: flex; flex-direction: column; gap: 12px; }
+.st-result-rows { border: 1px solid #232327; border-radius: 8px; overflow: hidden; }
+.st-result { display: grid; grid-template-columns: 16px 200px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 12px 16px; border-bottom: 1px solid #1d1d21; font: 500 13px/1.4 var(--font); color: #a1a1a8; }
+.st-result:last-child { border-bottom: 0; }
+.st-result b { font-weight: 600; color: #f4f4f5; }
+.st-result .st-dot { align-self: center; }
+
+@media (max-width: 1100px) {
+  .st-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .st-body { grid-template-columns: minmax(0, 1fr); }
+  .st-menu { position: static; flex-direction: row; flex-wrap: wrap; }
+  .st-grid-3, .st-grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .st-result { grid-template-columns: 16px minmax(0, 1fr); }
+  .st-result > :last-child { grid-column: 2; }
+}

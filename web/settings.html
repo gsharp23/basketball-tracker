@@ -4,27 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settings · Hoops Tracker</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="settings.css">
 </head>
 <body class="area-analysis">
 <header class="site-header" id="site-header"></header>
 
-<main class="page">
-  <div class="page-head">
-    <div class="head-text">
-      <a href="home.html" class="back-link">← Home</a>
-      <h1 class="title">Settings</h1>
-      <div class="subtitle">Add a game by hand, how videos are downloaded, the school, where the files live, Google Drive and Colab, processing, this season's roster.</div>
+<!-- Settings as the design draws it (05 · Settings): the head with "Save settings", the section menu on the left
+     (it jumps to each card and lights the one in view), and one card per section, in the menu's order. -->
+<main class="st-main">
+  <div class="st-head">
+    <div class="st-head-words">
+      <a href="home.html" class="st-back">← Home</a>
+      <h1 class="st-title">Settings</h1>
+      <span class="st-line">Add a game by hand, how videos are downloaded, the school, where the files live, Google Drive and Colab, processing, this season's roster.</span>
     </div>
-    <div class="head-side">
-      <button class="btn btn-red" id="save-all" type="button">Save settings</button>
-    </div>
+    <button class="st-btn-red st-save" id="save-all" type="button">Save settings</button>
   </div>
 
-  <div class="two-col">
-    <nav class="side-nav" aria-label="Settings sections" id="side-nav">
+  <div class="st-body">
+    <nav class="st-menu" aria-label="Settings sections" id="side-nav">
       <a href="#add-game" class="on">Add a game</a>
       <a href="#downloads">Downloads</a>
       <a href="#school">School</a>
@@ -36,178 +37,169 @@
       <a href="#plays">Play types</a>
       <a href="#about">About</a>
     </nav>
-    <div class="col-main stack" style="gap: 20px">
+    <div class="st-cards">
 
       <!-- "Add a game": the manual fallback, and the one place a game's details are edited (?game=<stem>#add-game).
            The form's code is game_rows.js (the ids are its). Saving posts to /api/pipeline/add: a game with a video
            goes to Mark the court; a game without one goes on the schedule and its download starts that moment. -->
-      <section id="add-game" class="card" data-panel="add">
-        <div class="card-head middle">
-          <div class="stack" style="gap: 4px">
-            <span class="chip chip-grey" style="align-self: flex-start">Not a pipeline step</span>
-            <h2 class="card-title" id="add-title">Add a game</h2>
-            <div class="hint" id="add-words">Use this only if a game isn't picked up automatically. Once added, it goes to Downloads and then straight to Mark the court.</div>
+      <section id="add-game" class="st-card" data-panel="add">
+        <div class="st-card-head st-card-head-top">
+          <div class="st-card-words">
+            <span class="st-pill">Not a pipeline step</span>
+            <h2 class="st-card-title" id="add-title">Add a game</h2>
+            <span class="st-card-sub" id="add-words">Use this only if a game isn't picked up automatically. Once added, it goes to Downloads and then straight to Mark the court.</span>
           </div>
-          <a class="btn btn-outline btn-sm" href="home.html" id="add-close">Back to Home</a>
+          <a class="st-btn" href="home.html" id="add-close">Back to home</a>
         </div>
         <div id="add-panel">
-          <form id="assign-form" class="stack" style="gap: 14px">
-            <div class="form-grid">
-              <div class="field"><label for="assign-opponent">Opponent</label><input id="assign-opponent" type="text" list="team-names" maxlength="60" placeholder="Who the game is against"><datalist id="team-names"></datalist></div>
-              <div class="field"><label for="assign-date">Game date</label><input id="assign-date" type="date"></div>
-              <div class="field"><label>Home or away</label>
-                <div class="segment" id="assign-home"><button type="button" data-home="true">Home</button><button type="button" data-home="false">Away</button></div>
+          <form id="assign-form" class="st-form">
+            <div class="st-grid st-grid-3">
+              <div class="st-field"><label class="st-label" for="assign-opponent">Opponent</label><input id="assign-opponent" class="st-input" type="text" list="team-names" maxlength="60" placeholder="Who the game is against"><datalist id="team-names"></datalist></div>
+              <div class="st-field"><label class="st-label" for="assign-date">Game date</label><input id="assign-date" class="st-input" type="date"></div>
+              <div class="st-field"><span class="st-label">Home or away</span>
+                <div class="st-seg" id="assign-home"><button type="button" data-home="true">Home</button><button type="button" data-home="false">Away</button></div>
               </div>
-              <div class="field"><label for="assign-season">Season</label><select id="assign-season"></select></div>
-              <div class="field"><label for="assign-squad">Squad</label>
-                <select id="assign-squad" class="input"><option value="">Not set</option><option value="black">Black</option><option value="red">Red</option></select>
+              <div class="st-field"><label class="st-label" for="assign-season">Season</label><select id="assign-season" class="st-input st-select"></select></div>
+              <div class="st-field"><label class="st-label" for="assign-squad">Squad</label>
+                <select id="assign-squad" class="st-input st-select"><option value="">Not set</option><option value="black">Black</option><option value="red">Red</option></select>
               </div>
-              <div class="field"><label for="assign-game">Video</label><select id="assign-game"></select>
-                <span class="hint">Leave it on "No video yet" and the video is downloaded by itself (or picked up from the nightly download). A file already in the clips folder (<code id="clips-folder">...</code>) can be chosen here; <button class="btn btn-light btn-sm" id="add-refresh" type="button">Refresh</button> reads the folder again.</span></div>
-              <div class="field"><label for="assign-us">Final score (us – them), optional</label>
-                <div class="score-row"><input id="assign-us" class="input" type="text" inputmode="numeric" placeholder="Us"><span>–</span><input id="assign-them" class="input" type="text" inputmode="numeric" placeholder="Them"></div>
+              <div class="st-field"><label class="st-label" for="assign-game">Video</label><select id="assign-game" class="st-input st-select"></select></div>
+              <div class="st-field"><label class="st-label" for="assign-us">Final score (us – them)</label>
+                <div class="st-score"><input id="assign-us" class="st-input st-score-box" type="text" inputmode="numeric" placeholder="Us" aria-label="Our score"><span>–</span><input id="assign-them" class="st-input st-score-box" type="text" inputmode="numeric" placeholder="Them" aria-label="Their score"></div>
               </div>
-              <label class="check check-box" style="align-self: end"><input type="checkbox" id="assign-test">This is a test clip (never in the stats)</label>
+              <label class="st-check st-check-low"><input type="checkbox" id="assign-test">This is a test clip (never in the stats)</label>
             </div>
-            <div class="row">
-              <button class="btn btn-red btn-big" type="submit" id="assign-save">Add game and mark the court</button>
-              <span class="hint">A new opponent name makes a team on the Teams screen. Which jersey colour is us is chosen on the game's own page.</span>
+            <span class="st-hint">Video: leave it on "No video yet" and the video is downloaded by itself (or picked up from the nightly download). A file already in the clips folder (<code class="st-code" id="clips-folder">...</code>) can be chosen; <button class="st-link-btn" id="add-refresh" type="button">Refresh</button> reads the folder again.</span>
+            <div class="st-actions">
+              <button class="st-btn-red st-btn-big" type="submit" id="assign-save">Add game and mark the court</button>
+              <span class="st-hint">A new opponent name makes a team on the Teams screen. Which jersey colour is us is chosen on the game's own page.</span>
             </div>
           </form>
         </div>
         <!-- The videos in the clips folder that are not a game yet (the nightly download): one click fills the form. -->
-        <div id="new-videos" hidden></div>
+        <div id="new-videos" class="st-new" hidden></div>
       </section>
 
-      <section id="downloads" class="card">
-        <div class="card-head middle">
-          <h2 class="card-title">Downloads</h2>
-          <span class="card-note">How a game's video reaches the laptop</span>
+      <section id="downloads" class="st-card">
+        <div class="st-card-head">
+          <h2 class="st-card-title">Downloads</h2>
+          <span class="st-card-note">How a game's video reaches the laptop</span>
         </div>
-        <div class="note">A game video is fetched the moment the game is added. If it is already in the clips folder it counts as uploaded at once. Otherwise the command below is run with the game's opponent, date and where to save the file; its "NN%" lines become the progress bar. With no command, the game waits for the nightly download.</div>
-        <div class="field"><label for="download-script">Download command</label><input id="download-script" type="text" placeholder="python3 /home/you/download_game.py --opponent {opponent} --date {date} --dest {dest}">
-          <span class="hint">Words in braces are filled in: {opponent}, {date} (YYYY-MM-DD), {dest} (the file to write, in the clips folder), {stem}. A command without them gets <code>--opponent X --date Y --dest Z</code> added. Saved with Save settings.</span></div>
+        <div class="st-field"><label class="st-label" for="download-script">Download command</label><input id="download-script" class="st-input st-mono" type="text" placeholder="python3 /home/you/download_game.py --opponent {opponent} --date {date} --dest {dest}"></div>
+        <p class="st-text">A game video is fetched the moment the game is added. If it is already in the clips folder it counts as uploaded at once. Otherwise the command above is run with the game's opponent, date and where to save the file; its "NN%" lines become the progress bar. With no command, the game waits for the nightly download.</p>
+        <span class="st-hint">Words in braces are filled in: {opponent}, {date} (YYYY-MM-DD), {dest} (the file to write, in the clips folder), {stem}. A command without them gets <code class="st-code">--opponent X --date Y --dest Z</code> added. Saved with Save settings.</span>
       </section>
 
-      <section id="school" class="card">
-        <div class="card-head"><h2 class="card-title">School</h2><span class="card-note">Kept on this laptop only</span></div>
-        <div class="row" style="gap: 20px; align-items: flex-start">
-          <div class="drop-zone" id="logo-drop" role="button" tabindex="0" aria-label="Change the logo">
-            <span style="font-weight: 700" id="logo-word">LOGO</span>
+      <section id="school" class="st-card">
+        <div class="st-card-head"><h2 class="st-card-title">School</h2><span class="st-card-note">Kept on this laptop only</span></div>
+        <div class="st-school">
+          <div class="st-drop" id="logo-drop" role="button" tabindex="0" aria-label="Change the school emblem">
+            <span class="st-drop-word" id="logo-word">Emblem</span>
             <span>Drop a picture to change</span>
           </div>
           <input type="file" id="logo-file" accept=".png,.jpg,.jpeg,.svg" hidden>
-          <div class="stack" style="flex: 1 1 260px; gap: 12px">
-            <div class="field"><label for="school-name">School name</label><input id="school-name" type="text"></div>
-            <div class="field"><label for="team-name">Mascot (team name)</label><input id="team-name" type="text"></div>
+          <div class="st-school-fields">
+            <div class="st-field"><label class="st-label" for="school-name">School name</label><input id="school-name" class="st-input" type="text"></div>
+            <div class="st-field"><label class="st-label" for="team-name">Mascot</label><input id="team-name" class="st-input" type="text"></div>
           </div>
         </div>
       </section>
 
-      <section id="storage" class="card">
-        <div class="card-head middle">
-          <h2 class="card-title">Storage</h2>
-          <span class="chip chip-grey" id="storage-chip">Checking...</span>
+      <section id="storage" class="st-card">
+        <div class="st-card-head">
+          <h2 class="st-card-title">Storage</h2>
+          <span class="st-chip" id="storage-chip">Checking...</span>
         </div>
-        <div class="bar-row"><span class="bar-label" id="storage-name">Data folder</span><span class="muted" id="storage-used"></span></div>
-        <div class="progress progress-dark"><span id="storage-bar"></span></div>
-        <div class="hint" id="storage-hint">Videos, results and pictures are kept in this folder on the laptop's own drive. The bar is the drive it is on.</div>
+        <div class="st-bar-row"><span class="st-bar-name" id="storage-name">Data folder</span><span class="st-card-note" id="storage-used"></span></div>
+        <div class="st-bar"><span id="storage-bar"></span></div>
+        <span class="st-hint" id="storage-hint">Videos, results and pictures are kept in this folder on the laptop's own drive. The bar is the drive it is on.</span>
       </section>
 
-      <section id="drive" class="card">
-        <div class="card-head middle">
-          <h2 class="card-title">Google Drive</h2>
-          <span class="chip chip-grey" id="drive-chip">Not connected</span>
+      <section id="drive" class="st-card">
+        <div class="st-card-head">
+          <h2 class="st-card-title">Google Drive</h2>
+          <span class="st-chip" id="drive-chip">Not connected</span>
         </div>
-        <div class="note">Drive carries videos to Colab for fast processing, and brings results and trained models back. Google Drive for desktop keeps the Drive folder on this computer; type where it is.</div>
-        <div class="form-grid">
-          <div class="field">
-            <label for="drive-path">Drive folder on this computer</label>
-            <input id="drive-path" type="text" placeholder="G:\My Drive\Hoops Tracker">
+        <p class="st-text">Drive carries videos to Colab for fast processing, and brings results and trained models back. Google Drive for desktop keeps the Drive folder on this computer; type where it is.</p>
+        <div class="st-grid st-grid-2">
+          <div class="st-field"><label class="st-label" for="drive-path">Drive folder on this computer</label><input id="drive-path" class="st-input" type="text" placeholder="G:\My Drive\Hoops Tracker"></div>
+          <div class="st-field"><label class="st-label" for="drive-folder">Its name inside Drive</label><input id="drive-folder" class="st-input" type="text"></div>
+        </div>
+        <div class="st-actions">
+          <button class="st-btn" id="drive-check" type="button">Check the folder</button>
+          <span class="st-hint" id="drive-message"></span>
+        </div>
+        <div id="drive-entries" class="st-hint" hidden></div>
+        <div id="drive-status" class="st-hint" hidden></div>
+        <label class="st-check"><input type="checkbox" id="drive-delete">Delete each video from Drive once its results are back</label>
+      </section>
+
+      <section id="colab" class="st-card">
+        <div class="st-card-head">
+          <h2 class="st-card-title">Colab</h2>
+          <span class="st-dot-line" id="colab-line"><span class="st-dot"></span>Not running</span>
+        </div>
+        <p class="st-text">Colab is started by hand: open the notebook and press <b>Run all</b>. It then works through whatever is waiting in the Drive folder.</p>
+        <div class="st-actions">
+          <a class="st-btn" href="/api/settings/notebook" download="train_detector.ipynb">Download the training notebook</a>
+          <span class="st-hint">Saves the notebook file on this laptop; upload it at colab.research.google.com.</span>
+        </div>
+      </section>
+
+      <section id="processing" class="st-card">
+        <div class="st-card-head"><h2 class="st-card-title">Processing</h2></div>
+        <div class="st-grid st-grid-2">
+          <div class="st-field"><label class="st-label" for="court-size">Court size</label><select id="court-size" class="st-input st-select"></select>
+            <span class="st-hint">The three-point line is taken as the high-school one (19 ft 9 in) on every court size; a college line is 22 ft 1¾ in, so a shot between the two is counted as a 3 there and can be corrected on the Tag screen.</span></div>
+          <div class="st-field"><label class="st-label" for="detector-model">Detector model in use</label><select id="detector-model" class="st-input st-select"></select>
+            <span class="st-hint" id="model-hint">The model file in the models folder that finds the players, referees, hoop and ball. A model trained in Model training appears here once its file is in that folder.</span></div>
+        </div>
+        <label class="st-check"><input type="checkbox" id="make-videos">Make the videos with player boxes and court view</label>
+      </section>
+
+      <section id="roster" class="st-card">
+        <div class="st-card-head">
+          <h2 class="st-card-title">Roster <span class="st-card-note" id="roster-season"></span></h2>
+          <span class="st-card-note">Names never leave this laptop</span>
+        </div>
+        <p class="st-text">The jersey number and the name of each player this season. Each season keeps its own roster; change seasons on the Seasons screen. The roster can also be edited on Home.</p>
+        <div class="st-field st-narrow"><label class="st-label" for="roster-team-name">Our team's name</label><input id="roster-team-name" class="st-input" type="text"></div>
+        <div class="st-roster">
+          <div class="st-roster-head" aria-hidden="true"><span>No.</span><span>Player</span></div>
+          <div id="roster-rows" class="st-roster-rows"></div>
+        </div>
+        <div class="st-actions">
+          <button class="st-btn st-btn-quiet" id="roster-add" type="button">Add a row</button>
+          <button class="st-btn" id="roster-save" type="button">Save the roster</button>
+        </div>
+      </section>
+
+      <section id="plays" class="st-card">
+        <div class="st-card-head">
+          <h2 class="st-card-title">Play types</h2>
+          <span class="st-card-note">What a possession can be labelled as</span>
+        </div>
+        <div class="st-grid st-grid-2">
+          <div class="st-field"><label class="st-label" for="plays-offense">Offense, one per line</label><textarea id="plays-offense" class="st-input st-area" rows="6"></textarea></div>
+          <div class="st-field"><label class="st-label" for="plays-defense">Defense, one per line</label><textarea id="plays-defense" class="st-input st-area" rows="6"></textarea></div>
+        </div>
+        <div class="st-actions">
+          <button class="st-btn" id="plays-save" type="button">Save the play types</button>
+          <span class="st-hint">Possessions already labelled keep their words.</span>
+        </div>
+      </section>
+
+      <section id="about" class="st-card">
+        <div class="st-card-head">
+          <div class="st-card-words">
+            <h2 class="st-card-title">About</h2>
+            <span class="st-card-sub">Hoops Tracker · runs on this laptop · names never leave it</span>
           </div>
-          <div class="field">
-            <label for="drive-folder">Its name inside Drive</label>
-            <input id="drive-folder" type="text">
-          </div>
+          <button class="st-btn" id="check-all" type="button">Check everything</button>
         </div>
-        <div class="row">
-          <button class="btn btn-outline" id="drive-check" type="button">Check the folder</button>
-          <span class="small muted" id="drive-message"></span>
-        </div>
-        <div id="drive-entries" class="hint" hidden></div>
-        <div id="drive-status" class="hint" hidden></div>
-        <label class="check"><input type="checkbox" id="drive-delete">Delete each video from Drive once its results are back</label>
-      </section>
-
-      <section id="colab" class="card">
-        <div class="card-head middle">
-          <h2 class="card-title">Colab</h2>
-          <span class="dot-line" id="colab-line"><span class="dot dot-grey"></span>Not running</span>
-        </div>
-        <div class="note">Colab is started by hand: open the notebook and press <b>Run all</b>. It then works through whatever is waiting in the Drive folder.</div>
-        <div class="row">
-          <a class="btn btn-dark" href="/api/settings/notebook" download="train_detector.ipynb">Download the training notebook</a>
-          <span class="small muted">Saves the notebook file on this laptop; upload it at colab.research.google.com.</span>
-        </div>
-      </section>
-
-      <section id="processing" class="card">
-        <h2 class="card-title">Processing</h2>
-        <div class="form-grid">
-          <div class="field"><label for="court-size">Court size</label><select id="court-size"></select>
-            <span class="hint">The three-point line is taken as the high-school one (19 ft 9 in) on every court size; a college line is 22 ft 1¾ in, so a shot between the two is counted as a 3 there and can be corrected on the Tag screen.</span></div>
-          <div class="field"><label for="detector-model">Detector model in use</label><select id="detector-model"></select></div>
-        </div>
-        <div class="hint" id="model-hint">The model file in the models folder that finds the players, referees, hoop and ball. A model trained in Model training appears here once its file is in that folder.</div>
-        <label class="check"><input type="checkbox" id="make-videos">Make the videos with player boxes and court view</label>
-      </section>
-
-      <section id="roster" class="card">
-        <div class="card-head middle">
-          <h2 class="card-title">Roster <span class="muted" id="roster-season"></span></h2>
-          <span class="card-note">Names never leave this laptop</span>
-        </div>
-        <div class="note">The jersey number and the name of each player this season. Each season keeps its own roster; change seasons on the Seasons screen.</div>
-        <div class="field" style="max-width: 360px"><label for="roster-team-name">Our team's name</label><input id="roster-team-name" type="text"></div>
-        <div class="table-wrap">
-          <table class="table" id="roster-table">
-            <thead><tr><th style="width: 110px">No.</th><th>Player</th></tr></thead>
-            <tbody id="roster-rows"></tbody>
-          </table>
-        </div>
-        <div class="row">
-          <button class="btn btn-light btn-sm" id="roster-add" type="button">Add a row</button>
-          <button class="btn btn-outline" id="roster-save" type="button">Save the roster</button>
-        </div>
-      </section>
-
-      <section id="plays" class="card">
-        <div class="card-head middle">
-          <h2 class="card-title">Play types</h2>
-          <span class="card-note">What a possession can be labelled as</span>
-        </div>
-        <div class="form-grid">
-          <div class="field"><label for="plays-offense">Offense, one per line</label><textarea id="plays-offense" rows="6"></textarea></div>
-          <div class="field"><label for="plays-defense">Defense, one per line</label><textarea id="plays-defense" rows="6"></textarea></div>
-        </div>
-        <div class="row">
-          <button class="btn btn-outline" id="plays-save" type="button">Save the play types</button>
-          <span class="small muted">Possessions already labelled keep their words.</span>
-        </div>
-      </section>
-
-      <section id="about" class="card">
-        <div class="card-head middle">
-          <div class="stack" style="gap: 2px">
-            <h2 class="card-title">About</h2>
-            <div class="hint">Hoops Tracker · runs on this laptop · names never leave it</div>
-          </div>
-          <button class="btn btn-outline" id="check-all" type="button">Check everything</button>
-        </div>
-        <div id="check-results" hidden></div>
+        <div id="check-results" class="st-results" hidden></div>
       </section>
     </div>
-
   </div>
 </main>
 <script src="app.js"></script>
