@@ -38,7 +38,7 @@ def test_every_game_page_has_the_five_tabs_with_its_own_lit(page, script, tab):
 
 def test_the_ai_review_tab_carries_the_number_of_open_flags():
     app = read("app.js")
-    body = app[app.index("function fillGameTabs("):app.index("function gameStepLinks(")]
+    body = app[app.index("function fillGameTabs("):app.index("function houseIcon(")]
     assert "'/api/ai-review/' + encodeURIComponent(stem) + '?count=1'" in body and "reply.open" in body
 
 

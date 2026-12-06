@@ -3,7 +3,7 @@
    the court set-up. The video, the live court, the score tiles, the players and the heat map left this page: the
    game's numbers are its Game Stats tab. Its API is src/api_game.py; the shared pieces are in src/dash_api.py. */
 
-renderHeader('games');
+renderHeader('game');
 
 let current = null;        // {video, name, game} from currentGame()
 let summary = null;        // GET /api/game/<stem>/summary

@@ -448,7 +448,28 @@ def side(season=None):
     current_id = library.current_season_id() if chosen == "all" else chosen
     row = library.load_seasons()["seasons"].get(current_id) or ({"name": "No season"} if current_id == library.UNASSIGNED else {})
     try:
-        record = library.record_of(library.schedule_rows(current_id))["text"]
+        rows = library.schedule_rows(current_id)
+        record = library.record_of(rows)["text"]
     except library.Problem:
-        record = ""
-    return {"season": row.get("name", ""), "season_id": current_id, "record": record}
+        rows, record = [], ""
+    return {"season": row.get("name", ""), "season_id": current_id, "record": record, "games": side_games(rows)}
+
+
+def side_games(rows):
+    """The menu's Schedule list: every game of the season in date order, "Nov 10" and "vs Team A" / "@ Team A",
+    with the stem its link opens (a game with no video yet gets the stem its download will have)."""
+    games = []
+    for row in rows:
+        if not row.get("date"):
+            continue
+        opponent = row.get("opponent") or row.get("name") or "Game"
+        stem = row.get("stem") or downloader.expected_stem(row.get("opponent") or "Game", row["date"])
+        try:
+            when = datetime.date.fromisoformat(row["date"])
+            words = f"{when.strftime('%b')} {when.day}"
+        except ValueError:
+            words = row["date"]
+        games.append({"stem": stem, "date": row["date"], "date_words": words,
+                      "title": ("@ " if row.get("home") is False else "vs ") + opponent})
+    games.sort(key=lambda game: game["date"])
+    return games

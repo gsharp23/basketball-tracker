@@ -8,7 +8,7 @@
    Plays: mark where each possession starts and ends, who had the ball, what they ran and what it came to
    (src/possessions.py keeps data/<game>/possessions.json). Talks to src/api_tag.py. */
 
-renderHeader('games');
+renderHeader('tag');
 
 
 const state = {
