@@ -56,6 +56,7 @@ from datetime import datetime
 from pathlib import Path
 
 import config
+import locks
 
 CLASSES = ["Ball", "Referee", "Player", "Hoop"]
 
@@ -759,15 +760,13 @@ def try_model(video, model_name, frames=TRY_FRAMES):
     reads ("  frame 10 of 60 | about 20 sec left"). Writes "speed_fps" and "tried_on" into models/<name>.json
     (the card the notebook wrote, or a new one) and returns the card.
     """
-    import fcntl
     import cv2
     path = models_dir() / model_name
     if "/" in model_name or not path.is_file():
         sys.exit(f"There is no model file called {model_name} in the models folder.")
     source = config.require_video(video)
     print("Waiting for the laptop to be free (one model at a time)...", flush=True)
-    lock = open("/tmp/hoops-heavy.lock", "w")
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    lock = locks.acquire(locks.HEAVY_LOCK)       # noqa: F841  kept until this program ends: one model at a time
     import detect_track
     from ultralytics import YOLO
     size = detect_track.picture_size_of(path)

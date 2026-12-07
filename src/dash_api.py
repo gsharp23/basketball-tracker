@@ -80,7 +80,7 @@ training_data.py, training_versions.py, drive_link.py, stats.py, court_model.py.
   never those. Errors the coach can cause: raise fastapi.HTTPException(400 or 409, detail="plain words"); a
   library.Problem is a 400 with its text; app.js shows `detail` as a toast. Write every JSON file with
   config.save_json. Never import gradio. Anything that loads a YOLO model or EasyOCR runs as a job under
-  `flock /tmp/hoops-heavy.lock` (dash_common.JOB_KINDS "heavy": True) and never on game1/game2 while testing.
+  the heavy lock (locks.HEAVY_LOCK; dash_common.JOB_KINDS "heavy": True) and never on game1/game2 while testing.
 
 THE DATA MODEL is library.py's docstring: data/_library/seasons.json, data/_library/teams.json,
 data/<stem>/game_info.json (INFO_DEFAULTS), data/_dashboard/play_types.json. Use its functions, do not reread

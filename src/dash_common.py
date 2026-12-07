@@ -49,6 +49,7 @@ import cv2
 import numpy as np
 
 import config
+import locks
 import court_mapper
 import main         # for its own "is this stage done" checks; importing it runs nothing
 
@@ -925,19 +926,23 @@ def stop_all_jobs():
 def running_videos():
     """Names ("game1") of the videos some program is working on right now, wherever it was started.
 
-    main.py and the long stages hold a lock file /tmp/hoops-video-<name>.lock while they
-    work (config.lock_video). Linux lists every lock that is held in /proc/locks, by the
-    file's number, so we can look without touching the lock ourselves.
+    main.py and the long stages hold a lock file hoops-video-<name>.lock in the computer's temp
+    folder while they work (config.lock_video). Each lock file there is tried: one that cannot
+    be taken is held by a running program. (A file left behind by a program that ended is free,
+    and is not counted.)
     """
     try:
-        with open("/proc/locks", "r", encoding="utf-8") as f:
-            # a line looks like "2: FLOCK  ADVISORY  WRITE 201 08:30:33562186 0 EOF"; the last part of
-            # the 6th word is the file's number. "->" marks a program waiting for a lock, not holding it.
-            held = {line.split()[5].split(":")[-1] for line in f if "FLOCK" in line and "->" not in line}
+        files = sorted(locks.LOCK_DIR.glob(f"{locks.VIDEO_LOCK_PREFIX}*.lock"))
     except OSError:
         return []
-    return [path.name[len("hoops-video-"):-len(".lock")] for path in Path("/tmp").glob("hoops-video-*.lock")
-            if str(path.stat().st_ino) in held]
+    names = []
+    for path in files:
+        try:
+            if locks.is_held(path):
+                names.append(path.name[len(locks.VIDEO_LOCK_PREFIX):-len(".lock")])
+        except OSError:                 # vanished or unreadable between the listing and the try: not ours
+            continue
+    return names
 
 
 def is_running(video):

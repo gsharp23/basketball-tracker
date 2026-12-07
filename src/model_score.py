@@ -29,6 +29,7 @@ os.environ.setdefault("YOLO_OFFLINE", "1")
 os.environ.setdefault("ULTRALYTICS_SAFE_LOAD", "1")
 
 import config
+import locks
 import detect_track
 import training_versions as tv
 
@@ -109,9 +110,7 @@ def score(number, model_name):
                       "(its score does not compare with versions built since).", flush=True)
             print(f"  {pictures} test pictures" + (f", all from {info.get('test_game')} (a game the model never saw)" if info.get("test_game") else
                                                  " (cut out of the same games the model trained on: a weaker test)"), flush=True)
-        import fcntl
-        lock = open("/tmp/hoops-heavy.lock", "w")
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        lock = locks.acquire(locks.HEAVY_LOCK)   # noqa: F841  kept until this program ends: one model at a time
         from ultralytics import YOLO
         model = YOLO(str(model_path))
         # One picture at a time and no helper processes: the default (32 pictures at once, eight loaders) needs more

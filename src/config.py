@@ -34,12 +34,13 @@ The big folders (clips, models, data, outputs, crops) live outside the code. On 
 project folder are links to them (see README.md). On Windows they are plain folders inside one data root named
 in folders.json next to README.md (default <project>/data-root); the videos folder may be on another drive.
 """
-import fcntl
 import json
 import os
 import re
 import sys
 from pathlib import Path
+
+import locks
 
 # Nothing here may talk to the internet. Ultralytics (the detector library) checks whether it is online when it
 # is imported; this setting makes it skip that check. Every module imports config before the detector.
@@ -325,20 +326,18 @@ def lock_video(video):
     """Stop if another program is already working on this video.
 
     Two long jobs on one video would overwrite each other's saved progress, and the
-    laptop does not have the memory for two models. The lock is an empty file in /tmp
-    that this program holds on to; Linux lets go of it when the program ends, however
-    it ends. Asking twice in one program is harmless.
+    laptop does not have the memory for two models. The lock is an empty file in the
+    computer's temp folder (locks.video_lock_path) that this program holds on to; it is
+    let go when the program ends, however it ends. Asking twice in one program is harmless.
     """
     stem = video_stem(video)
     if stem in _video_locks:
         return
-    handle = open(f"/tmp/hoops-video-{stem}.lock", "w")
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)      # NB = do not wait for it
-    except OSError:
+    held = locks.acquire(locks.video_lock_path(stem), wait=False)
+    if held is None:
         sys.exit(f"Another run on {video} is already going, probably in another terminal.\n"
                  "Let it finish (or stop it there with Ctrl+C), then run this again.")
-    _video_locks[stem] = handle
+    _video_locks[stem] = held
 
 
 def load_json(path):
