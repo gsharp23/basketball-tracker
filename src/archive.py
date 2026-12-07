@@ -215,12 +215,19 @@ def prune(folder):
     folder = Path(folder)
     tops = {config.OUTPUTS_DIR, config.CROPS_DIR, config.DATA_DIR, config.CLIPS_DIR}
     while folder not in tops and folder.parent not in (config.DATA_DIR, config.CLIPS_DIR):
-        try:
-            if any(folder.iterdir()):
+        # On Windows a file just deleted lingers while another program (the dashboard reading it, Drive, the
+        # virus scanner) still holds it open, and the folder counts as not empty for a moment: a few tries.
+        for attempt in range(5):
+            try:
+                if any(folder.iterdir()):
+                    if attempt == 4:
+                        return
+                    time.sleep(0.5)
+                    continue
+                folder.rmdir()
+                break
+            except OSError:
                 return
-            folder.rmdir()
-        except OSError:
-            return
         folder = folder.parent
 
 
