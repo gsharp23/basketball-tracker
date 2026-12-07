@@ -25,7 +25,10 @@ def five_folders(tmp_path, monkeypatch):
         if name == "clips":
             target = tmp_path / "hoops-videos"
             target.mkdir()
-            folder.symlink_to(target)
+            try:
+                folder.symlink_to(target)
+            except OSError:            # Windows: making a link needs a privilege most accounts lack; a plain folder will do
+                folder.mkdir()
         else:
             folder.mkdir()
         folders[name] = folder

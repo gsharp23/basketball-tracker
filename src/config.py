@@ -30,7 +30,9 @@ What is in here
     ffmpeg_path()         the ffmpeg program that comes with imageio-ffmpeg
     device()              "cpu" on the laptop, "cuda:0" on a computer with a graphics card (Colab)
 
-The big folders (clips, models, data, outputs, crops) are links to the data folder (see README.md).
+The big folders (clips, models, data, outputs, crops) live outside the code. On Linux the five names in the
+project folder are links to them (see README.md). On Windows they are plain folders inside one data root named
+in folders.json next to README.md (default <project>/data-root); the videos folder may be on another drive.
 """
 import fcntl
 import json
@@ -50,11 +52,65 @@ os.environ.setdefault("ULTRALYTICS_SAFE_LOAD", "1")
 # The repo folder, worked out from where this file is, so scripts work from any folder.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-CLIPS_DIR = PROJECT_ROOT / "clips"
-MODELS_DIR = PROJECT_ROOT / "models"
-DATA_DIR = PROJECT_ROOT / "data"
-OUTPUTS_DIR = PROJECT_ROOT / "outputs"
-CROPS_DIR = PROJECT_ROOT / "crops"
+ON_WINDOWS = os.name == "nt"
+
+# folders.json (next to README.md, never in git) names where the data lives:
+#   {"data_root": "C:\\HoopsTracker\\data-root", "videos": "E:\\hoops-videos"}
+# "data_root" holds the folders models, data, outputs and crops (and clips, unless "videos" names another folder
+# for the game videos). The Settings screen (Storage) writes this file; a change is used at the next start.
+FOLDERS_FILE = PROJECT_ROOT / "folders.json"
+DATA_ROOT_NAME = "data-root"
+
+
+def read_folders():
+    """The contents of folders.json: {} when it is missing or unreadable (the defaults are used then)."""
+    try:
+        with open(FOLDERS_FILE, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def default_data_root():
+    """Where the data is when folders.json names nothing: on Linux the project folder itself (the five names
+    there are links, see README.md); on Windows the plain folder <project>/data-root."""
+    return PROJECT_ROOT / DATA_ROOT_NAME if ON_WINDOWS else PROJECT_ROOT
+
+
+def data_folders(saved=None):
+    """The data root and the five folders, from folders.json (or `saved`): {"root", "clips", "models", ...}."""
+    saved = read_folders() if saved is None else saved
+    root = Path(str(saved.get("data_root") or "").strip() or default_data_root())
+    clips = Path(str(saved.get("videos") or "").strip() or root / "clips")
+    return {"root": root, "clips": clips, "models": root / "models", "data": root / "data",
+            "outputs": root / "outputs", "crops": root / "crops"}
+
+
+_folders = data_folders()
+DATA_ROOT = _folders["root"]
+CLIPS_DIR = _folders["clips"]
+MODELS_DIR = _folders["models"]
+DATA_DIR = _folders["data"]
+OUTPUTS_DIR = _folders["outputs"]
+CROPS_DIR = _folders["crops"]
+
+
+def ensure_data_folders():
+    """On Windows, make the data root and its folders if they are not there yet (an empty start must work).
+
+    Nothing is made on Linux (the five names in the project folder are links the coach made), and a videos
+    folder outside the data root is never made: if that drive is unplugged, the pages say so instead.
+    """
+    if not ON_WINDOWS or DATA_ROOT == PROJECT_ROOT:
+        return
+    for folder in (DATA_ROOT, MODELS_DIR, DATA_DIR, OUTPUTS_DIR, CROPS_DIR, CLIPS_DIR):
+        if folder == CLIPS_DIR and DATA_ROOT not in folder.parents:
+            continue
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
 
 ROSTER_PATH = PROJECT_ROOT / "roster.json"
 DEFAULT_VIDEO = "clips/test.mp4"
@@ -197,22 +253,29 @@ FRAME_STRIDE = 3
 COURT_LENGTH_FT = 84
 COURT_WIDTH_FT = 50
 
-# Shown whenever one of the linked folders cannot be reached.
-SD_CARD_HELP = ("That folder is a link to the data folder (ls -l shows where it points), and the folder\n"
-                "it points to cannot be reached. If the data was moved, make the links again: see\n"
-                "\"If a data folder cannot be reached\" in README.md. Data on a removable drive (D:)\n"
-                "has to be attached first:  sudo mount -t drvfs D: /mnt/d")
+# Shown whenever one of the data folders cannot be reached.
+if ON_WINDOWS:
+    SD_CARD_HELP = ("The data folders are named in folders.json (Settings > Storage). Check in Windows Explorer\n"
+                    "that the folder is still there and has not been renamed or moved. Videos on a removable\n"
+                    "drive (E:) need that drive plugged in.")
+else:
+    SD_CARD_HELP = ("That folder is a link to the data folder (ls -l shows where it points), and the folder\n"
+                    "it points to cannot be reached. If the data was moved, make the links again: see\n"
+                    "\"If a data folder cannot be reached\" in README.md. Data on a removable drive (D:)\n"
+                    "has to be attached first:  sudo mount -t drvfs D: /mnt/d")
 
 # The video locks this program holds (see lock_video).
 _video_locks = {}
 
 
 def video_path(video):
-    """Full path of a video. "clips/test.mp4" means that file inside the project."""
+    """Full path of a video. "clips/test.mp4" means that file in the clips (videos) folder, wherever that is."""
     path = Path(video)
-    if not path.is_absolute():
-        path = PROJECT_ROOT / path
-    return path
+    if path.is_absolute():
+        return path
+    if path.parts and path.parts[0] == "clips":
+        return CLIPS_DIR.joinpath(*path.parts[1:])
+    return PROJECT_ROOT / path
 
 
 def require_video(video):
@@ -233,8 +296,8 @@ def video_stem(video):
 def card_folder(top, video):
     """The folder <top>/<stem>/ for one video, created if missing.
 
-    top itself (data, outputs) is a link to the data folder and is never created here:
-    if it cannot be reached the data folder is missing, and we say so.
+    top itself (data, outputs) is never created here (on Linux it is a link to the data folder, on Windows
+    the dashboard makes it at start): if it cannot be reached the data folder is missing, and we say so.
     """
     if not top.is_dir():
         sys.exit(f"Cannot reach the folder {top}\n{SD_CARD_HELP}")

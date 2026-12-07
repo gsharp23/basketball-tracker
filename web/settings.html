@@ -113,6 +113,14 @@
         <div class="st-bar-row"><span class="st-bar-name" id="storage-name">Data folder</span><span class="st-card-note" id="storage-used"></span></div>
         <div class="st-bar"><span id="storage-bar"></span></div>
         <span class="st-hint" id="storage-hint">Videos, results and pictures are kept in this folder on the laptop's own drive. The bar is the drive it is on.</span>
+        <div class="st-grid st-grid-2">
+          <div class="st-field"><label class="st-label" for="folder-data">Data folder</label><input id="folder-data" class="st-input st-mono" type="text" placeholder="C:\HoopsTracker\data-root"></div>
+          <div class="st-field"><label class="st-label" for="folder-videos">Videos folder</label><input id="folder-videos" class="st-input st-mono" type="text" placeholder="E:\hoops-videos"></div>
+        </div>
+        <div class="st-actions">
+          <button class="st-btn" id="folders-save" type="button">Save folders</button>
+          <span class="st-hint" id="folders-message"></span>
+        </div>
       </section>
 
       <section id="drive" class="st-card">

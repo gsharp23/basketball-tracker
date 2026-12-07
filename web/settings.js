@@ -103,6 +103,10 @@ async function showStorage() {
     chip.textContent = 'In place';
     byId('storage-name').textContent = storage.folder || 'Data folder';
     if (storage.drive) byId('storage-hint').textContent = 'Videos, results and pictures are kept on this drive (' + storage.drive + '), not on the laptop\'s own drive.';
+    if (storage.videos && storage.videos !== storage.folder) {
+      byId('storage-hint').textContent = 'Results and pictures are kept in the data folder. The game videos are in ' + storage.videos
+        + (storage.videos_ok ? '.' : ', which cannot be reached right now (is that drive plugged in?).');
+    }
     if (storage.total) {
       byId('storage-used').textContent = fmtBytes(storage.used) + ' used of ' + fmtBytes(storage.total);
       byId('storage-bar').style.width = Math.max(1, Math.round(100 * storage.used / storage.total)) + '%';
@@ -112,6 +116,34 @@ async function showStorage() {
     chip.textContent = 'Unknown';
     byId('storage-used').textContent = problem.message;
   }
+}
+
+/* The two folders themselves (folders.json): a change is used when Hoops Tracker is started again. */
+async function showFolders() {
+  const info = await api('/api/settings/folders');
+  byId('folder-data').value = info.data_root || '';
+  byId('folder-videos').value = info.videos || '';
+  const notes = [];
+  if (!info.data_root_ok) notes.push('The data folder is not there yet: it is made when Hoops Tracker starts.');
+  if (!info.videos_ok) notes.push('The videos folder cannot be reached.');
+  if (info.restart_needed) notes.push('Close Hoops Tracker and start it again to use the saved folders.');
+  byId('folders-message').textContent = notes.join(' ');
+}
+
+async function saveFolders() {
+  const button = byId('folders-save');
+  button.disabled = true;
+  await tryToast(async function () {
+    const reply = await putJSON('/api/settings/folders', {
+      data_root: byId('folder-data').value.trim(),
+      videos: byId('folder-videos').value.trim(),
+    });
+    byId('folder-data').value = reply.data_root || '';
+    byId('folder-videos').value = reply.videos || '';
+    byId('folders-message').textContent = reply.message || '';
+    toast(reply.message || 'Saved.', 'good');
+  });
+  button.disabled = false;
 }
 
 /* ---- Google Drive, Processing (saved together by "Save settings") ---- */
@@ -355,6 +387,7 @@ function wireSideNav() {
 }
 
 byId('save-all').addEventListener('click', saveAll);
+byId('folders-save').addEventListener('click', saveFolders);
 byId('drive-check').addEventListener('click', checkDrive);
 byId('roster-save').addEventListener('click', saveRoster);
 byId('roster-add').addEventListener('click', function () { byId('roster-rows').appendChild(rosterRow('', '')); });
@@ -365,6 +398,7 @@ wireSideNav();
 wireAddGame();
 showSchool().catch(function (problem) { toast(problem.message, 'bad'); });
 showStorage();
+showFolders().catch(function (problem) { byId('folders-message').textContent = problem.message; });
 showSettings().catch(function (problem) { toast(problem.message, 'bad'); });
 showDriveStatus();
 showRoster().catch(function (problem) { toast(problem.message, 'bad'); });

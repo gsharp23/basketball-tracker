@@ -158,13 +158,19 @@ def missing_card_page():
     folders = {"clips": config.CLIPS_DIR, "models": config.MODELS_DIR, "data": config.DATA_DIR,
                "outputs": config.OUTPUTS_DIR, "crops": config.CROPS_DIR}
     missing = [name for name, folder in folders.items() if not dash_common.folder_reachable(folder)]
-    def link_target(folder):
+    def where_is(folder):
+        """What the card names: the folder a Linux link points to, else the folder itself (a plain folder on Windows)."""
         try:
-            return os.readlink(folder) if folder.is_symlink() else "(not a link)"
+            return os.readlink(folder) if folder.is_symlink() else str(folder)
         except OSError:
             return str(folder)
-    links = "".join(f"<li><code>{html.escape(name)}</code> points to <code>{html.escape(str(where))}</code></li>"
-                    for name, where in ((name, link_target(folders[name])) for name in missing))
+    links = "".join(f"<li><code>{html.escape(name)}</code> should be at <code>{html.escape(str(where))}</code></li>"
+                    for name, where in ((name, where_is(folders[name])) for name in missing))
+    if config.ON_WINDOWS:
+        moved = ("type where it is now under Settings &gt; Storage (or in folders.json next to README.md), "
+                 "then close Hoops Tracker and start it again")
+    else:
+        moved = 'the links have to be made again: see "If a data folder cannot be reached" in README.md. Then reload this page'
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hoops Tracker</title><link rel="stylesheet" href="/app.css"></head>
@@ -173,11 +179,10 @@ def missing_card_page():
   <p>Hoops Tracker keeps the videos, the results and the pictures in five folders on this laptop, and it cannot
      reach {"this one" if len(missing) == 1 else "these"} now: {html.escape(", ".join(missing))}.</p>
   <ul>{links}</ul>
-  <p><b>1.</b> In Windows Explorer, check that the folder it points to is still there and has not been renamed or moved.</p>
+  <p><b>1.</b> In Windows Explorer, check that the folder is still there and has not been renamed or moved.</p>
   <p><b>2.</b> If the data is on a removable drive, plug it in, then close the black Hoops Tracker window and
      double-click the Hoops Tracker shortcut again.</p>
-  <p><b>If the data was moved</b>, the links have to be made again: see "If a data folder cannot be reached"
-     in README.md. Then reload this page.</p>
+  <p><b>If the data was moved</b>, {moved}.</p>
 </main></body></html>"""
 
 
@@ -368,6 +373,7 @@ def run():
             open_browser(address)
         sys.exit(1)
 
+    config.ensure_data_folders()         # Windows: an empty data root is made, so a first start has somewhere to write
     include_routers()
     # The screens themselves, last, so that /api and /files are looked at first.
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

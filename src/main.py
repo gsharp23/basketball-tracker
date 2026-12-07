@@ -305,9 +305,12 @@ def run(video=config.DEFAULT_VIDEO, redo_from=None, imgsz=None):
 def windows_path(path):
     r"""The same file as Windows names it, so the coach can paste it into Explorer or Excel.
 
-    A file on a Windows drive: /mnt/d/hoops-tracker/x.mp4 -> D:\hoops-tracker\x.mp4.
-    A file on Ubuntu's own disk: /home/me/hoops-data/x.mp4 -> \\wsl.localhost\Ubuntu\home\me\hoops-data\x.mp4.
+    On Windows itself the full path is already the Windows name. From Ubuntu (WSL):
+    a file on a Windows drive: /mnt/d/hoops-tracker/x.mp4 -> D:\hoops-tracker\x.mp4;
+    a file on Ubuntu's own disk: /home/me/hoops-data/x.mp4 -> \\wsl.localhost\Ubuntu\home\me\hoops-data\x.mp4.
     """
+    if config.ON_WINDOWS:
+        return str(Path(path).resolve())
     parts = Path(path).resolve().parts      # resolve() follows the links to the data folder
     if len(parts) > 2 and parts[1] == "mnt" and len(parts[2]) == 1:
         return parts[2].upper() + ":\\" + "\\".join(parts[3:])

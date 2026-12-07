@@ -675,13 +675,21 @@ def roster_newer_than_stats(stem):
 def storage_info():
     """Are the data folders in place, where they are (as Windows names it), and how full that drive is (bytes).
 
-    "drive" is the Windows drive letter when the data is on a removable drive (D:), else None.
+    "drive" is the Windows drive letter when the data is on another drive than Windows itself (D:), else None.
+    "videos" is the videos (clips) folder, which may be elsewhere; "videos_ok" says whether it can be reached.
     """
-    info = {"attached": sd_card_ok(), "folder": None, "drive": None, "used": None, "free": None, "total": None}
-    folder = Path(os.readlink(config.DATA_DIR)).parent if config.DATA_DIR.is_symlink() else config.PROJECT_ROOT
+    info = {"attached": sd_card_ok(), "folder": None, "drive": None, "used": None, "free": None, "total": None,
+            "videos": main.windows_path(config.CLIPS_DIR), "videos_ok": folder_reachable(config.CLIPS_DIR)}
+    if config.ON_WINDOWS:
+        folder = config.DATA_ROOT
+        letter = folder.drive.upper()
+        if letter and letter != os.environ.get("SystemDrive", "C:").upper():
+            info["drive"] = letter
+    else:
+        folder = Path(os.readlink(config.DATA_DIR)).parent if config.DATA_DIR.is_symlink() else config.PROJECT_ROOT
+        if len(folder.parts) > 2 and folder.parts[1] == "mnt" and len(folder.parts[2]) == 1:
+            info["drive"] = folder.parts[2].upper() + ":"
     info["folder"] = main.windows_path(folder)
-    if len(folder.parts) > 2 and folder.parts[1] == "mnt" and len(folder.parts[2]) == 1:
-        info["drive"] = folder.parts[2].upper() + ":"
     if info["attached"]:
         try:
             usage = shutil.disk_usage(config.DATA_DIR.resolve())
