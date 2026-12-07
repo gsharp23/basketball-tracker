@@ -727,6 +727,9 @@ select.season-pick:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-co
 .game-tabs a.on { background: var(--red); color: #ffffff; }
 .tab-badge { width: 18px; height: 18px; border-radius: 50%; background: var(--red); color: #ffffff; font: normal 700 11px/1 var(--font); display: inline-grid; place-items: center; letter-spacing: 0; }
 .game-tabs a.on .tab-badge { background: #ffffff; color: var(--red); }
+/* a tab on hold (PAUSED_GAME_TABS in app.js): greyed out, not a link */
+.game-tabs span.paused { height: 36px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 6px; font-family: var(--font-condensed); font-style: italic; font-weight: 700; font-size: 14px; text-transform: uppercase; color: #5a5a60; white-space: nowrap; cursor: not-allowed; }
+.tab-paused-note { font: normal 500 10px var(--font); text-transform: none; color: #6e6e75; }
 
 /* ================================ Home, as the design draws it (01 · Home) ================================ */
 .hm-main { padding: 36px 44px; gap: 24px; }

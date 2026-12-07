@@ -466,14 +466,24 @@ function renderHeader(active, options) {
 const GAME_TABS = [['stats', 'Game stats', 'stats.html'], ['pipeline', 'Pipeline', 'game.html'], ['review', 'Shot review', 'camera.html'],
                    ['tags', 'Tags', 'tag.html'], ['ai', 'AI review', 'review.html'], ['final', 'Final review', 'final.html']];
 
+// The on/off switch for a temporary hold: the tabs named here are greyed out with a "paused while training" note,
+// and opening one of their pages goes to Pipeline instead. Empty the list ([]) to turn them all back on.
+const PAUSED_GAME_TABS = ['review', 'tags', 'ai', 'final'];
+const PAUSED_WORDS = 'Paused while training';
+
 // Fill <nav id="game-tabs"> (or the holder given) with the six tabs of this game, `active` lit. AI Review carries
 // the number of flags still open, read from GET /api/ai-review/<stem> (nothing shows when that cannot be read).
 function fillGameTabs(stem, active, holder) {
   holder = holder || document.getElementById('game-tabs');
   if (!holder) return;
+  if (PAUSED_GAME_TABS.indexOf(active) >= 0 && stem) { location.replace(withParams('game.html', { game: stem })); return; }
   const badge = el('span', { class: 'tab-badge', hidden: true });
   holder.classList.add('game-tabs');
   holder.replaceChildren.apply(holder, GAME_TABS.map(function (tab) {
+    if (PAUSED_GAME_TABS.indexOf(tab[0]) >= 0) {
+      return el('span', { class: 'paused', id: 'gtab-' + tab[0], title: PAUSED_WORDS, 'aria-disabled': 'true' },
+                [tab[1], el('small', { class: 'tab-paused-note' }, 'paused')]);
+    }
     return el('a', { href: withParams(tab[2], { game: stem }), class: tab[0] === active ? 'on' : null, 'aria-current': tab[0] === active ? 'page' : null,
                      id: 'gtab-' + tab[0] }, [tab[1], tab[0] === 'ai' ? badge : null]);
   }));
