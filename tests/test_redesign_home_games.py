@@ -17,9 +17,9 @@ def test_the_menu_is_the_designs_home_schedule_library_training_settings():
     assert "const GAME_STEPS = ['Downloads', 'Mark the court', 'Colab processing', 'Check detections', 'Reviewed', 'Stats'];" in app
     assert "[['home', 'Home', 'home.html'], ['library', 'Game Library', 'games.html']" in app
     assert "['training', 'Model Training', 'improve.html']" in app
-    assert "[['scs', 'SCS Training', 'scs.html'], ['random', 'Random Games', 'random.html']]" in app
-    # Under Home: the season's games, each opening its Pipeline tab, the open game lit.
-    assert "function fillSideSchedule(list, season, openStem)" in app and "withParams('game.html', { game: game.stem })" in app
+    assert "[['scs', 'SCS Training', 'scs.html'], ['random', 'Training Film', 'random.html']]" in app
+    # Under Home: the season's games, each opening its Game Stats tab, the open game lit.
+    assert "function fillSideSchedule(list, season, openStem)" in app and "withParams('stats.html', { game: game.stem })" in app
     assert "'/api/pipeline/side'" in app and "game.stem === openStem" in app
     # The menu folds to a strip and stays folded, remembered.
     assert "remember('menu-folded'" in app and "'Show side panel' : 'Hide side panel'" in app

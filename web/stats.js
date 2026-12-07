@@ -44,6 +44,9 @@ function isShot(row) { return !row.row_kind || row.row_kind === 'shot'; }
 function whoWords(row) { return '#' + (row.number || '?') + (row.name ? ' ' + row.name : ''); }
 function spotWords(row) { return isFree(row) ? '' : (row.zone ? row.zone.toLowerCase() : 'spot not set'); }
 function eventWords(row) {
+  if (String(row.event_key || '').indexOf('footage:') === 0) {         // marked on Game Footage: one player, one thing
+    return { steal: 'Steal', turnover: 'Turnover', assist: 'Assist', rebound: 'Rebound' }[row.row_kind] + ' by #' + (row.from_number || '?');
+  }
   const from = '#' + (row.from_number || '?'), to = '#' + (row.to_number || '?');
   const words = { pass: 'Pass ' + from + ' to ' + to, turnover: 'Turnover by ' + from, steal: 'Steal by ' + to + ' from ' + from,
                   assist: 'Assist ' + from + ' to ' + to }[row.row_kind] || row.row_kind;
@@ -297,6 +300,7 @@ async function load(stem) {
   }
   if (scope.mode !== 'game' || byId('game-pick').value !== stem) return;      // the coach moved on while it loaded
   st.data = d;
+  st.editingScores = false;
   st.player = ''; st.game = ''; st.zone = ''; st.picked = null;
   cur.rows = d.shots.map(function (row) { return Object.assign({ stem: d.stem, watch_url: d.watch.url }, row); });
   cur.court = d.court; cur.games = []; cur.skipped = []; cur.note = '';
@@ -318,7 +322,7 @@ async function load(stem) {
 function drawDraft(stem) {
   const box = byId('st-draft');
   box.hidden = true;
-  if (STATIC) return;
+  if (STATIC || (st.data && st.data.no_video)) return;
   api('/api/ai-review/' + enc(stem)).then(function (reply) {
     if (!st.data || st.data.stem !== stem || !reply.open) return;
     box.replaceChildren(el('b', {}, 'Draft: ' + plural(reply.open, 'flag') + ' left. '),
@@ -347,7 +351,7 @@ function drawGameHead() {
     el('div', { class: 'side' }, [el('span', { class: 'name' }, info.opponent || 'Opponent'), el('span', { class: 'sub' }, fmtDate(info.date))]));
   // The line under the title, as the design writes it: vs Opponent · 17 Nov 2026 · Home, then how many shots are tagged.
   const where = info.home === true ? 'Home' : info.home === false ? 'Away' : '';
-  byId('st-line').textContent = [d.title, fmtDate(info.date), where, plural(d.shots.length, 'tagged shot')].filter(Boolean).join(' · ');
+  byId('st-line').textContent = [d.title, fmtDate(info.date), where, d.no_video ? 'No video yet' : plural(d.shots.length, 'tagged shot')].filter(Boolean).join(' · ');
   const season = scope.season && scope.season !== ALL_VIDEOS ? scope.season : null;
   byId('back-link').textContent = '← Games' + (season && seasonNames[season] ? ' · ' + seasonNames[season] : '');
   byId('back-link').href = withParams('games.html', { season: season });
@@ -743,8 +747,9 @@ byId('cap-watch').addEventListener('click', function () { if (st.picked) playCli
 
 /* ---- Box score: the points of each quarter ---- */
 
-// Two rows, us then them: Q1 to Q4 (and OT when a shot was tagged there) from the tagged shots, then the final. The
-// final is the score typed in when there is one, else the tagged points; a side nobody knows is a dash.
+// Two rows, us then them: Q1 to Q4 (and OT when a shot was tagged or a score typed there), then the final. A quarter
+// typed in on this card wins over the tagged shots; the final is the score typed in when there is one, else the
+// tagged points; a side nobody knows is a dash. "Edit scores" turns every number into a box (st.editingScores).
 function finalOf(side) {
   const score = st.data.score || {};
   const typed = side === 'us' ? score.typed_us : score.typed_them;
@@ -752,45 +757,113 @@ function finalOf(side) {
   return st.data.shots.length ? (side === 'us' ? score.us : score.them) : null;
 }
 function quarterWords(period) { return /^\d$/.test(period) ? 'Q' + period : period; }
+function typedQuarter(side, period) {
+  const typed = st.data.typed_quarters || {};
+  const value = (typed[side] || {})[period];
+  return value === null || value === undefined ? null : value;
+}
+function periodsShown() {
+  const q = st.data.quarters || { periods: ['1', '2', '3', '4'] };
+  const periods = q.periods.slice();
+  const typed = st.data.typed_quarters || {};
+  ['OT', 'OT2', 'OT3'].forEach(function (period) {
+    if (periods.indexOf(period) < 0 && (typed.us && typed.us[period] !== undefined || typed.them && typed.them[period] !== undefined)) periods.push(period);
+  });
+  if (st.editingScores && periods.indexOf('OT') < 0) periods.push('OT');      // room to type an overtime
+  return periods;
+}
 function drawQuarters() {
   const q = st.data.quarters || { periods: ['1', '2', '3', '4'], us: {}, them: {} };
   const info = st.data.info || {}, tagged = st.data.shots.length > 0;
+  const periods = periodsShown();
+  const editing = !!st.editingScores && !STATIC;
   const holder = byId('gs-quarters');
-  holder.style.setProperty('--q', q.periods.length);
+  holder.style.setProperty('--q', periods.length);
+  function box(side, period, value) {
+    return el('input', { class: 'gs-q-input', type: 'number', min: 0, max: 300, inputmode: 'numeric', 'data-side': side, 'data-period': period,
+                         value: value === null || value === undefined ? '' : value,
+                         'aria-label': (side === 'us' ? 'Our ' : 'Their ') + (period === 'final' ? 'final score' : quarterWords(period) + ' points') });
+  }
   function row(side, name, who) {
     const final = finalOf(side);
+    const score = st.data.score || {};
     return el('div', { class: 'gs-q-row', 'data-side': side }, [
       el('span', { class: 'gs-q-team' }, [el('span', { class: 'gs-q-name' }, name), el('span', { class: 'gs-q-who' }, who)])]
-      .concat(q.periods.map(function (period) {
-        const value = tagged ? q[side][period] : null;
-        return el('span', { class: 'gs-q-pts' + (value === null ? ' gs-q-none' : '') }, value === null ? NONE : String(value));
+      .concat(periods.map(function (period) {
+        const typed = typedQuarter(side, period);
+        const fromShots = tagged && q[side] && q[side][period] !== undefined ? q[side][period] : null;
+        if (editing) return el('span', { class: 'gs-q-pts' }, box(side, period, typed));
+        const value = typed !== null ? typed : fromShots;
+        return el('span', { class: 'gs-q-pts' + (value === null ? ' gs-q-none' : ''), title: typed !== null ? 'Typed in' : value !== null ? 'From the tagged shots' : null },
+                  value === null ? NONE : String(value));
       }))
-      .concat([el('span', { class: 'gs-q-final' + (side === 'us' ? ' us' : '') + (final === null ? ' gs-q-none' : '') }, final === null ? NONE : String(final))]));
+      .concat([editing ? el('span', { class: 'gs-q-final' }, box(side, 'final', side === 'us' ? score.typed_us : score.typed_them))
+        : el('span', { class: 'gs-q-final' + (side === 'us' ? ' us' : '') + (final === null ? ' gs-q-none' : '') }, final === null ? NONE : String(final))]));
   }
   const score = st.data.score || {};
   const typed = (score.typed_us !== null && score.typed_us !== undefined) || (score.typed_them !== null && score.typed_them !== undefined);
   let note = '';
-  if (typed && tagged && (score.us !== score.typed_us || score.them !== score.typed_them)) {
-    note = 'The quarters add up the tagged shots (' + score.us + TO + score.them + '); the final is the score typed in.';
+  if (editing) note = 'Type the points of each quarter and the final. Leave a box empty to use the tagged shots (or a dash).';
+  else if (typed && tagged && (score.us !== score.typed_us || score.them !== score.typed_them)) {
+    note = 'The quarters add up the tagged shots (' + score.us + TO + score.them + ') unless typed in; the final is the score typed in.';
   } else if (!typed && tagged) note = 'From the tagged shots: no final score has been typed in yet.';
+  const edit = STATIC ? el('span', {}, '') : editing
+    ? el('span', { class: 'gs-q-actions' }, [
+        el('button', { class: 'gs-btn red', type: 'button', id: 'q-save', onclick: function () { saveScores(this); } }, 'Save'),
+        el('button', { class: 'gs-btn', type: 'button', id: 'q-cancel', onclick: function () { st.editingScores = false; drawQuarters(); } }, 'Cancel')])
+    : el('button', { class: 'gs-btn gs-q-edit', type: 'button', id: 'q-edit', title: 'Type the points of each quarter and the final score',
+                     onclick: function () { st.editingScores = true; drawQuarters(); const first = holder.querySelector('input'); if (first) first.focus(); } }, 'Edit scores');
   holder.replaceChildren.apply(holder, [
-    el('div', { class: 'gs-q-row head' }, [el('span', {}, 'Box score')].concat(q.periods.map(function (p) { return el('span', {}, quarterWords(p)); }), [el('span', {}, 'Final')])),
+    el('div', { class: 'gs-q-row head' }, [el('span', { class: 'gs-q-headline' }, ['Box score', edit])].concat(periods.map(function (p) { return el('span', {}, quarterWords(p)); }), [el('span', {}, 'Final')])),
     row('us', st.ourShort || st.ourName || 'Our team', st.ourSchool || 'Us'),
     row('them', info.opponent || 'Opponent', 'Opponent')].concat(note ? [el('div', { class: 'gs-q-note' }, note)] : []));
+  if (editing) {
+    holder.querySelectorAll('input').forEach(function (input) {
+      input.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') saveScores(holder.querySelector('#q-save'));
+        if (event.key === 'Escape') { st.editingScores = false; drawQuarters(); }
+      });
+    });
+  }
+}
+
+// Save the typed quarters and final: on the game (PUT /api/games/<stem>/info, which the schedule follows), or, for a
+// game with no video yet, on its line of the schedule (PUT /api/seasons/<id>/schedule/<fixture>).
+async function saveScores(button) {
+  const quarters = { us: {}, them: {} };
+  const finals = {};
+  byId('gs-quarters').querySelectorAll('input').forEach(function (input) {
+    const value = input.value.trim();
+    if (input.dataset.period === 'final') finals[input.dataset.side] = value === '' ? null : Number(value);
+    else if (value !== '') quarters[input.dataset.side][input.dataset.period] = Number(value);
+  });
+  if ((finals.us === null) !== (finals.them === null)) { toast('Type both final scores, or leave both empty.', 'bad'); return; }
+  const body = { quarters: quarters, score_us: finals.us, score_them: finals.them };
+  const d = st.data;
+  const path = d.no_video ? '/api/seasons/' + enc(d.fixture.season_id) + '/schedule/' + enc(d.fixture.id) : '/api/games/' + enc(d.stem) + '/info';
+  if (button) button.disabled = true;
+  const reply = await tryToast(function () { return putJSON(path, body); });
+  if (button) button.disabled = false;
+  if (!reply) return;
+  st.editingScores = false;
+  toast('Scores saved.', 'good');
+  await load(d.stem);
 }
 
 /* ---- Box score: the two teams' players ---- */
 
 // One card per team, as the design draws it: the name and the points, then #, Player, PTS, FG, 3P, FT for each
-// player who did something, and the Team line. A player with no name reads "Unknown". A click on a line opens
+// player on the roster (saved on Home for us, on the card below for them) and each player who did something, and the
+// Team line. A player with no name reads "Unknown". A click on a line opens
 // the Shot chart on that player's shots.
 function boxCard(side) {
   const box = st.data.box[side];
   const name = side === 'us' ? (st.ourShort || st.ourName || 'Our team') : (st.data.info.opponent || 'Opponent');
   const line = function (cells, cls, extra) { return el('div', Object.assign({ class: 'gs-line' + (cls ? ' ' + cls : '') }, extra || {}), cells); };
-  const players = box.players.filter(function (p) { return p.fga || p.fta; });       // a line per player with a tagged shot
+  const players = box.players;                                  // the roster's players, then anyone else with a tagged shot
+  const shot = players.some(function (p) { return p.fga || p.fta; });
   const parts = [
-    el('div', { class: 'gs-box-head' }, [el('span', { class: 'gs-box-name' }, name), el('span', { class: 'gs-box-pts' }, players.length ? String(box.totals.pts) : NONE)]),
+    el('div', { class: 'gs-box-head' }, [el('span', { class: 'gs-box-name' }, name), el('span', { class: 'gs-box-pts' }, shot ? String(box.totals.pts) : NONE)]),
     line(['#', 'Player', 'PTS', 'FG', '3P', 'FT'].map(function (h) { return el('span', {}, h); }), 'head')];
   players.forEach(function (p) {
     const known = p.number && p.number !== '?';
@@ -799,12 +872,21 @@ function boxCard(side) {
       el('span', { class: 'pts' }, String(p.pts)), el('span', {}, p.fgm + TO + p.fga), el('span', {}, p.tpm + TO + p.tpa), el('span', {}, p.ftm + TO + p.fta)],
       'player', { title: 'Show this player\'s shots on the Shot chart', onclick: function () { st.team = side; showPlayerShots(p.number); } }));
   });
-  if (!players.length) parts.push(el('div', { class: 'gs-box-empty' }, 'No shots tagged for this team yet.'));
+  if (!players.length) {
+    parts.push(el('div', { class: 'gs-box-empty' }, side === 'us' ? 'No players yet: add the roster on Home (Edit roster).'
+      : 'No shots tagged for this team yet. Type their numbers in the roster card below.'));
+  }
   const t = box.totals;
-  parts.push(line([el('span', {}), el('span', {}, 'Team'), el('span', {}, players.length ? String(t.pts) : NONE),
-    el('span', {}, players.length ? t.fgm + TO + t.fga : NONE), el('span', {}, players.length ? t.tpm + TO + t.tpa : NONE),
-    el('span', {}, players.length ? t.ftm + TO + t.fta : NONE)], 'team'));
-  if (side === 'us' && st.data.tracking && st.data.tracking.events > 0 && st.data.tracking.words) {
+  parts.push(line([el('span', {}), el('span', {}, 'Team'), el('span', {}, shot ? String(t.pts) : NONE),
+    el('span', {}, shot ? t.fgm + TO + t.fga : NONE), el('span', {}, shot ? t.tpm + TO + t.tpa : NONE),
+    el('span', {}, shot ? t.ftm + TO + t.fta : NONE)], 'team'));
+  if (st.data.from === 'footage') {
+    // Marked on Game Footage: every player's rebounds, assists, steals and turnovers, then the team's.
+    const marked = players.filter(function (p) { return p.reb || p.ast || p.stl || p.to; });
+    parts.push(el('div', { class: 'gs-box-note' }, [el('b', {}, 'REB ' + (t.reb || 0) + ' · AST ' + (t.ast || 0) + ' · STL ' + (t.stl || 0) + ' · TO ' + (t.to || 0)), '. ',
+      marked.map(function (p) { return '#' + p.number + ' ' + [p.reb ? p.reb + ' REB' : '', p.ast ? p.ast + ' AST' : '', p.stl ? p.stl + ' STL' : '', p.to ? p.to + ' TO' : ''].filter(Boolean).join(' '); }).join(' · '),
+      marked.length ? '. ' : '', 'From Game Footage.']));
+  } else if (side === 'us' && st.data.tracking && st.data.tracking.events > 0 && st.data.tracking.words) {
     parts.push(el('div', { class: 'gs-box-note' }, 'AST ' + t.ast + ' · TO ' + t.to + ' · STL ' + t.stl + '. ' + st.data.tracking.words));
   }
   return parts;
@@ -845,6 +927,7 @@ function drawOpponent(reply) {
   byId('opp-why').textContent = 'Jersey numbers give the model a reference when it reads numbers.' + (team ? ' Saved to every game vs ' + team.name + '.' : '');
   for (const id of ['opp-colours', 'opp-roster', 'opp-foot']) byId(id).hidden = !team;
   byId('opp-none').hidden = !!team;
+  byId('opp-run').hidden = !!(st.data && st.data.no_video);      // nothing to send to Colab before the video is in
   if (!team) {
     byId('opp-carried').hidden = true;
     byId('opp-none').replaceChildren(reply.problem ? reply.problem
@@ -955,7 +1038,8 @@ function drawPbp() {
       el('span', { class: 'sc', title: 'The score from the tagged shots' }, row.score_us + TO + row.score_them)]);
   });
   byId('pbp-title').textContent = 'Play by play · ' + list.length;
-  byId('tab-pbp').replaceChildren(rows.length ? el('div', { class: 'pbp-list' }, rows) : el('div', { class: 'small muted pbp-none' }, 'No shots tagged yet.'));
+  byId('tab-pbp').replaceChildren(rows.length ? el('div', { class: 'pbp-list' }, rows)
+    : el('div', { class: 'small muted pbp-none' }, st.data.no_video ? 'No video yet: the plays come once the game is in and marked.' : 'No shots tagged yet.'));
 }
 
 /* ---- the switches ---- */

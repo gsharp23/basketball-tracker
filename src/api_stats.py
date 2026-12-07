@@ -17,6 +17,15 @@
                                   (library.JERSEY_COLOURS) and "last_game" ({"stem", "date"}: the newest other game
                                   against them, the one the saved roster was carried over from; null for a first
                                   meeting). The card saves with PUT /api/teams/{id} {roster, jersey, our_jersey}.
+
+A game on the schedule with no video yet (its stem is the name its download will have, downloader.expected_stem) has
+the same page: "no_video" true, no shots, our roster in the box score, the quarters and final as typed on its fixture
+("fixture": {"season_id", "id"}: Game stats saves them with PUT /api/seasons/<id>/schedule/<fixture>).
+"typed_quarters" is the quarter scores typed in (library.check_quarters), for a game with a video too.
+
+A game marked on Game Footage (footage.py) takes its numbers from those marks: the shots, the quarters, the
+play-by-play and every player's REB, AST, STL and TO ("from": "footage"). Otherwise they come from the tagged
+shots and the ball track ("from": "tags").
 """
 from fastapi import APIRouter, HTTPException
 
@@ -24,12 +33,52 @@ import api_tag
 import ball_possession
 import config
 import dash_common
+import footage
 import library
 import possessions
 import shot_chart
 import shots
 
 router = APIRouter(prefix="/api/stats")
+
+
+def scheduled(stem):
+    """(season_id, fixture, team) of the scheduled game with no video whose download will be named `stem`, else None."""
+    import downloader
+    teams = library.load_teams()["teams"]
+    for season_id, season in library.load_seasons()["seasons"].items():
+        for row in season["schedule"]:
+            if row["stem"] and library.video_of(row["stem"]):
+                continue
+            team = teams.get(row["opponent_id"] or "") or {}
+            try:
+                if row["date"] and downloader.expected_stem(team.get("name") or "Game", row["date"]) == stem:
+                    return season_id, row, team
+            except library.Problem:
+                continue
+    return None
+
+
+def scheduled_games(season=None):
+    """The games on the schedule with no video yet, as /games lists them ("no_video": True)."""
+    import downloader
+    teams = library.load_teams()["teams"]
+    found = []
+    for season_id, row in library.load_seasons()["seasons"].items():
+        if season and season != "all" and season_id != season:
+            continue
+        for fixture in row["schedule"]:
+            if (fixture["stem"] and library.video_of(fixture["stem"])) or not fixture["date"]:
+                continue
+            name = (teams.get(fixture["opponent_id"] or "") or {}).get("name") or ""
+            try:
+                stem = downloader.expected_stem(name or "Game", fixture["date"])
+            except library.Problem:
+                continue
+            found.append({"stem": stem, "opponent": name, "date": fixture["date"], "shots": 0, "season_id": season_id,
+                          "test_clip": False, "no_video": True, "fixture_id": fixture["id"],
+                          "title": (f"vs {name}" if name else "Scheduled game") + f" · {fixture['date']}"})
+    return found
 
 
 @router.get("/games")
@@ -49,6 +98,11 @@ def games(season: str = None):
         found.append({"stem": stem, "opponent": info.get("opponent") or "", "date": info.get("date") or "", "shots": count,
                       "season_id": season_id, "test_clip": bool(info.get("test_clip")),
                       "title": (f"vs {info['opponent']}" if info.get("opponent") else stem) + (f" · {info['date']}" if info.get("date") else "")})
+    listed = {game["stem"] for game in found}
+    for game in scheduled_games(season):
+        if game["stem"] not in listed:       # two games on one day against one team share a name: listed once
+            listed.add(game["stem"])
+            found.append(game)
     found.sort(key=lambda game: (game["shots"] > 0, game["date"]), reverse=True)
     return {"games": found}
 
@@ -171,9 +225,39 @@ def with_events(pbp, events, who):
     return rows
 
 
+def without_video(stem):
+    """Game stats of a scheduled game that has no video yet: the framework of the page, our roster, the typed scores."""
+    found = scheduled(stem)
+    if found is None:
+        raise HTTPException(400, "That game is not in the clips folder and not on the schedule.")
+    season_id, fixture, team = found
+    info = dict(library.INFO_DEFAULTS, season_id=season_id, opponent_id=fixture["opponent_id"], opponent=team.get("name") or "",
+                date=fixture["date"], home=fixture["home"], score_us=fixture["score_us"], score_them=fixture["score_them"],
+                squad=fixture["squad"], quarters=fixture.get("quarters"), date_is_guess=False, time=fixture["time"])
+    roster = library.roster_for(season_id)
+    their_names = {number: name for number, name in (team.get("roster") or {}).items() if name}
+    box = {"us": shot_chart.box_score([], {str(k): v for k, v in roster.items()}), "them": shot_chart.box_score([], their_names)}
+    for side in box.values():
+        side["totals"].update({"ast": 0, "to": 0, "stl": 0})
+    return {"stem": stem, "no_video": True, "fixture": {"season_id": season_id, "id": fixture["id"]}, "early": None, "info": info,
+            "title": f"vs {info['opponent']}" if info["opponent"] else "Scheduled game",
+            "court": {"length_ft": config.COURT_LENGTH_FT, "width_ft": config.COURT_WIDTH_FT},
+            "watch": {"url": None, "kind": None}, "our_team": None, "their_team": None, "shots": [],
+            "quarters": shot_chart.quarters([]), "typed_quarters": info["quarters"],
+            "zones": {"us": shot_chart.zones([]), "them": shot_chart.zones([])}, "box": box,
+            "tracking": {"events": 0, "confirmed": 0, "words": ""}, "play_by_play": [],
+            "score": {"us": 0, "them": 0, "typed_us": info["score_us"], "typed_them": info["score_them"]}}
+
+
 @router.get("/{stem}")
 def game(stem: str):
+    if not library.video_of(stem):
+        return without_video(stem)
     video = api_tag.need_video(stem)
+    if footage.has_marks(stem):         # marked on Game Footage: no need for the tagged shots, nor for Colab to have run
+        info = library.game_info(stem)
+        roster = library.roster_for(info.get("season_id") or library.current_season_id())
+        return from_footage(stem, video, info, roster, api_tag.watch_reply(stem, video))
     try:
         rows, who, watch = rows_of(stem, video)
     except shots.Problem as problem:
@@ -193,17 +277,80 @@ def game(stem: str):
     import pipeline
     return {"stem": stem, "early": pipeline.early_of(stem), "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
             "court": library.court_of(stem), "watch": watch, "our_team": who["our_team"], "their_team": who["their_team"],
-            "shots": rows, "quarters": shot_chart.quarters(rows), "zones": {"us": shot_chart.zones(ours), "them": shot_chart.zones(theirs)},
+            "shots": rows, "quarters": shot_chart.quarters(rows), "typed_quarters": info.get("quarters"), "no_video": False, "from": "tags",
+            "fixture": fixture_ref(stem), "zones": {"us": shot_chart.zones(ours), "them": shot_chart.zones(theirs)},
             "box": box, "tracking": {"events": len(tracked["events"]), "confirmed": tracked["confirmed"],
                                      "words": tracked["words"]},
             "play_by_play": with_events(pbp, tracked["events"], who), "score": {"us": pbp[-1]["score_us"] if pbp else 0, "them": pbp[-1]["score_them"] if pbp else 0,
                                            "typed_us": info.get("score_us"), "typed_them": info.get("score_them")}}
 
 
+def from_footage(stem, video, info, roster, watch):
+    """Game stats from the Game Footage marks (footage.py): the coach's own full markup of the game."""
+    import pipeline
+    marks = footage.load(stem)["marks"]
+    team = library.load_teams()["teams"].get(info.get("opponent_id") or "")
+    their_names = {number: name for number, name in (team["roster"] if team else {}).items() if name}
+    names = {("us", str(number)): name for number, name in roster.items()}
+    names.update({("them", str(number)): name for number, name in their_names.items()})
+    court = shots.court_size(video)
+    rows = footage.rows(stem, court, names)
+    ours = [row for row in rows if row["us"]]
+    theirs = [row for row in rows if not row["us"]]
+    box = {"us": shot_chart.box_score(ours, {str(k): v for k, v in roster.items()}), "them": shot_chart.box_score(theirs, their_names)}
+    counts = footage.counts(marks)
+    for side, label in (("us", "us"), ("them", "them")):
+        add_counts(box[side], counts, label, names)
+    pbp = shot_chart.play_by_play(rows, "us")
+    play = [dict(row, row_kind="shot") for row in pbp] + footage.events(marks)
+    play.sort(key=lambda row: (row.get("time_s") or 0, row["row_kind"] != "shot"))
+    us = them = 0
+    for row in play:
+        if row["row_kind"] == "shot":
+            us, them = row["score_us"], row["score_them"]
+        else:
+            row["score_us"], row["score_them"] = us, them
+    return {"stem": stem, "early": pipeline.early_of(stem), "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
+            "court": library.court_of(stem), "watch": watch, "our_team": "us", "their_team": "them",
+            "shots": rows, "quarters": shot_chart.quarters(rows), "typed_quarters": info.get("quarters"), "no_video": False,
+            "from": "footage", "fixture": fixture_ref(stem),
+            "zones": {"us": shot_chart.zones(ours), "them": shot_chart.zones(theirs)}, "box": box,
+            "tracking": {"events": sum(1 for mark in marks if mark["kind"] != "shot"), "confirmed": 0,
+                         "words": "REB, AST, STL and TO marked on Game Footage"},
+            "play_by_play": play, "score": {"us": pbp[-1]["score_us"] if pbp else 0, "them": pbp[-1]["score_them"] if pbp else 0,
+                                            "typed_us": info.get("score_us"), "typed_them": info.get("score_them")}}
+
+
+def add_counts(box, counts, label, names):
+    """Put REB, AST, STL and TO from the marks on a box score's lines and its totals."""
+    totals = {"reb": 0, "ast": 0, "stl": 0, "to": 0}
+    have = {str(line["number"] or "?") for line in box["players"]}
+    for (team, number) in counts:
+        if team == label and number not in have:
+            box["players"].append(shot_chart.finish_line(shot_chart.empty_line(number, names.get((team, number)) or "")))
+            have.add(number)
+    for line in box["players"]:
+        found = counts.get((label, str(line["number"] or "?")), {})
+        for key in totals:
+            line[key] = found.get(key, 0)
+            totals[key] += line[key]
+    box["totals"].update(totals)
+
+
+def fixture_ref(stem):
+    season_id, fixture = library.fixture_of_stem(stem)
+    return {"season_id": season_id, "id": fixture["id"]} if fixture else None
+
+
 @router.get("/{stem}/opponent")
 def opponent(stem: str):
-    api_tag.need_video(stem)
-    info = library.game_info(stem)
+    if library.video_of(stem):
+        info = library.game_info(stem)
+    else:
+        found = scheduled(stem)
+        if found is None:
+            raise HTTPException(400, "That game is not in the clips folder and not on the schedule.")
+        info = {"opponent_id": found[1]["opponent_id"], "date": found[1]["date"]}
     team_id = info.get("opponent_id") or ""
     team = library.load_teams()["teams"].get(team_id)
     reply = {"team": None, "colours": list(library.JERSEY_COLOURS), "last_game": None}

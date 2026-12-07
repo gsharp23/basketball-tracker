@@ -36,6 +36,7 @@ code. Without that folder the dashboard shows a neutral title.
 import argparse
 import html
 import importlib
+import logging
 import importlib.util
 import os
 import signal
@@ -76,7 +77,24 @@ OWN_HOSTS = ("127.0.0.1", "localhost")
 # Each is included only if its file exists, so a screen can be added without touching this file.
 SCREEN_ROUTERS = ["api_seasons", "api_teams", "api_game", "api_tag", "api_training", "api_models", "api_drive", "api_process", "api_map", "api_export",
                   "api_pipeline", "api_detections", "api_review", "api_stats", "api_ai_review", "api_training_plan", "api_final",
-                  "api_archive"]
+                  "api_archive", "api_footage"]
+
+
+class ClosedConnectionNoise(logging.Filter):
+    """On Windows the browser often drops a connection (a video it stops reading, a page it leaves) and asyncio's
+    Proactor loop prints "ConnectionResetError: [WinError 10054] An existing connection was forcibly closed by the
+    remote host" with a whole traceback. Nothing is wrong and nothing is lost: those lines are left out. Every other
+    asyncio message is still printed."""
+
+    def filter(self, record):
+        error = record.exc_info[1] if record.exc_info else None
+        if isinstance(error, (ConnectionResetError, ConnectionAbortedError)):
+            return False
+        return "WinError 10054" not in record.getMessage()
+
+
+def quiet_closed_connections():
+    logging.getLogger("asyncio").addFilter(ClosedConnectionNoise())
 
 
 def include_routers():
@@ -421,6 +439,7 @@ def run():
         sys.exit(1)
 
     config.ensure_data_folders()         # Windows: an empty data root is made, so a first start has somewhere to write
+    quiet_closed_connections()
     include_routers()
     # The screens themselves, last, so that /api and /files are looked at first.
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

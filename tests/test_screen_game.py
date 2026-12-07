@@ -26,20 +26,17 @@ def test_the_head_has_the_six_game_tabs_and_pipeline_is_on():
     app = (WEB / "app.js").read_text(encoding="utf-8")
     tabs = re.search(r"const GAME_TABS = \[(.*?)\];", app, re.S).group(1)
     assert re.findall(r"\['(\w+)', '([^']+)', '([\w.]+)'\]", tabs) == [
-        ("stats", "Game stats", "stats.html"), ("pipeline", "Pipeline", "game.html"), ("review", "Shot review", "camera.html"),
+        ("stats", "Game stats", "stats.html"), ("pipeline", "Pipeline", "game.html"), ("footage", "Game footage", "footage.html"),
+        ("review", "Shot review", "camera.html"),
         ("tags", "Tags", "tag.html"), ("ai", "AI review", "review.html"), ("final", "Final review", "final.html")]
-    for page in ("stats.html", "game.html", "camera.html", "tag.html", "review.html", "final.html"):
+    for page in ("stats.html", "game.html", "footage.html", "camera.html", "tag.html", "review.html", "final.html"):
         assert (WEB / page).is_file(), page
 
 
-def test_our_team_or_opponent_moved_under_the_facts_line_and_still_works():
-    head = block(HTML, '<div class="page-head game-head">', "</nav>")
-    text, tabs = head[:head.index('id="game-tabs"')], head[head.index('id="game-tabs"'):]
-    assert 'id="link-ours"' in text and 'id="link-opponent"' in text and 'class="segment"' in text
-    assert text.index('id="game-title"') < text.index('id="game-line"') < text.index('id="link-ours"')
-    assert "link-ours" not in tabs and "link-opponent" not in tabs
-    assert "byId('link-ours').href = withParams('game.html'" in GAME_JS
-    assert "byId('link-opponent').href = summary.opponent ? withParams('team.html'" in GAME_JS
+def test_no_our_team_or_opponent_switch_on_the_game_page():
+    # Guy took it away: the game page is about one game, the opponent's name in the title links to their team.
+    assert 'id="team-switch"' not in HTML and 'id="link-ours"' not in HTML and 'id="link-opponent"' not in HTML
+    assert "link-ours" not in GAME_JS and "link-opponent" not in GAME_JS
 
 
 def test_the_order_of_the_page_steps_then_the_two_panels_then_what_was_there():

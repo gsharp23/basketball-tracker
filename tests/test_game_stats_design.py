@@ -128,6 +128,7 @@ def test_the_card_reads_and_saves_the_team():
 
 def test_the_quarters_and_the_final_never_make_up_a_number():
     draw = JS.split("function drawQuarters()", 1)[1].split("\n}\n", 1)[0]
-    assert "tagged ? q[side][period] : null" in draw and "NONE" in draw
+    # a quarter is the one typed in, else the tagged shots' points, else a dash
+    assert "const value = typed !== null ? typed : fromShots;" in draw and "tagged && q[side]" in draw and "NONE" in draw
     final = JS.split("function finalOf(side)", 1)[1].split("\n}\n", 1)[0]
     assert "typed_us" in final and "return st.data.shots.length ?" in final

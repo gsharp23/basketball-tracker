@@ -786,6 +786,15 @@ select.season-pick:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-co
 .hm-hint { font: 500 12px var(--font); color: #8b8b92; }
 .hm-empty { padding: 16px 20px; font-size: 13px; color: #8b8b92; }
 .hm-sched { overflow: hidden; }
+.hm-chips + .hm-btn { margin-left: 10px; }
+.hm-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px 20px; border-bottom: 1px solid #232327; background: #141417; }
+.hm-add[hidden] { display: none; }
+.hm-add-field { display: flex; flex-direction: column; gap: 6px; font: 600 11px/1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: #8b8b92; }
+.hm-add-field input, .hm-add-field select { height: 34px; padding: 0 10px; background: #0f0f11; border: 1px solid #2a2a2e; border-radius: 7px; color: #f4f4f5; font: 500 14px var(--font); letter-spacing: 0; text-transform: none; }
+.hm-add-wide input { width: 240px; }
+.hm-add-buttons { display: flex; gap: 8px; margin-left: auto; }
+.hm-delete { padding: 0; border: 0; background: none; color: #8b8b92; font: 500 12px var(--font); text-decoration: underline; cursor: pointer; }
+.hm-delete:hover { color: var(--red); }
 .hm-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .hm-chip { height: 32px; padding: 0 14px; border-radius: 16px; border: 1px solid #2a2a2e; background: transparent; color: #a1a1a8; font: 600 13px var(--font); cursor: pointer; white-space: nowrap; }
 .hm-chip:hover { color: #f4f4f5; border-color: #3a3a40; }

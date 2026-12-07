@@ -59,7 +59,7 @@ async function start() {
   body.replaceChildren.apply(body, lines.map(function (line) {
     return el('tr', {}, [
       el('td', {}, fmtDate(line.date)),
-      el('td', { class: 'strong' }, el('a', { href: withParams('game.html', { game: line.stem }) }, line.opponent || line.stem)),
+      el('td', { class: 'strong' }, el('a', { href: withParams('stats.html', { game: line.stem }) }, line.opponent || line.stem)),
       el('td', { class: resultClass(line) }, fmtResult(line)),
       el('td', { class: 'num' }, String(line.points)),
       el('td', {}, shots(line.field_goals)),

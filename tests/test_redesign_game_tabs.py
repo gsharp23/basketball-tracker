@@ -50,8 +50,11 @@ def test_no_page_says_capture_or_tag_shots_and_plays_any_more():
     assert "<title>Shot Review" in read("camera.html")
 
 
-def test_a_finished_game_opens_on_game_stats_from_the_schedule():
-    assert "(game.done ? 'stats.html' : 'game.html') + '?game='" in read("sched.js")
+def test_every_game_opens_on_game_stats_from_the_schedule_and_the_menu():
+    # Guy: a game always starts on Game Stats, not Pipeline (finished or not, video or not).
+    assert "href: 'stats.html?game=' + encodeURIComponent(stem)" in read("sched.js")
+    assert "withParams('stats.html', { game: stem })" in read("home.js")
+    assert "href: withParams('stats.html', { game: game.stem })" in read("app.js")
 
 
 # ---------------------------------------------------------------- AI Review: compare, mark, correct

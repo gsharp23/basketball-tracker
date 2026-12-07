@@ -62,7 +62,7 @@ SQUADS = ("black", "red", "both")   # our two squads; a player can be on both, a
 
 # Every key of game_info.json, with its value before the coach types anything.
 INFO_DEFAULTS = {"season_id": None, "opponent_id": None, "opponent": "", "date": "", "home": None, "our_team": None,
-                 "score_us": None, "score_them": None, "processed_on": None, "test_clip": False, "duplicate_of": None, "squad": "",
+                 "score_us": None, "score_them": None, "quarters": None, "processed_on": None, "test_clip": False, "duplicate_of": None, "squad": "",
                  "conditions": {"gym": "", "light": "", "camera": ""}}
 LIGHTS = ("", "good", "dim")
 PROCESSED_ON = (None, "laptop", "colab")
@@ -613,6 +613,31 @@ def check_score(value, what):
     return score
 
 
+QUARTERS = ("1", "2", "3", "4", "OT", "OT2", "OT3")     # the periods whose points can be typed on Game Stats
+
+
+def check_quarters(value):
+    """The points of each quarter typed on Game Stats: {"us": {"1": 12, ...}, "them": {...}}, each side keeping only the
+    periods with a number (QUARTERS). None when nothing is typed (the quarters then come from the tagged shots)."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, dict):
+        raise Problem("The quarter scores should be sent as us and them.")
+    clean = {}
+    for side, what in (("us", "Our"), ("them", "Their")):
+        given = value.get(side) if isinstance(value.get(side), dict) else {}
+        unknown = [period for period in given if str(period) not in QUARTERS]
+        if unknown:
+            raise Problem(f"There is no period called {unknown[0]}: use Q1 to Q4 and OT.")
+        points = {}
+        for period in QUARTERS:
+            score = check_score(given.get(period), f"{what} {'Q' + period if period.isdigit() else period}")
+            if score is not None:
+                points[period] = score
+        clean[side] = points
+    return clean if clean["us"] or clean["them"] else None
+
+
 def game_info(stem):
     """What the coach said about a game, every key of INFO_DEFAULTS present (see the top of this file).
 
@@ -671,6 +696,8 @@ def check_info(stem, changes):
     for key, what in (("score_us", "Our"), ("score_them", "Their")):
         if key in changes:
             clean[key] = check_score(changes[key], what)
+    if "quarters" in changes:
+        clean["quarters"] = check_quarters(changes["quarters"])
     if "processed_on" in changes:
         if changes["processed_on"] not in PROCESSED_ON:
             raise Problem("\"Processed on\" is the laptop or Colab.")
@@ -778,7 +805,7 @@ def duplicate_games():
 # ---------------------------------------------------------------- the schedule (the season's fixtures)
 
 FIXTURE_KINDS = ("", "league", "non-league", "tournament")
-FIXTURE_GAME_KEYS = ("date", "home", "opponent_id", "score_us", "score_them", "squad")     # kept the same in game_info.json
+FIXTURE_GAME_KEYS = ("date", "home", "opponent_id", "score_us", "score_them", "squad", "quarters")     # kept the same in game_info.json
 
 
 def clean_fixture(saved):
@@ -797,7 +824,15 @@ def clean_fixture(saved):
             "stem": str(saved.get("stem") or "") or None,
             "kind": saved.get("kind") if saved.get("kind") in FIXTURE_KINDS else "",
             "squad": saved.get("squad") if saved.get("squad") in ("black", "red") else "",
-            "note": str(saved.get("note") or "")[:120]}
+            "note": str(saved.get("note") or "")[:120], "quarters": quarters_or_none(saved.get("quarters"))}
+
+
+def quarters_or_none(value):
+    """Saved quarter scores read back: as check_quarters gives them, or None when they cannot be read."""
+    try:
+        return check_quarters(value)
+    except Problem:
+        return None
 
 
 def check_time(text):
@@ -833,6 +868,8 @@ def check_fixture_changes(season, fixture, changes):
     for key, what in (("score_us", "Our"), ("score_them", "Their")):
         if key in changes:
             row[key] = check_score(changes[key], what)
+    if "quarters" in changes:
+        row["quarters"] = check_quarters(changes["quarters"])
     if "kind" in changes:
         kind = str(changes["kind"] or "")
         if kind not in FIXTURE_KINDS:
@@ -881,6 +918,8 @@ def push_fixture_into_game(season_id, fixture):
     info = game_info(stem)
     if info["score_us"] is None and info["score_them"] is None:
         changes["score_us"], changes["score_them"] = fixture["score_us"], fixture["score_them"]
+    if not info.get("quarters") and fixture.get("quarters"):
+        changes["quarters"] = fixture["quarters"]
     save_game_info(stem, changes, mirror=False)
 
 
@@ -895,7 +934,7 @@ def mirror_game_into_fixture(stem, info):
                 row["stem"] = None                          # the game moved to another season: the fixture lets go
             else:
                 for key in FIXTURE_GAME_KEYS:
-                    if key in info and (info[key] is not None or key in ("score_us", "score_them")):
+                    if key in info and (info[key] is not None or key in ("score_us", "score_them", "quarters")):
                         row[key] = info[key]
             save_seasons(data)
             return

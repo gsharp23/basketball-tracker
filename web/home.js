@@ -262,7 +262,7 @@ function schedRowOf(game) {
   const state = stateOf(game);
   const stem = game.stem || game.pending_stem;
   const name = (game.home === false ? '@ ' : 'vs ') + (game.opponent || game.title || stem);
-  const link = withParams('game.html', { game: stem });
+  const link = withParams('stats.html', { game: stem });     // a game always opens on Game Stats
   const day = game.date_words || (game.date ? fmtDate(game.date) : '—');
   const result = resultCell(game);
   result.className = 'hm-result result-cell';
@@ -275,7 +275,69 @@ function schedRowOf(game) {
     progressCellOf(game, state),
     videoCellOf(game, state),
     el('span', { class: 'hm-model' }, model),
-    nextCellOf(game, state)]);
+    withDelete(nextCellOf(game, state), game)]);
+}
+
+// ---- add and delete games on the schedule ----
+
+// Delete under the Next cell of every game that is on the schedule: the game comes off the season's schedule. A
+// video already linked to it is kept (it stays in the season as a game with no schedule line).
+function withDelete(cell, game) {
+  if (STATIC || !game.fixture_id || !game.season_id) return cell;
+  cell.appendChild(el('button', { class: 'hm-delete', type: 'button', title: 'Take this game off the schedule',
+                                  onclick: function () { deleteGame(game, this); } }, 'Delete'));
+  return cell;
+}
+
+async function deleteGame(game, button) {
+  const words = (game.opponent ? (game.home === false ? '@ ' : 'vs ') + game.opponent : 'this game') + (game.date ? ' on ' + fmtDate(game.date) : '');
+  const keeps = game.stem ? ' Its video and stats are kept: the game stays in the season, just not on the schedule.' : '';
+  if (!confirm('Take ' + words + ' off the schedule?' + keeps)) return;
+  button.disabled = true;
+  const reply = await tryToast(function () {
+    return api('/api/seasons/' + encodeURIComponent(game.season_id) + '/schedule/' + encodeURIComponent(game.fixture_id), { method: 'DELETE' });
+  });
+  button.disabled = false;
+  if (!reply) return;
+  toast('Taken off the schedule: ' + words + '.', 'good');
+  loadSchedule().catch(function () {});
+  renderSidebar('home');
+}
+
+function openAdd(open) {
+  byId('sched-add').hidden = !open;
+  byId('sched-add-open').hidden = open;
+  if (!open) { byId('sched-add').reset(); return; }
+  api('/api/teams').then(function (reply) {
+    const names = (reply.teams || []).map(function (team) { return team.name; }).sort();
+    byId('sched-team-names').replaceChildren.apply(byId('sched-team-names'), names.map(function (name) { return el('option', { value: name }); }));
+  }).catch(function () {});
+  byId('sched-add-date').focus();
+}
+
+async function addGame(event) {
+  event.preventDefault();
+  const where = byId('sched-add-home').value;
+  const body = { date: byId('sched-add-date').value, time: byId('sched-add-time').value, opponent: byId('sched-add-opponent').value.trim(),
+                 home: where === 'home' ? true : where === 'away' ? false : null };
+  if (!body.date || !body.opponent) { toast('Give the date and the opponent.', 'bad'); return; }
+  const button = byId('sched-add-save');
+  button.disabled = true;
+  const reply = await tryToast(function () { return postJSON('/api/seasons/' + encodeURIComponent(home.season) + '/schedule', body); });
+  button.disabled = false;
+  if (!reply) return;
+  toast('Added: ' + (body.home === false ? '@ ' : 'vs ') + body.opponent + ' on ' + fmtDate(body.date) + '.', 'good');
+  openAdd(false);
+  loadSchedule().catch(function () {});
+  renderSidebar('home');
+}
+
+if (!STATIC) {
+  byId('sched-add-open').addEventListener('click', function () { openAdd(true); });
+  byId('sched-add-cancel').addEventListener('click', function () { openAdd(false); });
+  byId('sched-add').addEventListener('submit', addGame);
+} else {
+  byId('sched-add-open').hidden = true;
 }
 
 function monthKey(game) { return game.date ? game.date.slice(0, 7) : ''; }

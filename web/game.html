@@ -64,9 +64,6 @@
 /* The page head: the title with its facts under it, the five game tabs on the right. */
 .game-head { align-items: flex-start; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .game-head .title-medium { font-size: 34px; line-height: 1.05; }
-.head-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
-.head-switch .segment { padding: 3px; border-radius: 8px; }
-.head-switch .segment > a { min-height: 28px; padding: 0 12px; font-size: 13px; border-radius: 6px; }
 /* The six steps, compact: a small state label, the name, a short detail (two lines at most; all of it is in its tooltip). */
 .pipe-block { display: flex; flex-direction: column; gap: 8px; }
 #game-strip .pipe-step { padding: 12px 14px; gap: 5px; }
@@ -149,13 +146,6 @@
            links "Set final score", "we wear white · change" and "Name the opponent". Each link opens one of the
            small forms below, which are hidden until then. -->
       <div class="subtitle-small gm-line" id="game-line">Loading...</div>
-      <!-- Whose numbers: this page (our team) or the opponent's team page. It sat in the top right corner; the view tabs are there now. -->
-      <div class="head-switch">
-        <div class="segment" id="team-switch" aria-label="Our team or the opponent">
-          <a href="game.html" id="link-ours" class="on">Our team</a>
-          <a href="teams.html" id="link-opponent">Opponent</a>
-        </div>
-      </div>
       <!-- One slim line, part of the title block, so the video and the timeline still fit a 720px-tall window. -->
       <div class="provisional-line" id="provisional" hidden><span class="chip chip-yellow">Provisional</span><span>Court marked with stand-in clicks: positions, 2 or 3 and the heat map are provisional. <a href="#court">Mark the court yourself (step 2)</a>.</span></div>
       <form class="score-form" id="score-form" hidden>

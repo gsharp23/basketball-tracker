@@ -376,13 +376,13 @@ function brandBlock() {
 }
 
 /* ---- the one menu: Home (with the season's schedule under it), Game Library, Model Training (SCS Training and
-   Random Games under it), Settings at the foot ---- */
+   Training Film under it), Settings at the foot ---- */
 
 // [id, words, page]. Home is the season: its numbers, the roster and the schedule; the game screens light Home too.
 const SIDEBAR_TABS = [['home', 'Home', 'home.html'], ['library', 'Game Library', 'games.html'],
                       ['training', 'Model Training', 'improve.html']];
 // Under Model Training: the two kinds of video the detector learns from.
-const TRAINING_SUBS = [['scs', 'SCS Training', 'scs.html'], ['random', 'Random Games', 'random.html']];
+const TRAINING_SUBS = [['scs', 'SCS Training', 'scs.html'], ['random', 'Training Film', 'random.html']];
 // The six steps of a game (the workflow page and the Pipeline tab name them).
 const GAME_STEPS = ['Downloads', 'Mark the court', 'Colab processing', 'Check detections', 'Reviewed', 'Stats'];
 // Which menu item a screen lights: the game screens light Home (and their game in the Schedule list), the option
@@ -393,7 +393,7 @@ const SIDEBAR_ALIASES = { dashboard: 'home', games: 'library', process: 'library
                           final: 'home', report: 'home', workflow: 'home', seasons: 'home', season: 'home', teams: 'home',
                           team: 'home', players: 'home', player: 'home', squad: 'home', '': 'settings' };
 // The screens about one game: their game is lit in the menu's Schedule list.
-const GAME_SCREENS = ['camera', 'game', 'stats', 'tag', 'review', 'final', 'report'];
+const GAME_SCREENS = ['camera', 'game', 'stats', 'footage', 'tag', 'review', 'final', 'report'];
 // No screen keeps the old top bar any more: the Tags screen has the menu too (it can be folded away for width).
 const KEEP_TOP_BAR = /^$/;
 
@@ -461,9 +461,10 @@ function renderHeader(active, options) {
 
 /* ---- the six tabs of one game, the same bar on each of its screens ---- */
 
-// [id, words, page]. Game Stats is first: the score sits in the middle of it by default. Final Review is the last
+// [id, words, page]. Game Footage (watch the whole game and mark it from the keyboard) follows Pipeline. Game Stats is first: the score sits in the middle of it by default. Final Review is the last
 // step: the coach's decisions matched against the AI's, then the stats are locked.
-const GAME_TABS = [['stats', 'Game stats', 'stats.html'], ['pipeline', 'Pipeline', 'game.html'], ['review', 'Shot review', 'camera.html'],
+const GAME_TABS = [['stats', 'Game stats', 'stats.html'], ['pipeline', 'Pipeline', 'game.html'], ['footage', 'Game footage', 'footage.html'],
+                   ['review', 'Shot review', 'camera.html'],
                    ['tags', 'Tags', 'tag.html'], ['ai', 'AI review', 'review.html'], ['final', 'Final review', 'final.html']];
 
 // The on/off switch for a temporary hold: the tabs named here are greyed out with a "paused while training" note,
@@ -513,15 +514,15 @@ function foldMenu(aside, folded) {
   if (button) { button.title = folded ? 'Show side panel' : 'Hide side panel'; button.setAttribute('aria-expanded', String(!folded)); }
 }
 
-// The Schedule list under Home: every game of the chosen season ("Nov 10  vs Team A"), each opening its Pipeline
-// tab; the game the page is about is lit. Read from GET /api/pipeline/side (cheap: no Drive), which also gives the record.
+// The Schedule list under Home: every game of the chosen season ("Nov 10  vs Team A"), each opening its Game Stats
+// tab (a game always opens there, video or not); the game the page is about is lit. Read from GET /api/pipeline/side (cheap: no Drive), which also gives the record.
 function fillSideSchedule(list, season, openStem) {
   if (STATIC) return;
   api('/api/pipeline/side' + (season ? '?season=' + encodeURIComponent(season) : '')).then(function (info) {
     const games = info.games || [];
     list.replaceChildren.apply(list, games.length ? games.map(function (game) {
       const on = game.stem === openStem;
-      return el('a', { class: 'side-game' + (on ? ' active' : ''), href: withParams('game.html', { game: game.stem }),
+      return el('a', { class: 'side-game' + (on ? ' active' : ''), href: withParams('stats.html', { game: game.stem }),
                        title: game.title + ' · ' + fmtDate(game.date), 'aria-current': on ? 'page' : null },
                 [el('span', { class: 'side-game-date' }, game.date_words), el('span', { class: 'side-game-name' }, game.title)]);
     }) : [el('span', { class: 'side-game-none' }, 'No games in this season yet')]);
@@ -529,7 +530,7 @@ function fillSideSchedule(list, season, openStem) {
 }
 
 // Fill <aside id="side-bar"> as the design draws it: the emblem with the names and the fold button, the season
-// picker, Home with the Schedule under it, Game Library, Model Training with SCS Training and Random Games under it,
+// picker, Home with the Schedule under it, Game Library, Model Training with SCS Training and Training Film under it,
 // and Settings at the foot. `active` names the screen (an alias is fine: 'annotate' lights Model Training).
 function renderSidebar(active) {
   const aside = document.getElementById('side-bar');

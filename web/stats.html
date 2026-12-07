@@ -207,6 +207,14 @@
 .gs-q-final.us { color: #d81e27; }
 .gs-q-none { color: #6b6b73; }
 .gs-q-note { padding: 0 24px 14px; font: 500 12px var(--font); color: #8b8b92; }
+/* Edit scores: every quarter and the final become a box. */
+.gs-q-headline { display: flex; align-items: center; gap: 12px; }
+.gs-q-row .gs-q-edit, .gs-q-row .gs-q-actions .gs-btn { height: 26px; padding: 0 10px; font-size: 11px; letter-spacing: .06em; }
+.gs-q-actions { display: inline-flex; gap: 6px; }
+.gs-q-input { width: 64px; height: 36px; text-align: center; background: #0f0f11; border: 1px solid #2a2a2e; border-radius: 7px; color: #f4f4f5; font: 600 18px var(--font); }
+.gs-q-final .gs-q-input { width: 80px; font-size: 22px; }
+.gs-q-input::-webkit-inner-spin-button, .gs-q-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.gs-q-input { -moz-appearance: textfield; }
 .gs-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .gs-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .gs-box { display: flex; flex-direction: column; }

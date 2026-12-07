@@ -145,7 +145,7 @@ function gameWhen(row) {
 
 function gameCard(row) {
   const thumb = el('div', { class: 'thumb' }, row.thumbnail_url ? el('img', { src: row.thumbnail_url, alt: '' }) : null);
-  return el('a', { class: 'game-link', href: withParams('game.html', { game: row.stem }) }, [
+  return el('a', { class: 'game-link', href: withParams('stats.html', { game: row.stem }) }, [
     thumb,
     el('div', {}, [el('div', { class: 'strong' }, gameWhen(row)), el('div', { class: 'small ' + resultClass(row) }, fmtResult(row))]),
     el('span', { class: 'push strong' }, 'Open →'),

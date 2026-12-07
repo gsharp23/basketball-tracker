@@ -59,7 +59,20 @@
       <div class="hm-card-head">
         <span class="hm-card-title">Season schedule</span>
         <div class="hm-chips" id="month-chips"></div>
+        <button class="hm-btn" type="button" id="sched-add-open">Add game</button>
       </div>
+      <!-- Add a game to the season's schedule (POST /api/seasons/<id>/schedule): a new opponent name makes the team.
+           Each row's Delete takes a game off the schedule (DELETE /api/seasons/<id>/schedule/<fixture>). -->
+      <form class="hm-add" id="sched-add" hidden autocomplete="off">
+        <label class="hm-add-field"><span>Date</span><input id="sched-add-date" type="date" required></label>
+        <label class="hm-add-field"><span>Time</span><input id="sched-add-time" type="time"></label>
+        <label class="hm-add-field hm-add-wide"><span>Opponent</span><input id="sched-add-opponent" type="text" maxlength="60" list="sched-team-names" placeholder="Who the game is against" required><datalist id="sched-team-names"></datalist></label>
+        <label class="hm-add-field"><span>Where</span><select id="sched-add-home"><option value="home">Home</option><option value="away">Away</option><option value="">Not sure</option></select></label>
+        <div class="hm-add-buttons">
+          <button class="hm-btn hm-btn-quiet" type="button" id="sched-add-cancel">Cancel</button>
+          <button class="hm-btn hm-btn-red" type="submit" id="sched-add-save">Add to schedule</button>
+        </div>
+      </form>
       <div class="hm-sched-row hm-sched-headings" aria-hidden="true">
         <span>Date</span><span>Game</span><span>Location</span><span>Result</span><span>Progress</span><span>Video</span><span>Model</span><span class="right">Next</span>
       </div>

@@ -202,7 +202,7 @@ function videoCell(row) {
 
 function scheduleActions(row) {
   const parts = [];
-  if (row.stem && row.status === 'finished') parts.push(el('a', { href: withParams('game.html', { game: row.stem }) }, 'Open stats'));
+  if (row.stem && row.status === 'finished') parts.push(el('a', { href: withParams('stats.html', { game: row.stem }) }, 'Open stats'));
   else if (row.stem) parts.push(el('a', { href: 'home.html', class: 'muted' }, 'Process'));
   parts.push(el('a', { href: '#', class: 'small', onclick: function (event) { event.preventDefault(); openFixturePanel(row); } }, 'Edit'));
   return el('div', { class: 'actions' }, parts);

@@ -55,7 +55,7 @@ function pinCard(c) {
   const dates = el('div', { class: 'dates' });
   (c.dates || []).forEach(function (d) {
     const words = fmtDate(d.date) + (d.home === true ? ' · home' : d.home === false ? ' · away' : '') + (d.result ? ' · ' + d.result + ' ' + fmtScore(d.score_us, d.score_them) : '');
-    const href = d.stem ? withParams('game.html', { game: d.stem }) : withParams('season.html', { season: d.season_id });
+    const href = d.stem ? withParams('stats.html', { game: d.stem }) : withParams('season.html', { season: d.season_id });
     dates.appendChild(el('a', { href: href }, words));
   });
   if (!(c.dates || []).length) dates.appendChild(el('span', { class: 'small' }, 'No game against them on the schedule yet.'));

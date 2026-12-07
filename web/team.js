@@ -99,7 +99,7 @@ function showHeadToHead() {
   body.replaceChildren.apply(body, versus.rows.slice().reverse().map(function (row) {
     const result = row.result ? fmtResult(row) : (row.date >= new Date().toISOString().slice(0, 10) ? 'Upcoming' : '—');
     const cell = row.stem && row.status === 'finished'
-      ? el('a', { href: withParams('game.html', { game: row.stem }) }, result) : result;
+      ? el('a', { href: withParams('stats.html', { game: row.stem }) }, result) : result;
     return el('tr', {}, [el('td', {}, fmtDate(row.date) + ' ' + seasonName(row.season_name)), el('td', {}, row.home === true ? 'Home' : row.home === false ? 'Away' : ''),
                          el('td', { class: resultClass(row) }, cell)]);
   }));
