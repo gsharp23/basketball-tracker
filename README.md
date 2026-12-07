@@ -63,13 +63,41 @@ source ~/venvs/hoops-tracker/bin/activate
 python src/dashboard.py
 ```
 
-Open `http://127.0.0.1:7860`. The dashboard answers only this computer's browser; nothing is uploaded from it. `python src/dashboard.py --make-shortcut` writes the desktop shortcut again after the project has moved.
+Open `http://127.0.0.1:7860` (the Windows-native copy: 7870, see "Running on Windows itself" below). The dashboard answers only this computer's browser; nothing is uploaded from it. `python src/dashboard.py --make-shortcut` writes the desktop shortcut again after the project has moved.
 
 **Set up Colab once.** Install Google Drive for desktop, make a folder `Hoops Tracker` in Drive, and type its path on the Settings screen (for example `G:\My Drive\Hoops Tracker`). Download `colab/process_games.ipynb` and keep it in Colab. The dashboard makes `inbox`, `outbox` and `models` inside the Drive folder as it needs them.
 
 **Process a game.** Put the video in the clips folder, open Home, follow the Next up button. The only things Colab needs from you are the court clicks and pressing Run all in the notebook (choose the T4 GPU under Runtime > Change runtime type first). The app cannot press Run all for you.
 
 **From the terminal instead.** The same pipeline runs with `python src/main.py --video clips/<game>.mp4`. Finished stages are skipped on a rerun, so a stopped run carries on where it was. `--force` redoes everything; `--from teams` redoes one stage and the ones after it. On this laptop a full game takes a day or more; that is what Colab is for.
+
+---
+
+## Running on Windows itself (no WSL)
+
+The same code runs natively on Windows from `C:\HoopsTracker` with its own Python in `C:\HoopsTracker\.venv`:
+
+```bat
+cd C:\HoopsTracker
+.venv\Scripts\python.exe src\dashboard.py
+```
+
+Open `http://127.0.0.1:7870` (the Windows copy answers at 7870, the Ubuntu one at 7860, so both can run on one
+laptop). `python src\dashboard.py --make-shortcut` writes `Start Hoops Tracker.bat` into the project folder; double-click
+it to start the dashboard with the browser opening by itself (make a desktop shortcut to it if you like).
+
+Where the data lives is in `folders.json` next to this file (never in git): `data_root` is one plain folder holding
+`clips`, `models`, `data`, `outputs` and `crops` (default `C:\HoopsTracker\data-root`, made at the first start), and
+`videos` may name another folder for the game videos (for example `E:\hoops-videos`). The Settings screen's Storage
+card shows and saves both; a change is used at the next start. No links are made on Windows, and the Google Drive
+folder is used as Google Drive for desktop shows it (`G:\My Drive\Hoops Tracker`): nothing is mounted.
+
+The locks the programs hold (one model at a time, one run per video) are files in the computer's temp folder
+(`src/locks.py`), the same on both systems.
+
+```bat
+.venv\Scripts\python.exe -m pytest -q tests
+```
 
 ---
 
