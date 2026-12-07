@@ -317,6 +317,7 @@ def test_colab_status_models_and_requests_are_read_from_every_place(scratch):
     now = datetime.datetime.now()
     status = lambda line, ago: json.dumps({"state": "done", "line": line, "updated": (now - datetime.timedelta(minutes=ago)).isoformat(timespec="seconds")})
     (old_training / "status.json").write_text(status("v7 finished", 60), encoding="utf-8")
+    time.sleep(0.05)                                                          # Windows can stamp two quick writes alike
     (scratch / "2026-27 season" / "training" / "status.json").write_text(status("v8 finished", 1), encoding="utf-8")
     info = {"connected": True, "path": str(scratch)}
     assert api_models.colab_status(info)["line"] == "Colab: v8 finished"      # the newest one, wherever it is
