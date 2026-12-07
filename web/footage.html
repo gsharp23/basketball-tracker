@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Footage · Hoops Tracker</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<style>
+.ft-main { display: flex; flex-direction: column; gap: 16px; }
+.ft-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .ft-grid { grid-template-columns: 1fr; } }
+.ft-card { background: #141417; border: 1px solid #232327; border-radius: 12px; }
+.ft-stage { position: relative; background: #000; border-radius: 12px 12px 0 0; overflow: hidden; }
+.ft-stage video { display: block; width: 100%; max-height: 62vh; background: #000; }
+.ft-none { padding: 60px 24px; text-align: center; font: 500 15px var(--font); color: #a1a1a8; }
+.ft-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border-top: 1px solid #232327; }
+.ft-label { font: 600 11px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #8b8b92; }
+.ft-seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: 8px; background: #0f0f11; border: 1px solid #2a2a2e; }
+.ft-seg button { min-width: 38px; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #a1a1a8; font: 600 13px var(--font); cursor: pointer; }
+.ft-seg button.on { background: #f4f4f5; color: #111; }
+.ft-seg button.on.us { background: var(--red); color: #fff; }
+.ft-score { margin-left: auto; font-family: var(--font-condensed); font-weight: 700; font-size: 26px; color: #f4f4f5; }
+.ft-score .us { color: var(--red); }
+.ft-prompt { padding: 14px 16px; border-top: 1px solid #232327; font: 600 15px var(--font); color: #f4f4f5; min-height: 22px; }
+.ft-prompt.waiting { background: #2a1214; }
+.ft-prompt kbd, .ft-keys kbd { display: inline-block; min-width: 20px; padding: 1px 6px; margin: 0 2px; border: 1px solid #3a3a40; border-bottom-width: 2px; border-radius: 5px; background: #1b1b1f; font: 700 12px var(--font); color: #f4f4f5; text-align: center; }
+.ft-number { display: inline-block; min-width: 46px; padding: 2px 8px; margin-left: 6px; border-radius: 6px; background: #0f0f11; border: 1px solid #3a3a40; font: 700 18px var(--font); text-align: center; }
+.ft-court-holder { padding: 12px 16px 16px; border-top: 1px solid #232327; }
+.ft-court-holder[hidden] { display: none; }
+.ft-court { display: block; width: 100%; max-width: 440px; cursor: crosshair; background: #1a1a1e; border-radius: 8px; }
+.ft-court .line { fill: none; stroke: #5f5f67; stroke-width: 2; }
+.ft-court .dot { fill: var(--red); }
+.ft-keys { padding: 12px 16px; font: 500 12px/2 var(--font); color: #a1a1a8; border-top: 1px solid #232327; }
+.ft-side { display: flex; flex-direction: column; }
+.ft-side-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid #232327; }
+.ft-side-title { font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 20px; color: #f4f4f5; }
+.ft-saved { margin-left: auto; font: 500 12px var(--font); color: #8b8b92; }
+.ft-saved.bad { color: var(--red); }
+.ft-counts { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 16px; border-bottom: 1px solid #232327; font: 500 12px var(--font); color: #a1a1a8; }
+.ft-counts b { color: #f4f4f5; }
+.ft-list { max-height: 62vh; overflow-y: auto; }
+.ft-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 26px; gap: 8px; align-items: center; width: 100%; padding: 9px 16px; border: 0; border-bottom: 1px solid #1d1d21; background: transparent; color: #e6e6e8; font: 500 13px var(--font); text-align: left; cursor: pointer; }
+.ft-row:hover { background: #1b1b1f; }
+.ft-row .when { color: #8b8b92; font-variant-numeric: tabular-nums; }
+.ft-row .them { color: #a1a1a8; }
+.ft-row .us-mark { color: #f4f4f5; }
+.ft-row .x { border: 0; background: none; color: #6b6b73; font: 700 14px var(--font); cursor: pointer; }
+.ft-row .x:hover { color: var(--red); }
+.ft-empty { padding: 20px 16px; font: 500 13px var(--font); color: #8b8b92; }
+</style>
+</head>
+<body class="area-analysis">
+<header class="site-header" id="site-header"></header>
+
+<!-- Game Footage, the tab after Pipeline: the whole game to watch and mark from the keyboard (footage.js). Every mark
+     goes into Game Stats and is kept as a training label (src/footage.py, GET/PUT /api/footage/<stem>). -->
+<main class="page page-wide gm-main ft-main" id="ft-page">
+  <div class="gm-head">
+    <div class="gm-head-words">
+      <a href="home.html" class="gm-back" id="back-link">← Games</a>
+      <h1 class="gm-title" id="ft-title">Game footage</h1>
+      <span class="gm-line" id="ft-line">Loading...</span>
+    </div>
+    <nav class="game-tabs" id="game-tabs" aria-label="The tabs of this game"></nav>
+  </div>
+
+  <div class="ft-grid">
+    <section class="ft-card">
+      <div class="ft-stage" id="ft-stage">
+        <video id="ft-video" controls playsinline preload="metadata"></video>
+        <div class="ft-none" id="ft-none" hidden></div>
+      </div>
+      <div class="ft-bar">
+        <span class="ft-label">Quarter</span>
+        <div class="ft-seg" id="ft-period" role="group" aria-label="Quarter"></div>
+        <span class="ft-label">Marking for</span>
+        <div class="ft-seg" id="ft-team" role="group" aria-label="Team">
+          <button type="button" data-team="us" class="on us">Us</button><button type="button" data-team="them">Them</button>
+        </div>
+        <span class="ft-score" id="ft-score"></span>
+      </div>
+      <div class="ft-prompt" id="ft-prompt"></div>
+      <!-- Shots only, optional: a click on the court picture puts the shot on the shot chart. Enter skips it. -->
+      <div class="ft-court-holder" id="ft-court-holder" hidden>
+        <div class="ft-label" style="margin-bottom: 8px">Where was the shot? Click the spot (the hoop is at the top), or press Enter to skip</div>
+        <svg class="ft-court" id="ft-court" viewBox="0 0 500 470" role="img" aria-label="Half court: click where the shot was taken"></svg>
+      </div>
+      <div class="ft-keys" id="ft-keys">
+        Shot: <kbd>2</kbd> <kbd>3</kbd> or <kbd>F</kbd> (free throw), then <kbd>M</kbd> made or <kbd>X</kbd> missed, then the jersey number and <kbd>Enter</kbd>.
+        Steal <kbd>S</kbd> · Turnover <kbd>T</kbd> · Assist <kbd>A</kbd> · Rebound <kbd>R</kbd>, then the number and <kbd>Enter</kbd>.
+        <kbd>Tab</kbd> switches team · <kbd>Z</kbd> undo · <kbd>Q</kbd> next quarter · <kbd>Space</kbd> play or pause · <kbd>←</kbd> <kbd>→</kbd> 5 seconds · <kbd>Esc</kbd> cancel.
+        Click a mark in the list to jump to it.
+      </div>
+    </section>
+
+    <aside class="ft-card ft-side">
+      <div class="ft-side-head"><span class="ft-side-title" id="ft-list-title">Marks</span><span class="ft-saved" id="ft-saved"></span></div>
+      <div class="ft-counts" id="ft-counts"></div>
+      <div class="ft-list" id="ft-list"><div class="ft-empty">Reading the marks...</div></div>
+    </aside>
+  </div>
+</main>
+
+<script src="app.js"></script>
+<script src="footage.js"></script>
+</body>
+</html>
