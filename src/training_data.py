@@ -469,7 +469,7 @@ def pick_frames(video, labels, how_many=DEFAULT_FRAMES):
     if not path.is_file():
         raise Problem(f"Cannot find the video {path}. Is it still in the clips folder?")
     game = config.video_stem(video)
-    capture = cv2.VideoCapture(str(path))
+    capture = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
     try:
         frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
@@ -754,7 +754,7 @@ def run_job(videos, how_many, assist, assist_only, players_only=False):
                 added = sum(1 for record in labels["frames"].values() if record["game"] == game and record.get("players_added"))
                 print(f"  players added to {added} pictures: they are back in the queue on the Annotate screen to confirm", flush=True)
             del detector
-            lock.close()
+            lock.release()
     print("=== All stages are done")
 
 

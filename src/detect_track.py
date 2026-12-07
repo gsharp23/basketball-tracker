@@ -325,7 +325,7 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
     """
     from ultralytics import YOLO
 
-    cap = cv2.VideoCapture(str(config.video_path(video)))
+    cap = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     fps = cap.get(cv2.CAP_PROP_FPS)
     frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     tracked_fps = fps / stride
@@ -437,7 +437,7 @@ def nice_time(seconds):
 
 def check_video_opens(source):
     """Stop with a plain message if the file cannot be read as a video (a failed copy looks like this)."""
-    cap = cv2.VideoCapture(str(source))
+    cap = cv2.VideoCapture(str(source), cv2.CAP_FFMPEG)
     ok = cap.isOpened() and cap.get(cv2.CAP_PROP_FPS) > 0 and cap.read()[0]
     cap.release()
     if not ok:
@@ -447,7 +447,7 @@ def check_video_opens(source):
 
 def join_parts(video, stride, parts):
     """The saved parts as one dictionary, in the form of tracks.json."""
-    cap = cv2.VideoCapture(str(config.video_path(video)))
+    cap = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     tracks = {
         "video": str(video),
         "fps": round(cap.get(cv2.CAP_PROP_FPS), 3),

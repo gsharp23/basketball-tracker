@@ -200,7 +200,7 @@ class NetReader:
 def crops_after(video, box, entry_frame, frames=NET_FRAMES):
     """The rim crops of the `frames` video frames after the entry."""
     import cv2
-    capture = cv2.VideoCapture(str(config.video_path(video)))
+    capture = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     capture.set(cv2.CAP_PROP_POS_FRAMES, entry_frame)
     crops = []
     for _ in range(frames):

@@ -501,7 +501,7 @@ def close_video_writer(writer):
 
 def count_frames(path):
     """How many frames of a video can really be read (the SD card has damaged files before)."""
-    capture = cv2.VideoCapture(str(path))
+    capture = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
     count = 0
     while capture.grab():
         count += 1
@@ -532,7 +532,7 @@ def render(video, positions):
 
     print(f"Making the video ({len(records)} frames, {size[0]} x {size[1]}) ...", flush=True)
     writer = open_video_writer(unfinished, size, tracks["fps"] / tracks["stride"])
-    capture = cv2.VideoCapture(str(source))
+    capture = cv2.VideoCapture(str(source), cv2.CAP_FFMPEG)
     last = max(records)
     index, written = -1, 0
     started = last_print = time.time()

@@ -773,7 +773,7 @@ def try_model(video, model_name, frames=TRY_FRAMES):
     print(f"Loading {model_name} (pictures {size} wide, like the pipeline would run it)...", flush=True)
     model = YOLO(str(path))
     numbers = detect_track.class_numbers(model.names)
-    cap = cv2.VideoCapture(str(source))
+    cap = cv2.VideoCapture(str(source), cv2.CAP_FFMPEG)
     ok, frame = cap.read()
     if not ok:
         sys.exit(f"The clip {video} cannot be read.")

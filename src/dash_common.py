@@ -371,7 +371,9 @@ def video_seconds(path):
         saved = read_json(DASH_DIR / "video_lengths.json", {})
         _lengths = saved if isinstance(saved, dict) else {}
     if key not in _lengths:
-        video = cv2.VideoCapture(str(path))
+        # FFMPEG only, here and wherever a video is opened: a video Windows cannot open yet (still being copied)
+        # would otherwise be tried as a picture too, and OpenCV prints an imread warning on every refresh.
+        video = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
         fps, frames = video.get(cv2.CAP_PROP_FPS), video.get(cv2.CAP_PROP_FRAME_COUNT)
         video.release()
         # A header read that broke off (a slow card) gives 0 or 1 frames: that is not remembered, so it is read again.

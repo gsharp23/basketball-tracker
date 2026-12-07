@@ -103,7 +103,7 @@ def laptop_estimate(seconds):
 
 def video_fps(path):
     """Frames per second of a video, from its header only (None when it cannot be read)."""
-    capture = cv2.VideoCapture(str(path))
+    capture = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
     fps = capture.get(cv2.CAP_PROP_FPS)
     capture.release()
     return fps if fps and fps > 0 else None

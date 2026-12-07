@@ -672,7 +672,7 @@ def run(video=config.DEFAULT_VIDEO, resume=False):
     state = {"view": None, "since_search": 0, "previous": None, "chained": 0}
     print(f"Mapping {len(todo)} frames of {video} to the court ...")
     started = time.time()
-    capture = cv2.VideoCapture(str(config.video_path(video)))
+    capture = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     index = -1
     new = 0
     stopped = False

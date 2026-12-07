@@ -73,7 +73,7 @@ def video_info(video):
     """Size, speed and length of the video."""
     path = config.video_path(video)
     config.require_video(video)
-    capture = cv2.VideoCapture(str(path))
+    capture = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
     info = {"fps": capture.get(cv2.CAP_PROP_FPS),
             "width": int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)),
             "height": int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)),
@@ -92,7 +92,7 @@ def read_pictures(video, frames):
     to each frame. Stops at the first frame that cannot be read: a damaged file can be
     shorter than it claims.
     """
-    capture = cv2.VideoCapture(str(config.video_path(video)))
+    capture = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
     index = -1
     for frame in sorted(set(frames)):

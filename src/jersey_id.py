@@ -455,7 +455,7 @@ def read_video(video, by_frame, last_look, done, reader, on_roster, crops_folder
     settled or when its last planned picture has been read.
     Returns the number of pictures actually read.
     """
-    capture = cv2.VideoCapture(str(config.video_path(video)))
+    capture = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
     planned = sum(len(items) for items in by_frame.values())
