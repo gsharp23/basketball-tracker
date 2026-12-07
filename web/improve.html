@@ -35,6 +35,17 @@
       <span class="mt-hint">Oldest on the left. Precision and recall come from each model's own score card; mAP50 appears once a version has been scored on the test pictures. A dash means it was never measured. Compare versions only when they were tested on about the same number of boxes.</span>
     </section>
 
+    <!-- The training step for shots and events (src/tag_learning.py): every game's marks become labels, the ball
+         track's shot finder is checked against them and its confidence cut-off is learned. -->
+    <section class="mt-card" id="tags-card">
+      <div class="mt-card-line">
+        <h2 class="mt-card-title">Learn from your marks</h2>
+        <span class="mt-card-note" id="tags-note">Shots and plays you mark on Game Footage (or tag on Tags) teach the shot finder.</span>
+        <button class="mt-btn mt-btn-red" type="button" id="tags-learn">Learn from marks</button>
+      </div>
+      <div id="tags-result"><span class="mt-hint">Reading...</span></div>
+    </section>
+
     <section class="mt-card mt-status">
       <span class="mt-status-big" id="status-step">…</span>
       <span id="status-block" class="mt-status-line"></span>
@@ -65,5 +76,6 @@
 </div>
 <script src="app.js"></script>
 <script src="improve.js"></script>
+<script src="improve_tags.js"></script>
 </body>
 </html>
