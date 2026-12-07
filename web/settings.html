@@ -85,7 +85,7 @@
           <h2 class="st-card-title">Downloads</h2>
           <span class="st-card-note">How a game's video reaches the laptop</span>
         </div>
-        <div class="st-field"><label class="st-label" for="download-script">Download command</label><input id="download-script" class="st-input st-mono" type="text" placeholder="python3 /home/you/download_game.py --opponent {opponent} --date {date} --dest {dest}"></div>
+        <div class="st-field"><label class="st-label" for="download-script">Download command</label><input id="download-script" class="st-input st-mono" type="text" placeholder="python download_game.py --opponent {opponent} --date {date} --dest {dest}"></div>
         <p class="st-text">A game video is fetched the moment the game is added. If it is already in the clips folder it counts as uploaded at once. Otherwise the command above is run with the game's opponent, date and where to save the file; its "NN%" lines become the progress bar. With no command, the game waits for the nightly download.</p>
         <span class="st-hint">Words in braces are filled in: {opponent}, {date} (YYYY-MM-DD), {dest} (the file to write, in the clips folder), {stem}. A command without them gets <code class="st-code">--opponent X --date Y --dest Z</code> added. Saved with Save settings.</span>
       </section>

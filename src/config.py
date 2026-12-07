@@ -55,6 +55,20 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 ON_WINDOWS = os.name == "nt"
 
+# Windows cannot send a program Ctrl+C from outside. The dashboard stops a job with Ctrl+Break instead
+# (dash_common.stop_job); this turns it into the same KeyboardInterrupt, so a stage saves its progress the way
+# it does on Ctrl+C. Only the main thread may set this, which is where every program imports config.
+if ON_WINDOWS:
+    import signal as _signal
+
+    def _ctrl_break(signal_number, frame):
+        raise KeyboardInterrupt
+
+    try:
+        _signal.signal(_signal.SIGBREAK, _ctrl_break)
+    except (ValueError, AttributeError):
+        pass
+
 # folders.json (next to README.md, never in git) names where the data lives:
 #   {"data_root": "C:\\HoopsTracker\\data-root", "videos": "E:\\hoops-videos"}
 # "data_root" holds the folders models, data, outputs and crops (and clips, unless "videos" names another folder

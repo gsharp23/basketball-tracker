@@ -759,10 +759,12 @@ def _start_job_locked(kind, video, options):
     log = work_dir("logs") / f"{name}.log"
     with open(log, "w", encoding="utf-8") as output:
         # PYTHONUNBUFFERED: a Python program then prints every line at once, not in blocks.
-        # start_new_session: Ctrl+C in the dashboard's terminal then goes to the dashboard only,
-        # which stops its jobs itself (stop_all_jobs), so no job gets Ctrl+C twice.
+        # start_new_session (Linux) / its own process group (Windows): Ctrl+C in the dashboard's terminal then
+        # goes to the dashboard only, which stops its jobs itself (stop_all_jobs), so no job gets Ctrl+C twice.
+        apart = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if config.ON_WINDOWS
+                 else {"start_new_session": True})
         process = subprocess.Popen(command, cwd=config.PROJECT_ROOT, stdout=output, stderr=subprocess.STDOUT,
-                                   stdin=subprocess.DEVNULL, start_new_session=True,
+                                   stdin=subprocess.DEVNULL, **apart,
                                    env=dict(os.environ, PYTHONUNBUFFERED="1", **config.detector_env(video)))
     _jobs[name] = {"process": process, "log": log, "heavy": what["heavy"], "kind": kind, "video": video,
                    "started": time.time()}
@@ -912,7 +914,9 @@ def stop_job(name, wait=20):
     if not job_running(name):
         return
     process = _jobs[name]["process"]
-    process.send_signal(signal.SIGINT)
+    # Ctrl+C as the job sees it. Windows cannot send a program Ctrl+C from outside, so the job's own process
+    # group gets Ctrl+Break instead, which config turns into the same KeyboardInterrupt.
+    process.send_signal(signal.CTRL_BREAK_EVENT if config.ON_WINDOWS else signal.SIGINT)
     try:
         process.wait(timeout=wait)
     except subprocess.TimeoutExpired:

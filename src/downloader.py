@@ -167,7 +167,8 @@ def script_setting():
 def command_for(template, opponent, date, dest, stem):
     """The command to run: the template's words with {opponent}, {date}, {dest} and {stem} filled in; a template that
     names none of them gets  --opponent X --date Y --dest Z  added at the end."""
-    words = shlex.split(template)
+    # shlex reads a backslash as an escape (the Unix way); Windows paths are full of them, so each is doubled first.
+    words = shlex.split(template.replace("\\", "\\\\") if config.ON_WINDOWS else template)
     filled = {"{opponent}": str(opponent or ""), "{date}": str(date or ""), "{dest}": str(dest), "{stem}": stem}
     if any(mark in word for word in words for mark in PLACEHOLDERS):
         out = []

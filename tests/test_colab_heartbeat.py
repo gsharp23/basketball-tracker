@@ -178,7 +178,9 @@ def test_heartbeats_keep_coming_while_main_py_is_silent(drive, tmp_path, monkeyp
         "print('  frame 3000 of 100809 (3%) | about 2 hours left', flush=True)\n"
         "time.sleep(2.6)\n"
         "print(\"    'teams' finished in 3 sec\", flush=True)\n", encoding="utf-8")
+    (project / "data").mkdir()
     monkeypatch.setattr(config, "PROJECT_ROOT", project)
+    monkeypatch.setattr(config, "DATA_DIR", project / "data")      # the real data folder is left alone
     monkeypatch.setattr(colab_worker, "HEARTBEAT_SECONDS", 0.5)
     monkeypatch.setattr(colab_worker, "UPDATE_SECONDS", 10 ** 6)        # no outbox copies in this test
     status = {"state": "running", "progress": "preparing", "how_far": None}
