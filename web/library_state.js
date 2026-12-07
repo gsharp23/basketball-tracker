@@ -69,8 +69,9 @@ function libraryHref(game, state) {
   return 'game.html?game=' + encodeURIComponent(stem) + hash;
 }
 
-// Where the game's files are: "Laptop", or "Drive" for an archived game (the "Where" column of the table).
-function libraryWhere(game) { return game.archived ? 'Drive' : 'Laptop'; }
+// Where the game's files are (the "Where" column of the table): "Drive" for an archived game, "Laptop" for one
+// with a video here, "—" for a scheduled game that has no video anywhere yet.
+function libraryWhere(game) { return game.archived ? 'Drive' : game.stem ? 'Laptop' : '—'; }
 
 // "5–2" from the typed results ("5–2–1" with ties), the same words as library.record_of; '' with no result yet.
 function libraryRecord(games) {

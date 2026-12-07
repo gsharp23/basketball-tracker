@@ -253,5 +253,6 @@ def test_the_library_words_for_an_archived_game():
     assert run(f"L.libraryHref({json.dumps(game)}, 'drive')") == f"game.html?game={STEM}"
     assert run(f"L.libraryWhere({json.dumps(game)})") == "Drive"
     assert run("L.libraryWhere({stem: 'x'})") == "Laptop"
+    assert run("L.libraryWhere({stem: null, pending_stem: 'x'})") == "—"
     assert run("L.LIBRARY_CHIPS.map(c => c[0])") == ["all", "review", "processing", "notdl", "done", "drive", "upcoming"]
     assert run(f"L.libraryCounts([{json.dumps(game)}])")["drive"] == 1
