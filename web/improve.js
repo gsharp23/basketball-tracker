@@ -42,7 +42,7 @@ function actionNode(step, words, action, primary) {
 // The list of versions and models is on this page now: a link to versions.html scrolls down to it instead.
 function doneHref(href) { return href === 'versions.html' ? '#all-versions' : href; }
 
-// The Training mix: which games the next version trains on. SCS only, Other only (the random games) or Both, and
+// The Training mix: which games the next version trains on. SCS only, Other only (the Training Film videos) or Both, and
 // with Both the share of SCS pictures. The test pictures always come from the held-out SCS games.
 function mixBlock() {
   if (!plan) return null;

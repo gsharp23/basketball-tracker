@@ -99,7 +99,7 @@ function take(reply) {
 }
 
 async function save(button) {
-  // left_out keeps the random games' own choices: only the SCS rows change here.
+  // left_out keeps the Training Film videos' own choices: only the SCS rows change here.
   const scsStems = new Set(data.scs.map(function (row) { return row.stem; }));
   const others = data.plan.left_out.filter(function (stem) { return !scsStems.has(stem); });
   const body = { left_out: others.concat(data.scs.filter(function (row) { return !ticked.has(row.stem); }).map(function (row) { return row.stem; })) };

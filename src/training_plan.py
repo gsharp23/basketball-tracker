@@ -1,16 +1,16 @@
-"""Which games the next detector version is built from: the SCS Training and Random Games screens. No web code in here.
+"""Which games the next detector version is built from: the SCS Training and Training Film screens. No web code in here.
 
 Two kinds of video teach the detector:
     SCS games       the coach's own games, from the Game Library (web/scs.html)
     random games    videos that are not the coach's games, kept for training only (web/random.html): every video in the
-                    clips folder's "Training Videos" folder, and any video the coach adds on the Random Games screen
+                    clips folder's "Training Videos" folder, and any video the coach adds on the Training Film screen
 
 The coach's choices are kept in one small file, data/_training/plan.json (never in git):
     {"left_out": ["<game>", ...],        games ticked off: the next build leaves their pictures out
      "mix": "both" | "scs" | "other",    Training mix on the Model Training screen: SCS games only, random games only, both
      "scs_share": 70,                    the slider's share of SCS pictures, in percent (kept; see below)
      "random": [{"stem", "name", "level": "Varsity" | "MS" | "Other", "notes", "added"}]}
-                                         the random games added on the Random Games screen
+                                         the random games added on the Training Film screen
 A game is listed by what it LEAVES OUT, so a new game is used by the next build without anyone ticking it.
 
 The game kept for testing is not kept here: it is project.json's "test_game", the same one the Dataset screen sets
@@ -126,7 +126,7 @@ def in_random_folder(video):
 
 
 def kind_of(stem, video, plan):
-    """"random" for a video in the Training Videos folder or added on the Random Games screen, else "scs"."""
+    """"random" for a video in the Training Videos folder or added on the Training Film screen, else "scs"."""
     if in_random_folder(video) or any(row["stem"] == stem for row in plan["random"]):
         return "random"
     return "scs"
@@ -203,7 +203,7 @@ def scs_status(stem, counts, used_in, test_game, plan):
 
 
 def random_status(stem, counts, plan):
-    """The Status column of Random Games."""
+    """The Status column of Training Film."""
     if not counts["pictures"]:
         return "Take pictures"
     if not used_for_training(stem, "random", plan):
@@ -221,7 +221,7 @@ def rows_for(games, labels, versions, test_game, plan):
 
     games: [{"stem", "video", "title", "date", "season", "season_name", "skip"}] for every video in the clips folder
     ("skip": a test clip or a second copy of a game, which the Game Library does not count either). Random games
-    added on the Random Games screen whose video is gone are still listed, from the plan."""
+    added on the Training Film screen whose video is gone are still listed, from the plan."""
     counts = picture_counts(labels)
     used = versions_with(versions)
     by_stem = {row["stem"]: row for row in plan["random"]}
@@ -272,4 +272,4 @@ def summary(scs, randoms, plan):
             "scs_pictures": sum(row["pictures"] for row in scs), "random_pictures": sum(row["pictures"] for row in randoms),
             "scs_training": training, "held_out": held,
             "selected_games": len(chosen), "selected_pictures": sum(row["pictures"] for row in chosen),
-            "games_words": f"{len(scs)} SCS game{'s' if len(scs) != 1 else ''} · {len(randoms)} random game{'s' if len(randoms) != 1 else ''}"}
+            "games_words": f"{len(scs)} SCS game{'s' if len(scs) != 1 else ''} · {len(randoms)} Training Film video{'s' if len(randoms) != 1 else ''}"}

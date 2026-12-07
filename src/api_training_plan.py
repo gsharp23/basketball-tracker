@@ -1,9 +1,9 @@
-"""SCS Training and Random Games (web/scs.html, random.html), and the Training mix of Model Training (improve.html).
+"""SCS Training and Training Film (web/scs.html, random.html), and the Training mix of Model Training (improve.html).
 
 The work is done by training_plan.py; this file only answers the pages. Everything is under /api/training:
 
     GET  /api/training/plan              both tables, the plan (games left out, the mix, the SCS share), the game kept
-                                         for testing, the header lines, and the videos the Random Games picker offers
+                                         for testing, the header lines, and the videos the Training Film picker offers
     PUT  /api/training/plan              body any of {"left_out": [...], "mix": "both" | "scs" | "other",
                                          "scs_share": 70, "test_game": "<game>" or null}: saved to data/_training/plan.json
                                          (the test game to project.json, as the Dataset screen does)
@@ -11,8 +11,15 @@ The work is done by training_plan.py; this file only answers the pages. Everythi
                                          "take_pictures": true}: add a random game, then start the usual picture-taking
                                          job of the Upload screen on it (POST /api/training/upload). Nothing on Colab.
     DELETE /api/training/random/{stem}   take a game off the random list (its pictures are kept)
+    GET  /api/training/tags              the last "Learn from your marks" (tag_learning.last()), or {"result": null}
+    POST /api/training/tags/learn        collect every game's marks as labels, check the shot finder against them and
+                                         learn its confidence cut-off (tag_learning.learn); returns {"result": ...}
+    GET  /api/training/random/pipeline   each Training Film video's six steps, as the SCS games have them
+                                         (pipeline.one): {"games": {stem: {"current", "done", "steps", "status_label",
+                                         "progress_words", "next", "archived", "results_back"}}}. Every step, Colab and
+                                         Archive to Drive included, runs on the video's own game page (game.html).
 
-Nothing here starts a training, touches Colab or Drive, or changes a model file.
+Nothing here starts a training, touches Colab or Drive, or changes a model file: the game page does those.
 """
 from pathlib import Path
 
@@ -59,7 +66,7 @@ def game_list():
                       "date": "" if info.get("date_is_guess") else str(info.get("date") or "")[:10],
                       "season": season, "season_name": names.get(season, ""),
                       "skip": bool(info.get("test_clip") or info.get("duplicate_of")),
-                      # a game with a season or an opponent is one of the coach's own: the Random Games picker leaves it out
+                      # a game with a season or an opponent is one of the coach's own: the Training Film picker leaves it out
                       "own": bool(season or info.get("opponent"))})
     return games
 
@@ -71,7 +78,7 @@ def plan_answer():
     games = game_list()
     scs, randoms = plan_file.rows_for(games, labels, tv.list_versions(), test_game, plan)
     taken = {row["stem"] for row in randoms}
-    # The Random Games picker: the videos not listed as random yet that are not the coach's own games (no season, no
+    # The Training Film picker: the videos not listed as random yet that are not the coach's own games (no season, no
     # opponent), the Training Videos folder first.
     videos = [{"stem": game["stem"], "video": game["video"], "in_folder": plan_file.in_random_folder(game["video"])}
               for game in games if game["stem"] not in taken and not game["skip"]
@@ -111,7 +118,7 @@ def add_random(body: dict):
     if library.video_of(stem) != video:
         raise HTTPException(400, f"{video} is not listed in the clips folder (another video has the same name).")
     row = plainly(lambda: plan_file.add_random(stem, body.get("name"), body.get("level") or "Other", body.get("notes") or "", video))
-    answer = {"added": row, "job": None, "message": f"{row['name']} is on the Random Games list."}
+    answer = {"added": row, "job": None, "message": f"{row['name']} is on the Training Film list."}
     if body.get("take_pictures", True):
         import api_training      # the Upload screen's own picture-taking job, unchanged
         try:
@@ -123,8 +130,48 @@ def add_random(body: dict):
     return answer
 
 
+@router.get("/tags")
+def tags_result():
+    import tag_learning
+    return {"result": tag_learning.last()}
+
+
+@router.post("/tags/learn")
+def tags_learn():
+    import tag_learning
+    try:
+        return {"result": tag_learning.learn(say=lambda words: None)}
+    except OSError as error:
+        raise HTTPException(503, f"The marks could not be read: {error}")
+
+
+@router.get("/random/pipeline")
+def random_pipeline():
+    """Where each Training Film video is in the six steps (the same steps as an SCS game). Read from the whole game
+    list at once (api_process.game_rows), which looks at Drive: the page asks for it after drawing the table."""
+    import api_process
+    import pipeline
+    plan = plan_file.load_plan()
+    wanted = {row["stem"] for row in plan["random"]}
+    try:
+        _, rows = api_process.game_rows(keep_drive=True)
+    except OSError:
+        raise HTTPException(503, "The data folders cannot be read.")
+    games = {}
+    for row in rows:
+        if row["stem"] not in wanted and not plan_file.in_random_folder(row.get("video")):
+            continue
+        game = pipeline.one(row)
+        games[row["stem"]] = {"current": game["current"], "done": game["done"], "status_label": game["status_label"],
+                              "progress_words": game["progress_words"], "archived": bool(game["archived"]),
+                              "results_back": game["steps"][2]["state"] == "done",
+                              "steps": [{"label": step["label"], "state": step["state"]} for step in game["steps"]],
+                              "next": game["next"]}
+    return {"games": games}
+
+
 @router.delete("/random/{stem}")
 def delete_random(stem: str):
     if not plan_file.remove_random(stem):
-        raise HTTPException(404, "That video is not on the Random Games list.")
+        raise HTTPException(404, "That video is not on the Training Film list.")
     return {"removed": stem}

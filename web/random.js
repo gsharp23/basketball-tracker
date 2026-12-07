@@ -1,13 +1,16 @@
-/* Random Games: videos that are not the coach's games, used only to train the detector. Data: GET /api/training/plan
+/* Training Film: videos that are not the coach's games, used only to train the detector. Data: GET /api/training/plan
    ("random" rows, the videos the picker offers). Add and take pictures: POST /api/training/random, which adds the
    video to the list and starts the Upload screen's picture-taking job on it. Ticks are saved by Use in next build
-   (PUT /api/training/plan). Nothing here trains a model or touches Colab. */
+   (PUT /api/training/plan). Each video is also a game of its own, with the same six steps as an SCS game
+   (GET /api/training/random/pipeline): its name opens its game page, where it is sent to Colab, its boxes are
+   checked, it is marked on Game Footage and, once Colab's results are back, archived to Google Drive. */
 
 renderSidebar('random');
 
 let data = null;
 let ticked = new Set();
 let watching = null;       // stops the polling of a picture-taking job
+let steps = {};            // stem -> its six steps (GET /api/training/random/pipeline), once read
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -51,10 +54,44 @@ function tickBox(row) {
     onclick: function () { if (ticked.has(row.stem)) ticked.delete(row.stem); else ticked.add(row.stem); show(); } }, on ? '✓' : '');
 }
 
+// The six steps under the name, as the SCS games have them: "Step 3 of 6 · Through Colab", the dots, and Archive to
+// Drive once Colab's results are back (the heavy files go to the Drive folder; Bring back is on the game page).
+function pipelineLine(row) {
+  const game = steps[row.stem];
+  if (row.missing) return null;
+  if (!game) return el('span', { class: 'mt-game-sub' }, 'Reading its steps...');
+  const words = game.archived ? 'On Google Drive' : game.done ? 'All 6 steps done' : 'Step ' + game.current + ' of 6 · ' + (game.progress_words || game.status_label);
+  const parts = [el('span', { class: 'dots' }, game.steps.map(function (step) { return el('i', { class: step.state, title: step.label + ': ' + step.state }); })),
+                 el('span', {}, words)];
+  if (!game.done && !game.archived && game.next && game.next.url) parts.push(el('a', { href: game.next.url }, game.next.button || game.next.label));
+  if (game.results_back && !game.archived) {
+    parts.push(el('button', { class: 'mt-link-btn', type: 'button', title: 'Move its video and heavy results to the Hoops Tracker folder on Google Drive',
+                              onclick: function () { archive(row, this); } }, 'Archive to Drive'));
+  }
+  return el('span', { class: 'mt-game-sub mt-film-steps' }, parts);
+}
+
+async function archive(row, button) {
+  if (!confirm('Move ' + row.name + ' (its video and heavy results) to Google Drive? Bring it back any time from its game page.')) return;
+  button.disabled = true;
+  const reply = await tryToast(function () { return postJSON('/api/archive/' + encodeURIComponent(row.stem), {}); });
+  button.disabled = false;
+  if (!reply) return;
+  toast('Archiving ' + row.name + ' to Google Drive. Its game page shows how far.', 'good');
+  loadSteps();
+}
+
+async function loadSteps() {
+  try { steps = (await api('/api/training/random/pipeline')).games || {}; } catch (problem) { steps = {}; return; }
+  if (data) show();
+}
+
 function videoRow(row) {
+  const name = row.missing ? el('span', { class: 'mt-game', style: 'display: block; text-decoration: none', title: row.video || row.stem }, row.name)
+    : el('a', { class: 'mt-game', style: 'display: block', href: 'game.html?game=' + encodeURIComponent(row.stem), title: 'Open its game page: ' + (row.video || row.stem) }, row.name);
   return el('div', { class: 'mt-grid mt-random-grid', 'data-game': row.stem }, [
     tickBox(row),
-    el('span', { style: 'min-width: 0' }, [el('span', { class: 'mt-game', style: 'display: block; text-decoration: none', title: row.video || row.stem }, row.name),
+    el('span', { style: 'min-width: 0' }, [name, pipelineLine(row),
       row.notes ? el('span', { class: 'mt-game-sub', title: row.notes }, row.notes) : null]),
     el('span', { class: 'dim' }, row.level || '—'),
     el('span', { class: 'dim' }, row.source),
@@ -73,7 +110,7 @@ function show() {
   const pictures = rows.reduce(function (sum, row) { return sum + row.pictures; }, 0);
   const inTraining = rows.filter(function (row) { return statusOf(row) === 'In training'; }).length;
   const left = rows.filter(function (row) { return statusOf(row) === 'Left out'; }).length;
-  const facts = [el('span', {}, plural(rows.length, 'random game') + ' · ' + plural(pictures, 'picture')),
+  const facts = [el('span', {}, plural(rows.length, 'training video') + ' · ' + plural(pictures, 'picture')),
     el('span', {}, inTraining + ' in training · ' + left + ' left out')];
   if (data.plan.mix === 'scs') facts.push(el('span', {}, 'Training mix is SCS only: none of these is used'));
   byId('random-facts').replaceChildren.apply(byId('random-facts'), facts);
@@ -91,7 +128,7 @@ function showPicker() {
   if (others.length) groups.push(el('optgroup', { label: 'Elsewhere in the clips folder' }, others.map(function (v) { return el('option', { value: v.video }, v.video.replace(/^clips\//, '')); })));
   pick.replaceChildren.apply(pick, groups);
   pick.value = chosen;
-  byId('add-note').textContent = 'Takes ' + data.per_game + ' pictures and draws first boxes on this laptop. Nothing goes to Colab.';
+  byId('add-note').textContent = 'Takes ' + data.per_game + ' pictures and draws first boxes on this laptop. Then open it to send it through Colab like an SCS game.';
 }
 
 function take(reply) {
@@ -102,7 +139,7 @@ function take(reply) {
   show();
 }
 
-async function reload() { take(await api('/api/training/plan')); }
+async function reload() { take(await api('/api/training/plan')); loadSteps(); }
 
 // Follow the picture-taking job and refresh the table when it ends.
 function watch(name) {

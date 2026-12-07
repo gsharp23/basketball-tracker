@@ -125,6 +125,14 @@ select.mt-red-pill option { background: #161618; color: #e6e6e8; }
 .mt-grid.head .num { text-align: right; }
 .mt-game { font-weight: 600; color: #f4f4f5 !important; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #5f5f67; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-game-sub { display: block; font: 500 12px var(--font); color: #8b8b92; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-grid .mt-film-steps { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-top: 4px; }
+.mt-grid .mt-film-steps > span, .mt-grid .mt-film-steps > a, .mt-grid .mt-film-steps > button { display: inline-flex; }
+.mt-film-steps a, .mt-link-btn { color: #f4f4f5; text-decoration: underline; text-underline-offset: 2px; }
+.mt-link-btn { padding: 0; border: 0; background: none; font: 600 12px var(--font); cursor: pointer; }
+.mt-film-steps .dots { display: inline-flex; gap: 3px; }
+.mt-film-steps .dots i { width: 7px; height: 7px; border-radius: 50%; background: #3a3a40; }
+.mt-film-steps .dots i.done { background: #22a35a; }
+.mt-film-steps .dots i.current { background: var(--red); }
 .mt-tick { width: 18px; height: 18px; border-radius: 4px; background: transparent; box-shadow: inset 0 0 0 1.5px #4a4a50; display: grid; place-items: center; color: #fff; font: 700 12px/1 var(--font); border: 0; padding: 0; cursor: pointer; }
 .mt-tick.on { background: #d81e27; box-shadow: inset 0 0 0 1.5px #d81e27; }
 .mt-tick[disabled] { cursor: default; opacity: .5; }
