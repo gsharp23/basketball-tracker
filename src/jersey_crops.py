@@ -299,10 +299,11 @@ def public_pictures(source):
 
 
 def local_folder(text):
-    """A folder the coach typed, Windows (D:\\Downloads\\x) or Ubuntu (/mnt/d/Downloads/x), as a Path here."""
+    """A folder the coach typed, as a Path here. On Windows it is used as typed (D:\\Downloads\\x); from Ubuntu
+    (WSL) a Windows path becomes the Ubuntu one (/mnt/d/Downloads/x)."""
     import re
     text = str(text or "").strip().strip('"')
-    if re.match(r"^[A-Za-z]:[\\/]", text):
+    if not config.ON_WINDOWS and re.match(r"^[A-Za-z]:[\\/]", text):
         text = f"/mnt/{text[0].lower()}/" + text[3:].replace("\\", "/")
     return Path(text)
 

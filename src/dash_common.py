@@ -557,18 +557,21 @@ def save_settings(changes):
 def check_drive_folder(path):
     """Look at the Drive folder path the coach typed: {"path", "ok", "message", "windows_path", "entries"}.
 
-    "" (not connected) is fine. A Windows path (G:\\My Drive\\Hoops Tracker) is turned into the
-    Ubuntu one (/mnt/g/My Drive/Hoops Tracker). Raises ValueError when the folder is not there.
+    "" (not connected) is fine. On Windows the path is used as typed (G:\\My Drive\\Hoops Tracker). From
+    Ubuntu (WSL) a Windows path is turned into the Ubuntu one (/mnt/g/My Drive/Hoops Tracker).
+    Raises ValueError when the folder is not there.
     """
     text = str(path or "").strip().strip('"')
     if not text:
         return {"path": "", "ok": True, "message": "Not connected: games are processed on this laptop.",
                 "windows_path": "", "entries": []}
-    if re.match(r"^[A-Za-z]:[\\/]", text):          # a Windows path: G:\My Drive -> /mnt/g/My Drive
+    if not config.ON_WINDOWS and re.match(r"^[A-Za-z]:[\\/]", text):     # WSL: G:\My Drive is /mnt/g/My Drive there
         text = f"/mnt/{text[0].lower()}/" + text[3:].replace("\\", "/")
     folder = Path(text)
     if not folder.is_absolute():
-        raise ValueError("Type the whole path of the folder, like /mnt/g/My Drive/Hoops Tracker or G:\\My Drive\\Hoops Tracker.")
+        example = ("G:\\My Drive\\Hoops Tracker" if config.ON_WINDOWS
+                   else "/mnt/g/My Drive/Hoops Tracker or G:\\My Drive\\Hoops Tracker")
+        raise ValueError(f"Type the whole path of the folder, like {example}.")
     try:
         if not folder.is_dir():
             raise ValueError(f"There is no folder at {folder}. Check the path in Windows Explorer, or leave it empty.")
