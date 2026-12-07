@@ -266,6 +266,7 @@ def summary(stem: str):
     result["positions_ready"] = cached is not None
     result["estimate"] = laptop_estimate(result["seconds"])
     result["ball"] = ball_line(stem)
+    result["archived"] = dash_common.archived_games().get(stem)      # on Google Drive (archive.py): the page offers Bring back
     return result
 
 

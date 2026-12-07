@@ -23,6 +23,9 @@ from fastapi.responses import FileResponse
 
 import config
 import dash_common
+import main
+import drive_layout
+import drive_link
 
 router = APIRouter(prefix="/api/settings")
 
@@ -93,7 +96,17 @@ def folders_info():
             "data_root_ok": dash_common.folder_reachable(now["root"]),
             "videos_ok": dash_common.folder_reachable(now["clips"]),
             "restart_needed": now["root"] != config.DATA_ROOT or now["clips"] != config.CLIPS_DIR,
-            "file": str(config.FOLDERS_FILE)}
+            "file": str(config.FOLDERS_FILE), "archive": archive_words()}
+
+
+def archive_words():
+    """One sentence on where Archive to Drive puts a game, or why it cannot yet."""
+    check = drive_link.connection()
+    if not check["connected"]:
+        return "Archive to Drive needs the Google Drive folder above to be connected."
+    top = Path(check["folder"])
+    return (f"Archived games go to {main.windows_path(top / drive_layout.GAMES_FOLDER)} and their videos to "
+            f"{main.windows_path(top / drive_layout.VIDEOS_FOLDER)}, by season.")
 
 
 @router.get("/folders")

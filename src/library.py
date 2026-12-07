@@ -565,6 +565,9 @@ def video_of(stem):
     for path in dash_common.video_files():
         if path.stem == stem:
             return dash_common.clip_name(path)
+    marker = dash_common.archived_games().get(str(stem))       # on Google Drive: the name its video had
+    if marker and isinstance(marker.get("video"), str):
+        return marker["video"]
     return None
 
 
@@ -1255,7 +1258,7 @@ def game_row(game):
            "season_id": game["season_id"], "opponent": info["opponent"], "opponent_id": info["opponent_id"],
            "home": info["home"], "status": game["status"], "running": game["running"], "seconds": game["seconds"],
            "shots": game["shots"], "stand_in_court": game["stand_in_court"], "processed_on": info["processed_on"],
-           "roster_changed": game["roster_changed"],
+           "roster_changed": game["roster_changed"], "archived": game.get("archived"),
            "score_us": info["score_us"], "score_them": info["score_them"], "tagged_us": tagged_us, "tagged_them": tagged_them,
            "points_us": info["score_us"] if typed else (tagged_us if mine or theirs else None),
            "points_them": info["score_them"] if typed else (tagged_them if mine or theirs else None),

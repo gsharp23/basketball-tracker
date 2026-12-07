@@ -101,6 +101,27 @@ The locks the programs hold (one model at a time, one run per video) are files i
 
 ---
 
+## Archive to Drive
+
+A finished game's video and heavy results can leave the laptop for the Hoops Tracker folder on Google Drive, so the
+laptop keeps only the current season. On the game's page (its Pipeline tab) a finished game shows **Archive to
+Drive**; the Game Library then lists it under the **On Drive** chip, the table's *Where* column says *Drive*, and the
+game's page shows **Bring back**, which copies everything back (the copy on Drive stays as a backup).
+
+What moves: the game video, `outputs/<game>` (the tracked and tactical videos, the check pictures), `crops/<game>` and
+the picture folders inside `data/<game>`. What stays: every small result file (`stats.json`, `shots.json`,
+`game_info.json`...), so the box score, the play-by-play and the season totals still count the game. A small
+`data/<game>/archived.json` marks where the files went. Nothing is removed from the laptop until every file is on
+Drive with the right size; a copy that stops part-way leaves the laptop as it was and can be pressed again.
+
+In the Drive folder (the one set under Settings > Google Drive):
+
+    Hoops Tracker/games/<season>/<game>/{data,outputs,crops}     the heavy results, by season
+    Hoops Tracker/videos/<season>/<game>.mp4                       the game videos
+
+Colab never reads these two folders. The routes are `GET/POST /api/archive/<game>` and `POST /api/archive/<game>/back`
+(src/api_archive.py); the logic is in src/archive.py.
+
 ## Training the detector
 
 The detector starts from an official small model (`yolo11n`) that knows "person" and "sports ball". The Training screen teaches it Ball, Referee, Player and Hoop in your own gyms:

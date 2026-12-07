@@ -8,6 +8,8 @@
         models/       trained detectors (detector_v<n>.pt + .json) made while this season was the current one
         training/     dataset_v<n>.zip, request.json, status.json of the trainings sent while it was current
         decks/        slide decks for the season
+    <Drive folder>/games/<season>/<stem>/     an archived game's heavy results (archive.py): data/<folder>, outputs/, crops/
+    <Drive folder>/videos/<season>/<stem>.mp4 its video. <season> is the season id ("2025-26") or "no season"
     <Drive folder>/layout.json               {"process": "<time>", "train": "<time>"}: written by a Colab notebook the first
                                              time it ran code that knows the season folders. The laptop only sends into a
                                              season folder once the notebook that reads it has said so (mode "auto").
@@ -22,6 +24,7 @@ import time
 from pathlib import Path
 
 SEASON_SUFFIX = " season"
+GAMES_FOLDER, VIDEOS_FOLDER = "games", "videos"       # the archive (archive.py): not read by Colab
 SUBFOLDERS = ("inbox", "outbox", "models", "training", "decks")
 LAYOUT_FILE = "layout.json"
 MODES = ("auto", "on", "off")           # settings "drive_season_folders": follow layout.json, always, never
@@ -34,6 +37,18 @@ def folder_name(season_id):
     if not text:
         raise ValueError("A season needs a name before it can have a Drive folder.")
     return text + SEASON_SUFFIX
+
+
+def safe_name(text, fallback="no season"):
+    """A folder name Windows and Drive accept: bad characters become "-"; empty gives the fallback."""
+    text = _BAD_CHARS.sub("-", str(text or "").strip()).strip(". ")
+    return text or fallback
+
+
+def archive_dirs(root, season, stem):
+    """(<root>/games/<season>/<stem>, <root>/videos/<season>) for an archived game; nothing is created."""
+    season_name = safe_name(season)
+    return Path(root) / GAMES_FOLDER / season_name / safe_name(stem, "game"), Path(root) / VIDEOS_FOLDER / season_name
 
 
 def season_dir(root, season_id, create=False):

@@ -54,6 +54,7 @@ os.environ.setdefault("ULTRALYTICS_SAFE_LOAD", "1")
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 ON_WINDOWS = os.name == "nt"
+ARCHIVE_FILE = "archived.json"       # in data/<stem>/ while the game's heavy files are on Google Drive (archive.py)
 
 # Windows cannot send a program Ctrl+C from outside. The dashboard stops a job with Ctrl+Break instead
 # (dash_common.stop_job); this turns it into the same KeyboardInterrupt, so a stage saves its progress the way
@@ -281,6 +282,23 @@ else:
 
 # The video locks this program holds (see lock_video).
 _video_locks = {}
+
+
+def local_path(text):
+    """A path saved or typed on the other side of WSL, as this computer spells it.
+
+    On Windows "/mnt/g/My Drive/Hoops Tracker" becomes "G:\\My Drive\\Hoops Tracker"; on Linux (WSL) "G:\\My Drive"
+    becomes "/mnt/g/My Drive". Any other path is returned as it is, so a settings file copied from the WSL copy
+    works on Windows and the other way round.
+    """
+    text = str(text or "").strip().strip('"')
+    if ON_WINDOWS:
+        match = re.match(r"^/mnt/([a-zA-Z])(/.*)?$", text)
+        if match:
+            return f"{match.group(1).upper()}:" + (match.group(2) or "/").replace("/", "\\")
+    elif re.match(r"^[A-Za-z]:[\\/]", text):
+        return f"/mnt/{text[0].lower()}/" + text[3:].replace("\\", "/")
+    return text
 
 
 def video_path(video):

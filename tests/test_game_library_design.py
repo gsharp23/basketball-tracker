@@ -75,7 +75,7 @@ def test_seasons_are_grouped_newest_first_with_their_record():
     assert groups == [["2026–27 Season", "2 games · 1–1", ["2026-11-10", "2026-12-01"]],
                       ["2025–26 Season", "1 game · 1–0", ["2025-12-01"]],
                       ["Not in a season", "1 game", [""]]]
-    assert run("L.LIBRARY_CHIPS.map(c => c[1])") == ["All games", "Ready for review", "Processing", "Not downloaded", "Done", "Upcoming"]
+    assert run("L.LIBRARY_CHIPS.map(c => c[1])") == ["All games", "Ready for review", "Processing", "Not downloaded", "Done", "On Drive", "Upcoming"]
 
 
 def test_the_page_has_the_designs_parts():
@@ -83,6 +83,6 @@ def test_the_page_has_the_designs_parts():
         assert f'id="{ident}"' in HTML, ident
     assert '<h1 class="gl-title">Game Library</h1>' in HTML
     assert '<link rel="stylesheet" href="library.css">' in HTML and '<script src="library_state.js"></script>' in HTML
-    assert "const TABLE_HEAD = ['Date', 'Opponent', 'Site', 'Result', 'Status', 'Model'];" in JS
+    assert "const TABLE_HEAD = ['Date', 'Opponent', 'Site', 'Result', 'Status', 'Where', 'Model'];" in JS
     assert "remembered('library-view')" in JS                     # cards or table, kept for the next visit
     assert re.search(r"renderHeader\('(games|library)'\)|renderSidebar\('(games|library)'\)", JS)

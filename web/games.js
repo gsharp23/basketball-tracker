@@ -86,10 +86,12 @@ function gameRow(game) {
     el('span', { class: 'gl-row-ha' }, sideWords(game)),
     el('span', { class: 'gl-result' }, resultParts(game, state)),
     el('span', { class: 'gl-status' }, statusParts(game, state)),
+    el('span', { class: 'gl-where' + (game.archived ? ' gl-where-drive' : '') }, libraryWhere(game)),
     el('span', { class: 'gl-model' }, modelOf(game))]);
 }
 
-const TABLE_HEAD = ['Date', 'Opponent', 'Site', 'Result', 'Status', 'Model'];
+// "Where" says where the game's files live: this laptop, or the Hoops Tracker folder on Google Drive (archived).
+const TABLE_HEAD = ['Date', 'Opponent', 'Site', 'Result', 'Status', 'Where', 'Model'];
 
 function showGames() {
   const holder = byId('gl-groups');

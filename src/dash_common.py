@@ -449,8 +449,40 @@ def players_count(stem):
     return sum(1 for player in saved["players"] if player.get("identified"))
 
 
+def archived_games():
+    """{stem: its archived.json} for every game whose heavy files are on Google Drive (archive.py). Read once per
+    page request."""
+    def look():
+        found = {}
+        try:
+            folders = sorted(config.DATA_DIR.iterdir())
+        except OSError:
+            return found
+        for folder in folders:
+            if folder.name.startswith((".", "_")) or not folder.is_dir():
+                continue
+            marker = read_json(folder / config.ARCHIVE_FILE, None)
+            if isinstance(marker, dict):
+                found[folder.name] = marker
+        return found
+    return noted(("archived", str(config.DATA_DIR)), look)
+
+
+def archived_row(stem, marker, video=None):
+    """A game whose heavy files are on Google Drive, listed from what its marker remembers: status "archived"."""
+    stages = marker.get("stages") if isinstance(marker.get("stages"), dict) else None
+    game = {"video": video or marker.get("video") or f"clips/{stem}.mp4", "name": stem, "seconds": marker.get("seconds"),
+            "running": False, "stages": stages, "status": "archived", "archived": marker,
+            "court_marked": bool(marker.get("court_marked")), "stand_in_court": False,
+            "roster_newer": False, "roster_changed": False}
+    game["shots"], game["points"] = shots_count(stem)
+    game["players"] = players_count(stem)
+    return game
+
+
 def list_games():
-    """Every video in clips/, in name order, with what has been done for it.
+    """Every video in clips/, in name order, with what has been done for it; then every archived game (archive.py)
+    whose video is gone, in name order.
 
     Each game is a dict:
         "video"         "clips/game1.mp4"   (what main.py --video and the click pages take)
@@ -465,11 +497,17 @@ def list_games():
         "players"       players with a number found by the stats (None before then)
         "roster_newer"  True when roster.json changed after the stats were made: "Carry on" only redoes the stats
         "roster_changed" True when that is the ONLY thing left to do (the rows say so instead of "stopped part-way")
+        "archived"      the archived.json of a game whose heavy files are on Google Drive (status "archived"; the
+                        key is only there for those games)
     """
     games = []
     busy = running_videos()
+    archived = archived_games()
     for path in video_files():
         video = clip_name(path)
+        if path.stem in archived:
+            games.append(archived_row(path.stem, archived[path.stem], video))
+            continue
         game = {"video": video, "name": path.stem, "seconds": video_seconds(path),
                 "running": path.stem in busy, "stages": None}
         has_folder = (config.DATA_DIR / path.stem).is_dir()
@@ -496,6 +534,10 @@ def list_games():
         game["roster_changed"] = bool(game["roster_newer"] and game["status"] == "stopped part-way"
                                       and all(state == "done" for stage, state in stages.items() if stage != "stats"))
         games.append(game)
+    listed = {game["name"] for game in games}
+    for stem in sorted(archived, key=str.lower):
+        if stem not in listed:
+            games.append(archived_row(stem, archived[stem]))
     return games
 
 
@@ -565,8 +607,7 @@ def check_drive_folder(path):
     if not text:
         return {"path": "", "ok": True, "message": "Not connected: games are processed on this laptop.",
                 "windows_path": "", "entries": []}
-    if not config.ON_WINDOWS and re.match(r"^[A-Za-z]:[\\/]", text):     # WSL: G:\My Drive is /mnt/g/My Drive there
-        text = f"/mnt/{text[0].lower()}/" + text[3:].replace("\\", "/")
+    text = config.local_path(text)        # WSL: G:\My Drive is /mnt/g/My Drive there; Windows: the other way round
     folder = Path(text)
     if not folder.is_absolute():
         example = ("G:\\My Drive\\Hoops Tracker" if config.ON_WINDOWS
@@ -735,6 +776,8 @@ def start_job(kind, video, options=()):
     """
     if kind not in JOB_KINDS:
         raise ValueError(f"The dashboard does not know the job \"{kind}\".")
+    if video and config.video_stem(video) in archived_games():
+        raise ValueError("This game is on Google Drive. Press Bring back on its Game page first.")
     if not is_clip_video(video):
         raise ValueError("Choose a game first: that video is not in the clips folder.")
     with _start_lock:

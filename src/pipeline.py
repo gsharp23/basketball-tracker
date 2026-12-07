@@ -102,11 +102,12 @@ def early_of(stem):
 def own_done(row, video, drive):
     """{step key: this step's own files are there}, before the in-order rule."""
     stem = row.get("stem")
-    finished = row.get("status") == "finished"
+    marker = row.get("archived") if isinstance(row.get("archived"), dict) else None
+    finished = row.get("status") == "finished" or bool(marker and marker.get("finished"))
     if not stem:
         return {key: False for key, _ in STEPS}
     found = flags(stem)
-    return {"downloads": video["state"] == "done", "court": bool(row.get("court_marked")) or finished,
+    return {"downloads": video["state"] == "done" or marker is not None, "court": bool(row.get("court_marked")) or finished,
             "colab": finished, "detections": found["detections"], "reviewed": found["reviewed"], "stats": found["stats"]}
 
 
@@ -231,6 +232,10 @@ def one(row, drive=None):
     stem = row.get("stem") or row.get("pending_stem") or ""
     drive = drive if drive is not None else (row.get("drive_full") or row.get("drive") or {})
     video = downloader.status(stem) if stem else downloader.view("", None, None, 0)
+    marker = row.get("archived") if isinstance(row.get("archived"), dict) else None
+    if marker:
+        # The video is on Google Drive with the rest of the game's heavy files: it is in, just not here.
+        video = dict(video, state="done", words="On Google Drive", message="The video is on Google Drive with this game's results.")
     if not row.get("stem") and video["state"] == "missing" and is_future(row.get("date")):
         # A fixture for a game not played yet: nothing to download until then.
         video = dict(video, scheduled=True, words="Scheduled", message="Not played yet: the video comes after the game")
@@ -249,6 +254,7 @@ def one(row, drive=None):
             "unattached": unattached_of(row),
             "result": result, "score": score, "result_words": f"{result} {score}".strip() if result else "",
             "season_id": row.get("season_id"), "season_name": row.get("season_name") or "", "squad": row.get("squad") or "",
+            "archived": marker,
             "steps": steps, "current": current, "done": current == 7, "early": early_of(row.get("stem")) if current != 7 else None, "status_label": label, "status_kind": kind,
             "video": video, "next": {"label": step["label"], "button": step["button"], "url": step["url"], "detail": step["detail"]},
             "length_words": row.get("length_words") or "", "size_words": video.get("size_words") or row.get("size_words") or "",

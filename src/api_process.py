@@ -264,6 +264,10 @@ def where_words(row, steps, drive):
     """The Games library's "Where it is" line."""
     number = current_step(steps)
     state = drive.get("state") or ""
+    marker = row.get("archived")
+    if isinstance(marker, dict):
+        when = str(marker.get("when") or "")[:10]
+        return "On Google Drive" + (f" · archived {fmt_day(when)}" if when else "")
     if number == 6:
         back = drive.get("imported") or drive.get("finished")
         return "Done" + (f" · results back {fmt_day(back)}" if back else "")

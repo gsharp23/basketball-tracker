@@ -81,7 +81,9 @@ def with_status(row):
     status, progress = row["status"], None
     if status in ("running", "stopped part-way"):
         progress = dash_common.job_info(f"run_{row['stem']}", last=1)["progress"]
-    if status == "finished":
+    if status == "archived":
+        row.update(status_words="On Google Drive", chip="grey", action="bring back")
+    elif status == "finished":
         row.update(status_words="Finished", chip="green", action="open")
     elif status == "running":
         how_far = progress.get("how_far")

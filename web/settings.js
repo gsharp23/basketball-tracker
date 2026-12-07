@@ -127,6 +127,7 @@ async function showFolders() {
   if (!info.data_root_ok) notes.push('The data folder is not there yet: it is made when Hoops Tracker starts.');
   if (!info.videos_ok) notes.push('The videos folder cannot be reached.');
   if (info.restart_needed) notes.push('Close Hoops Tracker and start it again to use the saved folders.');
+  if (info.archive) notes.push(info.archive);
   byId('folders-message').textContent = notes.join(' ');
 }
 

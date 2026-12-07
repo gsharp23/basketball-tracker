@@ -1,20 +1,23 @@
 /* The Game Library's words for each game, worked out from its row of GET /api/pipeline (pipeline.home()).
    No page code here, so the tests can run it with node: games.js draws the page from these.
 
-   The five places a game can be (the chips, in this order after "All games"):
+   The six places a game can be (the chips, in this order after "All games"):
      review      Ready for review  the coach has to act: mark the court, check the detections or review the shots
      processing  Processing        the video is downloading or Colab is working on it
      notdl       Not downloaded    the game was played but its video is not in yet
      done        Done              all six steps done, the stats are final
+     drive       On Drive          archived: its video and heavy results are in the Hoops Tracker folder on Google
+                                   Drive (archive.py); the stats still count. The Game page has Bring back
      upcoming    Upcoming          on the schedule, not played yet */
 
 const LIBRARY_CHIPS = [['all', 'All games'], ['review', 'Ready for review'], ['processing', 'Processing'],
-                       ['notdl', 'Not downloaded'], ['done', 'Done'], ['upcoming', 'Upcoming']];
+                       ['notdl', 'Not downloaded'], ['done', 'Done'], ['drive', 'On Drive'], ['upcoming', 'Upcoming']];
 
 // The steps where the game waits on the coach.
 const COACH_STEPS = ['court', 'detections', 'reviewed'];
 
 function libraryState(game) {
+  if (game.archived) return 'drive';
   if (game.done) return 'done';
   const video = game.video || {};
   const step = (game.steps || [])[game.current - 1] || {};
@@ -44,6 +47,7 @@ function libraryNote(game, state) {
   const video = game.video || {};
   const step = (game.steps || [])[game.current - 1] || {};
   if (state === 'done') return 'Stats final';
+  if (state === 'drive') return game.done ? 'Stats final · files on Drive' : 'Files on Drive';
   if (state === 'review') return step.key === 'court' ? 'Mark the court' : 'Review now';
   if (state === 'processing') {
     const percent = libraryPercent(game);
@@ -59,10 +63,14 @@ function libraryNote(game, state) {
 function libraryHref(game, state) {
   const stem = game.stem || game.pending_stem || '';
   if (state === 'done' && game.stem) return 'stats.html?game=' + encodeURIComponent(game.stem);
+  if (state === 'drive') return 'game.html?game=' + encodeURIComponent(stem);      // the Game page has Bring back
   const next = (game.next && game.next.url) || '';
   const hash = state === 'review' && next.indexOf('game.html') === 0 && next.indexOf('#') > 0 ? next.slice(next.indexOf('#')) : '';
   return 'game.html?game=' + encodeURIComponent(stem) + hash;
 }
+
+// Where the game's files are: "Laptop", or "Drive" for an archived game (the "Where" column of the table).
+function libraryWhere(game) { return game.archived ? 'Drive' : 'Laptop'; }
 
 // "5–2" from the typed results ("5–2–1" with ties), the same words as library.record_of; '' with no result yet.
 function libraryRecord(games) {
@@ -115,12 +123,12 @@ function libraryGroups(games, seasons) {
 
 // How many games are in each chip.
 function libraryCounts(games) {
-  const counts = { all: games.length, review: 0, processing: 0, notdl: 0, done: 0, upcoming: 0 };
+  const counts = { all: games.length, review: 0, processing: 0, notdl: 0, done: 0, drive: 0, upcoming: 0 };
   games.forEach(function (game) { counts[libraryState(game)] += 1; });
   return counts;
 }
 
 if (typeof module !== 'undefined') {
   module.exports = { LIBRARY_CHIPS, libraryState, libraryPercent, libraryNote, libraryHref, libraryRecord, librarySeasonLabel,
-                     libraryGroups, libraryCounts };
+                     libraryGroups, libraryCounts, libraryWhere };
 }
