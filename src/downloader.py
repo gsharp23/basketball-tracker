@@ -96,8 +96,22 @@ def write_record(stem, record):
         pass            # a card that cannot be written: the state is still kept in memory until the next write
 
 
-def destination(stem):
-    return config.CLIPS_DIR / f"{stem}.mp4"
+def season_folder_name(date):
+    """The season folder a game's video belongs in, by its date: "2026-12-08" -> "2026-2027" (August to July, as
+    library.season_name_for counts). "" when there is no real date."""
+    try:
+        day = datetime.date.fromisoformat(str(date or "").strip())
+    except ValueError:
+        return ""
+    first = day.year if day.month >= 8 else day.year - 1
+    return f"{first}-{first + 1}"
+
+
+def destination(stem, date=""):
+    """Where a downloaded video is put: the season's folder in the videos folder (E:\\hoops-videos\\2026-2027\\<stem>.mp4),
+    by the game's date (the one given, else the one in the name). Without a date, the videos folder itself."""
+    folder = season_folder_name(date) or season_folder_name(library.guess_from_name(stem)["date"])
+    return config.CLIPS_DIR / folder / f"{stem}.mp4" if folder else config.CLIPS_DIR / f"{stem}.mp4"
 
 
 _index = (None, {})     # (what the folders looked like, {stem: (video, size)}): the clips folder is on a slow drive
@@ -317,7 +331,8 @@ def start(stem, opponent="", date="", season_id=None, fixture_id=None):
     record = {"stem": stem, "opponent": str(opponent or old.get("opponent") or ""), "date": str(date or old.get("date") or ""),
               "season_id": season_id or old.get("season_id"), "fixture_id": fixture_id or old.get("fixture_id"),
               "state": "queued", "percent": None, "bytes": 0, "total": None, "error": None, "started": now_text(),
-              "finished": None, "destination": str(destination(stem)), "command": None}
+              "finished": None, "destination": None, "command": None}
+    record["destination"] = str(destination(stem, record["date"]))
     video, size = video_size(stem)
     if video:
         finish(stem, record, size)
@@ -340,7 +355,11 @@ def start(stem, opponent="", date="", season_id=None, fixture_id=None):
 def run_download(stem):
     """The thread: run the command, follow its output, then check the file is there."""
     record = read_record(stem) or {"stem": stem}
-    dest = destination(stem)
+    dest = destination(stem, record.get("date"))
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)      # the season folder, the first time a game of it is fetched
+    except OSError:
+        pass                                                # the drive is away: the command fails and says so
     try:
         command = command_for(script_setting(), record.get("opponent"), record.get("date"), dest, stem)
     except ValueError as why:
