@@ -84,7 +84,7 @@ def drive_root():
     """The Drive folder as a Path, or None when no folder is set."""
     if OVERRIDE_ROOT:
         return Path(OVERRIDE_ROOT)
-    path = dash_common.load_settings()["drive_folder_path"]
+    path = config.local_path(dash_common.load_settings()["drive_folder_path"])
     return Path(path) if path else None
 
 

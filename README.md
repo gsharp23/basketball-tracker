@@ -63,15 +63,64 @@ source ~/venvs/hoops-tracker/bin/activate
 python src/dashboard.py
 ```
 
-Open `http://127.0.0.1:7860`. The dashboard answers only this computer's browser; nothing is uploaded from it. `python src/dashboard.py --make-shortcut` writes the desktop shortcut again after the project has moved.
+Open `http://127.0.0.1:7860` (the Windows-native copy: 7870, see "Running on Windows itself" below). The dashboard answers only this computer's browser; nothing is uploaded from it. `python src/dashboard.py --make-shortcut` writes the desktop shortcut again after the project has moved.
 
 **Set up Colab once.** Install Google Drive for desktop, make a folder `Hoops Tracker` in Drive, and type its path on the Settings screen (for example `G:\My Drive\Hoops Tracker`). Download `colab/process_games.ipynb` and keep it in Colab. The dashboard makes `inbox`, `outbox` and `models` inside the Drive folder as it needs them.
 
-**Process a game.** Put the video in the clips folder, open Home, follow the Next up button. The only things Colab needs from you are the court clicks and pressing Run all in the notebook (choose the T4 GPU under Runtime > Change runtime type first). The app cannot press Run all for you.
+**Process a game.** Put the video in the clips folder, open Home, follow the Next up button. The only things Colab needs from you are the court clicks and pressing Run all in the notebook (choose a GPU under Runtime > Change runtime type first; try G4, then A100, then L4, then T4: the notebook says which card it got and stops when there is none). The app cannot press Run all for you.
 
 **From the terminal instead.** The same pipeline runs with `python src/main.py --video clips/<game>.mp4`. Finished stages are skipped on a rerun, so a stopped run carries on where it was. `--force` redoes everything; `--from teams` redoes one stage and the ones after it. On this laptop a full game takes a day or more; that is what Colab is for.
 
 ---
+
+## Running on Windows itself (no WSL)
+
+The same code runs natively on Windows from `C:\HoopsTracker` with its own Python in `C:\HoopsTracker\.venv`:
+
+```bat
+cd C:\HoopsTracker
+.venv\Scripts\python.exe src\dashboard.py
+```
+
+Open `http://127.0.0.1:7870` (the Windows copy answers at 7870, the Ubuntu one at 7860, so both can run on one
+laptop). `python src\dashboard.py --make-shortcut` writes `Start Hoops Tracker.bat` into the project folder; double-click
+it to start the dashboard with the browser opening by itself (make a desktop shortcut to it if you like).
+
+Where the data lives is in `folders.json` next to this file (never in git): `data_root` is one plain folder holding
+`clips`, `models`, `data`, `outputs` and `crops` (default `C:\HoopsTracker\data-root`, made at the first start), and
+`videos` may name another folder for the game videos (for example `E:\hoops-videos`). The Settings screen's Storage
+card shows and saves both; a change is used at the next start. No links are made on Windows, and the Google Drive
+folder is used as Google Drive for desktop shows it (`G:\My Drive\Hoops Tracker`): nothing is mounted.
+
+The locks the programs hold (one model at a time, one run per video) are files in the computer's temp folder
+(`src/locks.py`), the same on both systems.
+
+```bat
+.venv\Scripts\python.exe -m pytest -q tests
+```
+
+---
+
+## Archive to Drive
+
+A finished game's video and heavy results can leave the laptop for the Hoops Tracker folder on Google Drive, so the
+laptop keeps only the current season. On the game's page (its Pipeline tab) a finished game shows **Archive to
+Drive**; the Game Library then lists it under the **On Drive** chip, the table's *Where* column says *Drive*, and the
+game's page shows **Bring back**, which copies everything back (the copy on Drive stays as a backup).
+
+What moves: the game video, `outputs/<game>` (the tracked and tactical videos, the check pictures), `crops/<game>` and
+the picture folders inside `data/<game>`. What stays: every small result file (`stats.json`, `shots.json`,
+`game_info.json`...), so the box score, the play-by-play and the season totals still count the game. A small
+`data/<game>/archived.json` marks where the files went. Nothing is removed from the laptop until every file is on
+Drive with the right size; a copy that stops part-way leaves the laptop as it was and can be pressed again.
+
+In the Drive folder (the one set under Settings > Google Drive):
+
+    Hoops Tracker/games/<season>/<game>/{data,outputs,crops}     the heavy results, by season
+    Hoops Tracker/videos/<season>/<game>.mp4                       the game videos
+
+Colab never reads these two folders. The routes are `GET/POST /api/archive/<game>` and `POST /api/archive/<game>/back`
+(src/api_archive.py); the logic is in src/archive.py.
 
 ## Training the detector
 
@@ -96,7 +145,7 @@ Each new call lands in the Camera review queue as a suggestion the coach accepts
 |---|---|---|---|
 | 1 to 4 | Detector settings, ball labels, ball stage, jersey digits model | `src/ball_stage.py`, `src/jersey_crops.py` | `train_detector.ipynb`, `train_jerseys.ipynb` (5 to 15 min) |
 | 5 | A locked test set (60 pictures, 20 with the ball), so every version is scored on the same pictures; "Re-pick test set" on Dataset | `src/training_versions.py`, `src/model_score.py` | |
-| 6 | Tiled ball search on Colab (640 tiles, 20% overlap, `sahi`); `tiled_ball.json` says how many more frames have the ball | `src/tiled_ball.py` | `process_games.ipynb` |
+| 6 | Tiled ball search on Colab (640 tiles, 20% overlap, sent to the graphics card in batches by the detector itself); `tiled_ball.json` says how many more frames have the ball | `src/tiled_ball.py` | `process_games.ipynb` |
 | 7 | Label assist on Colab with Grounding DINO: first boxes from words, marked GD on Annotate | `src/label_assist_colab.py` | `auto_label.ipynb` (10 to 30 min) |
 | 8 | SAM 3 ball experiment on a 5-minute slice, with a decision rule | `docs/sam3_ball.md` | `sam3_ball_experiment.ipynb` (15 to 40 min) |
 | 9 | Made or missed from the ball track (the rim rule), and a net classifier for the unsure ones | `src/shot_outcome.py` | `train_net_classifier.ipynb` (5 to 10 min) |
@@ -114,7 +163,7 @@ could not be read. The code paths are there: read the licence on its
 Universe page yourself, and only if it allows training use, download it and
 point the import (or the notebook) at it.
 
-**Not installed on the laptop:** `torch`, `sahi`, `autodistill` and SAM 3's
+**Not installed on the laptop:** `torch`, `autodistill` and SAM 3's
 weights. They are installed on Colab by the notebooks (the list is
 `config.COLAB_PACKAGES`). SAM 3's weights are gated: ask Meta for access on
 Hugging Face with your own account.

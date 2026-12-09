@@ -11,7 +11,11 @@ What is in here
     PLAYER_MODEL, YOLOV8N_MODEL          model weight files
     LAPTOP_MODEL, COLAB_BASE_MODEL       the small base model for the laptop, the bigger one for Colab
     LAPTOP_IMGSZ, COLAB_IMGSZ            picture width the detector runs at: 640 on the laptop, 1280 on Colab
-    COLAB_TILED_BALL                     on Colab, also look for the ball in 640-pixel tiles (sahi)
+    COLAB_TILED_BALL                     on Colab, also look for the ball in 640-pixel tiles
+    COLAB_TILE_SKIP_CONF                 None = tile every frame; a number skips frames whose ball is already that sure
+    gpu_name(), cpu_count()              "Tesla T4, 15 GB" and how many CPU cores, for the run log
+    gpu_tier(), gpu_advice()             which of Colab's cards this is (G4, A100, L4, T4) and which to pick next
+    detect_batch(), half_precision()     how many pictures go to the graphics card at once, and in half precision
     on_colab()                           True inside the Colab worker (it sets HOOPS_ON_COLAB=1)
     detector_path()                      the model the pipeline finds players with (the dashboard's choice)
     CLASS_NAMES                          class numbers of the downloaded player model
@@ -30,14 +34,17 @@ What is in here
     ffmpeg_path()         the ffmpeg program that comes with imageio-ffmpeg
     device()              "cpu" on the laptop, "cuda:0" on a computer with a graphics card (Colab)
 
-The big folders (clips, models, data, outputs, crops) are links to the data folder (see README.md).
+The big folders (clips, models, data, outputs, crops) live outside the code. On Linux the five names in the
+project folder are links to them (see README.md). On Windows they are plain folders inside one data root named
+in folders.json next to README.md (default <project>/data-root); the videos folder may be on another drive.
 """
-import fcntl
 import json
 import os
 import re
 import sys
 from pathlib import Path
+
+import locks
 
 # Nothing here may talk to the internet. Ultralytics (the detector library) checks whether it is online when it
 # is imported; this setting makes it skip that check. Every module imports config before the detector.
@@ -50,11 +57,80 @@ os.environ.setdefault("ULTRALYTICS_SAFE_LOAD", "1")
 # The repo folder, worked out from where this file is, so scripts work from any folder.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-CLIPS_DIR = PROJECT_ROOT / "clips"
-MODELS_DIR = PROJECT_ROOT / "models"
-DATA_DIR = PROJECT_ROOT / "data"
-OUTPUTS_DIR = PROJECT_ROOT / "outputs"
-CROPS_DIR = PROJECT_ROOT / "crops"
+ON_WINDOWS = os.name == "nt"
+ARCHIVE_FILE = "archived.json"       # in data/<stem>/ while the game's heavy files are on Google Drive (archive.py)
+
+# Windows cannot send a program Ctrl+C from outside. The dashboard stops a job with Ctrl+Break instead
+# (dash_common.stop_job); this turns it into the same KeyboardInterrupt, so a stage saves its progress the way
+# it does on Ctrl+C. Only the main thread may set this, which is where every program imports config.
+if ON_WINDOWS:
+    import signal as _signal
+
+    def _ctrl_break(signal_number, frame):
+        raise KeyboardInterrupt
+
+    try:
+        _signal.signal(_signal.SIGBREAK, _ctrl_break)
+    except (ValueError, AttributeError):
+        pass
+
+# folders.json (next to README.md, never in git) names where the data lives:
+#   {"data_root": "C:\\HoopsTracker\\data-root", "videos": "E:\\hoops-videos"}
+# "data_root" holds the folders models, data, outputs and crops (and clips, unless "videos" names another folder
+# for the game videos). The Settings screen (Storage) writes this file; a change is used at the next start.
+FOLDERS_FILE = PROJECT_ROOT / "folders.json"
+DATA_ROOT_NAME = "data-root"
+
+
+def read_folders():
+    """The contents of folders.json: {} when it is missing or unreadable (the defaults are used then)."""
+    try:
+        with open(FOLDERS_FILE, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def default_data_root():
+    """Where the data is when folders.json names nothing: on Linux the project folder itself (the five names
+    there are links, see README.md); on Windows the plain folder <project>/data-root."""
+    return PROJECT_ROOT / DATA_ROOT_NAME if ON_WINDOWS else PROJECT_ROOT
+
+
+def data_folders(saved=None):
+    """The data root and the five folders, from folders.json (or `saved`): {"root", "clips", "models", ...}."""
+    saved = read_folders() if saved is None else saved
+    root = Path(str(saved.get("data_root") or "").strip() or default_data_root())
+    clips = Path(str(saved.get("videos") or "").strip() or root / "clips")
+    return {"root": root, "clips": clips, "models": root / "models", "data": root / "data",
+            "outputs": root / "outputs", "crops": root / "crops"}
+
+
+_folders = data_folders()
+DATA_ROOT = _folders["root"]
+CLIPS_DIR = _folders["clips"]
+MODELS_DIR = _folders["models"]
+DATA_DIR = _folders["data"]
+OUTPUTS_DIR = _folders["outputs"]
+CROPS_DIR = _folders["crops"]
+
+
+def ensure_data_folders():
+    """On Windows, make the data root and its folders if they are not there yet (an empty start must work).
+
+    Nothing is made on Linux (the five names in the project folder are links the coach made), and a videos
+    folder outside the data root is never made: if that drive is unplugged, the pages say so instead.
+    """
+    if not ON_WINDOWS or DATA_ROOT == PROJECT_ROOT:
+        return
+    for folder in (DATA_ROOT, MODELS_DIR, DATA_DIR, OUTPUTS_DIR, CROPS_DIR, CLIPS_DIR):
+        if folder == CLIPS_DIR and DATA_ROOT not in folder.parents:
+            continue
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
 
 ROSTER_PATH = PROJECT_ROOT / "roster.json"
 DEFAULT_VIDEO = "clips/test.mp4"
@@ -74,14 +150,34 @@ YOLOV8N_MODEL = MODELS_DIR / LAPTOP_MODEL
 # frames are shrunk only to 1280. The laptop stays at 640: 1280 is about four times slower per frame on a CPU.
 LAPTOP_IMGSZ = 640
 COLAB_IMGSZ = 1280
-# On Colab only: also look for the ball in 640-pixel tiles of the frame (the sahi package), which keeps a small ball
-# at its own size. The laptop never imports sahi.
+# On Colab only: also look for the ball in 640-pixel tiles of the frame, which keeps a small ball at its own size
+# (src/tiled_ball.py).
 COLAB_TILED_BALL = True
+# None: the tiles of EVERY frame are looked at, so no ball the tiles could find is lost (the default: quality first).
+# A number (0.4, say) skips the tiles of a frame whose full-frame ball is already that sure. That is faster (the
+# full-frame pass already had a ball box in 65% and 76% of the frames of the first two tiled games), but a second
+# ball candidate the tiles would have added on those frames is then not there.
+COLAB_TILE_SKIP_CONF = None
+# The graphics cards Colab offers, best first for a game: how many frames the detector looks at in one go on each.
+# Colab decides which card a session gets (Runtime > Change runtime type); the code cannot choose, it finds out which
+# one it was given (gpu_tier) and sets itself up for it. A card not in the list is set up by its memory (GPU_BATCH).
+# The CPU always takes one frame at a time, exactly as before. HOOPS_BATCH overrides the number. When a card still
+# runs out of memory the detect stage halves the number by itself and carries on.
+#   (name in Colab's menu, words found in the card's own name, frames at a time)
+GPU_TIERS = [
+    ("G4", ("rtx pro 6000", "rtx 6000", "blackwell"), 32),      # 96 GB, the fastest offered below the H100
+    ("H100", ("h100",), 32),
+    ("A100", ("a100",), 16),                                    # 40 or 80 GB
+    ("L4", ("l4",), 8),                                         # 24 GB
+    ("T4", ("t4",), 8),                                         # 16 GB, the slowest
+]
+# The order to try them in, in Colab's menu, when one is not to be had.
+GPU_ORDER = ["G4", "A100", "L4", "T4"]
+GPU_BATCH = [(70, 32), (30, 16), (12, 8), (0, 4)]          # for a card not named above: (memory in GB from, frames)
 
 # Packages only the Colab notebooks install (their %pip lines name the same ones). requirements.txt, the laptop's
 # list, never has them, and nothing the laptop runs imports them. The tests stand in for them.
 COLAB_PACKAGES = {
-    "sahi": "sahi>=0.11",                                        # process_games.ipynb: the tiled ball search
     "autodistill": "autodistill>=0.1",                           # auto_label.ipynb: Label assist
     "autodistill-grounding-dino": "autodistill-grounding-dino>=0.1",
 }
@@ -197,22 +293,46 @@ FRAME_STRIDE = 3
 COURT_LENGTH_FT = 84
 COURT_WIDTH_FT = 50
 
-# Shown whenever one of the linked folders cannot be reached.
-SD_CARD_HELP = ("That folder is a link to the data folder (ls -l shows where it points), and the folder\n"
-                "it points to cannot be reached. If the data was moved, make the links again: see\n"
-                "\"If a data folder cannot be reached\" in README.md. Data on a removable drive (D:)\n"
-                "has to be attached first:  sudo mount -t drvfs D: /mnt/d")
+# Shown whenever one of the data folders cannot be reached.
+if ON_WINDOWS:
+    SD_CARD_HELP = ("The data folders are named in folders.json (Settings > Storage). Check in Windows Explorer\n"
+                    "that the folder is still there and has not been renamed or moved. Videos on a removable\n"
+                    "drive (E:) need that drive plugged in.")
+else:
+    SD_CARD_HELP = ("That folder is a link to the data folder (ls -l shows where it points), and the folder\n"
+                    "it points to cannot be reached. If the data was moved, make the links again: see\n"
+                    "\"If a data folder cannot be reached\" in README.md. Data on a removable drive (D:)\n"
+                    "has to be attached first:  sudo mount -t drvfs D: /mnt/d")
 
 # The video locks this program holds (see lock_video).
 _video_locks = {}
 
 
+def local_path(text):
+    """A path saved or typed on the other side of WSL, as this computer spells it.
+
+    On Windows "/mnt/g/My Drive/Hoops Tracker" becomes "G:\\My Drive\\Hoops Tracker"; on Linux (WSL) "G:\\My Drive"
+    becomes "/mnt/g/My Drive". Any other path is returned as it is, so a settings file copied from the WSL copy
+    works on Windows and the other way round.
+    """
+    text = str(text or "").strip().strip('"')
+    if ON_WINDOWS:
+        match = re.match(r"^/mnt/([a-zA-Z])(/.*)?$", text)
+        if match:
+            return f"{match.group(1).upper()}:" + (match.group(2) or "/").replace("/", "\\")
+    elif re.match(r"^[A-Za-z]:[\\/]", text):
+        return f"/mnt/{text[0].lower()}/" + text[3:].replace("\\", "/")
+    return text
+
+
 def video_path(video):
-    """Full path of a video. "clips/test.mp4" means that file inside the project."""
+    """Full path of a video. "clips/test.mp4" means that file in the clips (videos) folder, wherever that is."""
     path = Path(video)
-    if not path.is_absolute():
-        path = PROJECT_ROOT / path
-    return path
+    if path.is_absolute():
+        return path
+    if path.parts and path.parts[0] == "clips":
+        return CLIPS_DIR.joinpath(*path.parts[1:])
+    return PROJECT_ROOT / path
 
 
 def require_video(video):
@@ -233,8 +353,8 @@ def video_stem(video):
 def card_folder(top, video):
     """The folder <top>/<stem>/ for one video, created if missing.
 
-    top itself (data, outputs) is a link to the data folder and is never created here:
-    if it cannot be reached the data folder is missing, and we say so.
+    top itself (data, outputs) is never created here (on Linux it is a link to the data folder, on Windows
+    the dashboard makes it at start): if it cannot be reached the data folder is missing, and we say so.
     """
     if not top.is_dir():
         sys.exit(f"Cannot reach the folder {top}\n{SD_CARD_HELP}")
@@ -262,20 +382,18 @@ def lock_video(video):
     """Stop if another program is already working on this video.
 
     Two long jobs on one video would overwrite each other's saved progress, and the
-    laptop does not have the memory for two models. The lock is an empty file in /tmp
-    that this program holds on to; Linux lets go of it when the program ends, however
-    it ends. Asking twice in one program is harmless.
+    laptop does not have the memory for two models. The lock is an empty file in the
+    computer's temp folder (locks.video_lock_path) that this program holds on to; it is
+    let go when the program ends, however it ends. Asking twice in one program is harmless.
     """
     stem = video_stem(video)
     if stem in _video_locks:
         return
-    handle = open(f"/tmp/hoops-video-{stem}.lock", "w")
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)      # NB = do not wait for it
-    except OSError:
+    held = locks.acquire(locks.video_lock_path(stem), wait=False)
+    if held is None:
         sys.exit(f"Another run on {video} is already going, probably in another terminal.\n"
                  "Let it finish (or stop it there with Ctrl+C), then run this again.")
-    _video_locks[stem] = handle
+    _video_locks[stem] = held
 
 
 def load_json(path):
@@ -337,6 +455,94 @@ def device():
         return wanted
     import torch
     return "cuda:0" if torch.cuda.is_available() else "cpu"
+
+
+def gpu_memory_gb(which=None):
+    """The memory of the graphics card in GB (0 when there is none)."""
+    which = which or device()
+    if which == "cpu":
+        return 0.0
+    try:
+        import torch
+        return torch.cuda.get_device_properties(which).total_memory / 2 ** 30
+    except Exception:           # noqa: BLE001  no card after all, or a torch without graphics card support
+        return 0.0
+
+
+def gpu_name(which=None):
+    """The graphics card in words for the run log: "Tesla T4, 15 GB"; "" on the CPU."""
+    which = which or device()
+    if which == "cpu":
+        return ""
+    try:
+        import torch
+        return f"{torch.cuda.get_device_name(which)}, {gpu_memory_gb(which):.0f} GB"
+    except Exception:           # noqa: BLE001
+        return "unknown graphics card"
+
+
+def cpu_count():
+    """How many CPU cores this program may use (Colab: 2 on a standard machine, 8 with High-RAM)."""
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        return max(1, os.cpu_count() or 1)
+
+
+def gpu_tier(name=None):
+    """Which of Colab's cards this is, by its name in Colab's menu: "G4", "A100", "L4", "T4" (or "H100"); "" for
+    the CPU or a card not in GPU_TIERS. `name` is the card's own name ("Tesla T4", "NVIDIA L4", "NVIDIA A100-SXM4-40GB",
+    "NVIDIA RTX PRO 6000 Blackwell Server Edition"); default: the card this program runs on."""
+    if name is None:
+        name = gpu_name()
+    words = " " + "".join(c if c.isalnum() else " " for c in str(name).lower()) + " "
+    for tier, keys, _ in GPU_TIERS:
+        if any(f" {key} " in words or (" " in key and key in words) for key in keys):
+            return tier
+    return ""
+
+
+def gpu_advice(name=None):
+    """One or two plain sentences for the run log and the notebook: which card this session has, and which to pick
+    next time for a faster run (the order GPU_ORDER). "" on the CPU."""
+    if name is None:
+        name = gpu_name()
+    if not name:
+        return ""
+    tier = gpu_tier(name)
+    order = ", then ".join(GPU_ORDER)
+    if not tier:
+        return f"Graphics card: {name}. It is not one of the cards this was tuned for ({order}); it is set up by its memory."
+    if tier not in GPU_ORDER or GPU_ORDER.index(tier) == 0:
+        return f"Graphics card: {name} (Colab's {tier}). That is the fastest one to pick."
+    better = GPU_ORDER[:GPU_ORDER.index(tier)]
+    return (f"Graphics card: {name} (Colab's {tier}). It works, but a game is faster on "
+            f"{' or '.join(better)}: in Colab, Runtime > Change runtime type, and try them in this order: {order}.")
+
+
+def detect_batch(which=None):
+    """How many frames the detector looks at in one go: 1 on the CPU; on a graphics card the number of its row in
+    GPU_TIERS, or by its memory (GPU_BATCH) for a card not named there. The environment variable HOOPS_BATCH (a whole
+    number from 1 up) overrides it."""
+    asked = os.environ.get("HOOPS_BATCH", "").strip()
+    if asked.isdigit() and int(asked) >= 1:
+        return int(asked)
+    which = which or device()
+    if which == "cpu":
+        return 1
+    tier = gpu_tier(gpu_name(which))
+    for name, _, batch in GPU_TIERS:
+        if name == tier:
+            return batch
+    memory = gpu_memory_gb(which)
+    return next(batch for least, batch in GPU_BATCH if memory >= least)
+
+
+def half_precision(which=None):
+    """True on a graphics card: the models then work in half precision (16-bit numbers), which is about twice as
+    fast on Colab's cards and finds the same boxes to within a rounding. HOOPS_HALF=0 turns it off."""
+    which = which or device()
+    return which != "cpu" and os.environ.get("HOOPS_HALF", "").strip() != "0"
 
 
 def ffmpeg_path():

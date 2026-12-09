@@ -1,6 +1,6 @@
 """The dashboard: everything the tool can do, in the web browser, with no commands to type.
 
-    python src/dashboard.py                    then open http://127.0.0.1:7860
+    python src/dashboard.py                    then open http://127.0.0.1:7860 (7870 on Windows)
     python src/dashboard.py --open-browser     the same, and open the Windows browser by itself
     python src/dashboard.py --make-shortcut    write "Hoops Tracker.bat" to the Windows desktop
 
@@ -36,6 +36,7 @@ code. Without that folder the dashboard shows a neutral title.
 import argparse
 import html
 import importlib
+import logging
 import importlib.util
 import os
 import signal
@@ -56,7 +57,7 @@ from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 import config
 import dash_common
 
-PORT = 7860
+PORT = 7870 if config.ON_WINDOWS else 7860      # the Windows copy answers at 7870, the Ubuntu one at 7860
 WEB_DIR = config.PROJECT_ROOT / "web"
 SRC_DIR = Path(__file__).resolve().parent
 
@@ -75,7 +76,25 @@ OWN_HOSTS = ("127.0.0.1", "localhost")
 # The screen modules of v3 (see the contract in dash_api.py), in the order they are included.
 # Each is included only if its file exists, so a screen can be added without touching this file.
 SCREEN_ROUTERS = ["api_seasons", "api_teams", "api_game", "api_tag", "api_training", "api_models", "api_drive", "api_process", "api_map", "api_export",
-                  "api_pipeline", "api_detections", "api_review", "api_stats", "api_ai_review"]
+                  "api_pipeline", "api_detections", "api_review", "api_stats", "api_ai_review", "api_training_plan", "api_final",
+                  "api_archive", "api_footage"]
+
+
+class ClosedConnectionNoise(logging.Filter):
+    """On Windows the browser often drops a connection (a video it stops reading, a page it leaves) and asyncio's
+    Proactor loop prints "ConnectionResetError: [WinError 10054] An existing connection was forcibly closed by the
+    remote host" with a whole traceback. Nothing is wrong and nothing is lost: those lines are left out. Every other
+    asyncio message is still printed."""
+
+    def filter(self, record):
+        error = record.exc_info[1] if record.exc_info else None
+        if isinstance(error, (ConnectionResetError, ConnectionAbortedError)):
+            return False
+        return "WinError 10054" not in record.getMessage()
+
+
+def quiet_closed_connections():
+    logging.getLogger("asyncio").addFilter(ClosedConnectionNoise())
 
 
 def include_routers():
@@ -158,13 +177,19 @@ def missing_card_page():
     folders = {"clips": config.CLIPS_DIR, "models": config.MODELS_DIR, "data": config.DATA_DIR,
                "outputs": config.OUTPUTS_DIR, "crops": config.CROPS_DIR}
     missing = [name for name, folder in folders.items() if not dash_common.folder_reachable(folder)]
-    def link_target(folder):
+    def where_is(folder):
+        """What the card names: the folder a Linux link points to, else the folder itself (a plain folder on Windows)."""
         try:
-            return os.readlink(folder) if folder.is_symlink() else "(not a link)"
+            return os.readlink(folder) if folder.is_symlink() else str(folder)
         except OSError:
             return str(folder)
-    links = "".join(f"<li><code>{html.escape(name)}</code> points to <code>{html.escape(str(where))}</code></li>"
-                    for name, where in ((name, link_target(folders[name])) for name in missing))
+    links = "".join(f"<li><code>{html.escape(name)}</code> should be at <code>{html.escape(str(where))}</code></li>"
+                    for name, where in ((name, where_is(folders[name])) for name in missing))
+    if config.ON_WINDOWS:
+        moved = ("type where it is now under Settings &gt; Storage (or in folders.json next to README.md), "
+                 "then close Hoops Tracker and start it again")
+    else:
+        moved = 'the links have to be made again: see "If a data folder cannot be reached" in README.md. Then reload this page'
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hoops Tracker</title><link rel="stylesheet" href="/app.css"></head>
@@ -173,11 +198,10 @@ def missing_card_page():
   <p>Hoops Tracker keeps the videos, the results and the pictures in five folders on this laptop, and it cannot
      reach {"this one" if len(missing) == 1 else "these"} now: {html.escape(", ".join(missing))}.</p>
   <ul>{links}</ul>
-  <p><b>1.</b> In Windows Explorer, check that the folder it points to is still there and has not been renamed or moved.</p>
+  <p><b>1.</b> In Windows Explorer, check that the folder is still there and has not been renamed or moved.</p>
   <p><b>2.</b> If the data is on a removable drive, plug it in, then close the black Hoops Tracker window and
      double-click the Hoops Tracker shortcut again.</p>
-  <p><b>If the data was moved</b>, the links have to be made again: see "If a data folder cannot be reached"
-     in README.md. Then reload this page.</p>
+  <p><b>If the data was moved</b>, {moved}.</p>
 </main></body></html>"""
 
 
@@ -245,9 +269,33 @@ async def own_pages_only(request: Request, call_next):
 
 # ---------------------------------------------------------------- the Windows shortcut
 
-# The text of "Hoops Tracker.bat". A .bat file cannot be kept in git (only code and text
-# are allowed there), so it is kept here and written with --make-shortcut.
-# DISTRO, ATTACH_CARD, PROJECT, ACTIVATE, ADDRESS and OPTIONS are filled in by shortcut_text().
+# The text of the .bat file that starts the dashboard. A .bat file cannot be kept in git (only code and text
+# are allowed there), so it is kept here and written with --make-shortcut; the words in capitals are filled in by
+# shortcut_text(). On Windows it is "Start Hoops Tracker.bat" in the project folder and runs this copy's own
+# Python (PROJECT, PYTHON, ADDRESS, OPTIONS); from Ubuntu (WSL) it is "Hoops Tracker.bat" on the Windows desktop
+# and starts the dashboard inside Ubuntu (DISTRO, ATTACH_CARD, PROJECT, ACTIVATE, ADDRESS, OPTIONS).
+SHORTCUT_WINDOWS = r"""@echo off
+title Hoops Tracker
+echo.
+echo    HOOPS TRACKER
+echo.
+echo    Starting. Your web browser opens by itself in about half a minute.
+echo    If it does not, open this address in the browser yourself:
+echo.
+echo        ADDRESS
+echo.
+echo    Keep this window open while you use Hoops Tracker.
+echo    TO STOP IT: close this window.
+echo    (That also stops a game that is being processed. Nothing saved is lost:
+echo    start Hoops Tracker again and press the same button to carry on.)
+echo.
+rem Start the dashboard with this copy's own Python (the .venv folder). This line runs until it is stopped.
+cd /d "PROJECT"
+"PYTHON" src\dashboard.py OPTIONS
+echo.
+echo    Hoops Tracker has stopped. You can close this window.
+pause >nul
+"""
 SHORTCUT = r"""@echo off
 title Hoops Tracker
 echo.
@@ -274,6 +322,12 @@ pause >nul
 
 def shortcut_text(options="--open-browser"):
     """The text of the Windows shortcut for this copy of the project."""
+    if config.ON_WINDOWS:
+        text = SHORTCUT_WINDOWS
+        for word, value in (("PROJECT", str(config.PROJECT_ROOT)), ("PYTHON", sys.executable),
+                            ("ADDRESS", f"http://127.0.0.1:{PORT}"), ("OPTIONS", options)):
+            text = text.replace(word, value)
+        return text
     distro = os.environ.get("WSL_DISTRO_NAME", "Ubuntu")
     # Where the data folder is, worked out from where the data link points. On a removable Windows drive
     # (/mnt/d/hoops-tracker/data) the shortcut attaches the drive to Ubuntu first; on Ubuntu's own disk
@@ -294,8 +348,16 @@ def shortcut_text(options="--open-browser"):
     return text
 
 
+def shortcut_path():
+    """Where the shortcut goes: on Windows "Start Hoops Tracker.bat" in the project folder (not the desktop: the
+    coach makes a desktop shortcut to it if wanted); from Ubuntu (WSL) "Hoops Tracker.bat" on the Windows desktop."""
+    if config.ON_WINDOWS:
+        return config.PROJECT_ROOT / "Start Hoops Tracker.bat"
+    return windows_desktop() / "Hoops Tracker.bat"
+
+
 def windows_desktop():
-    """The Windows desktop folder as Ubuntu sees it. Windows is asked, because the desktop may be inside OneDrive."""
+    """The Windows desktop folder as Ubuntu (WSL) sees it. Windows is asked, because the desktop may be inside OneDrive."""
     try:
         asked = subprocess.run(["powershell.exe", "-NoProfile", "-Command", "[Environment]::GetFolderPath('Desktop')"],
                                capture_output=True, text=True, cwd="/mnt/c", timeout=60)
@@ -309,12 +371,16 @@ def windows_desktop():
 
 
 def make_shortcut():
-    """Write "Hoops Tracker.bat" to the Windows desktop (again)."""
-    target = windows_desktop() / "Hoops Tracker.bat"
-    with open(target, "w", encoding="ascii", newline="\r\n") as f:     # Windows line ends
+    """Write the .bat file that starts the dashboard (again): see shortcut_path()."""
+    target = shortcut_path()
+    # Windows line ends; on Windows the console's own character set, so a path with an accent still works.
+    with open(target, "w", encoding="mbcs" if config.ON_WINDOWS else "ascii", newline="\r\n") as f:
         f.write(shortcut_text())
     print(f"Wrote the shortcut:  {target}")
-    print("Double-click \"Hoops Tracker\" on the Windows desktop to start the dashboard.")
+    if config.ON_WINDOWS:
+        print('Double-click "Start Hoops Tracker" in that folder to start the dashboard.')
+    else:
+        print("Double-click \"Hoops Tracker\" on the Windows desktop to start the dashboard.")
 
 
 # ---------------------------------------------------------------- starting and stopping
@@ -327,8 +393,12 @@ def already_answering(port):
 
 
 def open_browser(address):
-    """Open the address in the Windows default browser. (The dashboard runs inside Ubuntu, the browser in Windows.)"""
+    """Open the address in the Windows default browser."""
     try:
+        if config.ON_WINDOWS:
+            os.startfile(address)           # noqa: S606  Windows opens an address with the default browser
+            return
+        # From Ubuntu (WSL) the browser is in Windows: ask Windows to open it.
         subprocess.run(["cmd.exe", "/c", "start", address], cwd="/mnt/c", timeout=30,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
@@ -368,6 +438,8 @@ def run():
             open_browser(address)
         sys.exit(1)
 
+    config.ensure_data_folders()         # Windows: an empty data root is made, so a first start has somewhere to write
+    quiet_closed_connections()
     include_routers()
     # The screens themselves, last, so that /api and /files are looked at first.
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
@@ -376,9 +448,13 @@ def run():
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning"))
 
     def stop(signal_number, frame):
-        """Closing the window (SIGHUP) or being asked to end (SIGTERM) stops the server like Ctrl+C."""
+        """Closing the window (SIGHUP on Linux, Ctrl+Break on Windows) or being asked to end (SIGTERM) stops the
+        server like Ctrl+C."""
         server.should_exit = True
-    signal.signal(signal.SIGHUP, stop)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, stop)
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, stop)
     signal.signal(signal.SIGTERM, stop)
 
     print()

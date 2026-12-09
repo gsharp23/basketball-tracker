@@ -147,8 +147,8 @@ function schedRow(game, compact) {
   const stem = game.stem || game.pending_stem;
   const loose = game.unattached;
   const name = loose ? loose.file || stem : game.opponent || game.title || stem;
-  // A finished game opens on Game Stats (its first tab); one still in the pipeline opens on its Pipeline tab.
-  const opponent = game.stem ? el('a', { href: (game.done ? 'stats.html' : 'game.html') + '?game=' + encodeURIComponent(game.stem) }, name) : el('span', {}, name);
+  // A game always opens on Game Stats (its first tab), with a video or not; a loose video is not a game yet.
+  const opponent = stem && !loose ? el('a', { href: 'stats.html?game=' + encodeURIComponent(stem) }, name) : el('span', {}, name);
   const under = [];
   if (loose) {
     under.push('New video · not on the schedule yet');

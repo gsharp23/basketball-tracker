@@ -25,7 +25,8 @@ The files (all under data/, never in git)
                             "links": [{"label": "MaxPreps", "url": "https://..."}],
                             "info": {"record": "12-4", "points_for": "48", "points_against": "39", "coach": "",
                                      "level": "", "source": "", "updated": "2026-10-12"},   (typed or pasted by the coach)
-                            "roster": {"5": "Name"}}},            their players by number, kept on this laptop
+                            "roster": {"5": "Name"},             their players by number, kept on this laptop
+                            "jersey": "black", "our_jersey": "white"}},   the shirts when we play them (JERSEY_COLOURS)
          "home": {"place": "<our town>", "lat": null, "lon": null}}     the opponents; our own team is not a row
     data/<stem>/game_info.json      what the coach said about one game (INFO_DEFAULTS lists every key)
         "season_id" (None = Unassigned), "opponent_id", "opponent" (the name, kept for display), "date",
@@ -61,7 +62,7 @@ SQUADS = ("black", "red", "both")   # our two squads; a player can be on both, a
 
 # Every key of game_info.json, with its value before the coach types anything.
 INFO_DEFAULTS = {"season_id": None, "opponent_id": None, "opponent": "", "date": "", "home": None, "our_team": None,
-                 "score_us": None, "score_them": None, "processed_on": None, "test_clip": False, "duplicate_of": None, "squad": "",
+                 "score_us": None, "score_them": None, "quarters": None, "processed_on": None, "test_clip": False, "duplicate_of": None, "squad": "",
                  "conditions": {"gym": "", "light": "", "camera": ""}}
 LIGHTS = ("", "good", "dim")
 PROCESSED_ON = (None, "laptop", "colab")
@@ -337,6 +338,15 @@ def merges_for(season_id):
 
 # ---------------------------------------------------------------- teams (the opponents)
 
+# The jersey colours the Game stats roster card offers (the design's eight swatches), by name. "" = not said.
+JERSEY_COLOURS = ("white", "black", "red", "navy", "gray", "royal", "green", "gold")
+
+
+def check_jersey(colour):
+    colour = str(colour or "").strip().lower()
+    return colour if colour in JERSEY_COLOURS else ""
+
+
 TEAM_INFO_KEYS = ("record", "points_for", "points_against", "coach", "level", "source", "updated")
 
 
@@ -372,7 +382,8 @@ def clean_team(saved):
             "lat": clean_number(saved.get("lat")), "lon": clean_number(saved.get("lon")),
             "links": clean_links(saved.get("links")),
             "info": {key: str(info.get(key) or "")[:200] for key in TEAM_INFO_KEYS},
-            "roster": {str(number): str(name) for number, name in roster.items()}}
+            "roster": {str(number): str(name) for number, name in roster.items()},
+            "jersey": check_jersey(saved.get("jersey")), "our_jersey": check_jersey(saved.get("our_jersey"))}
 
 
 def clean_home(saved):
@@ -456,7 +467,8 @@ def team_or_create(name):
 def update_team(team_id, changes):
     """Change a team: name, short, colour, notes ({number: text}; an empty text removes the note), place, lat, lon,
     links ([{label, url}], the whole list), info ({record, points_for, points_against, coach, level, source}: what the
-    coach typed or pasted about them; "updated" is set to today), roster ({number: name}, the whole list)."""
+    coach typed or pasted about them; "updated" is set to today), roster ({number: name}, the whole list), jersey and
+    our_jersey (their shirts and ours when we play them: one of JERSEY_COLOURS, "" for not said)."""
     data = load_teams()
     if team_id not in data["teams"]:
         raise Problem("There is no team with that id any more. Reload the page.")
@@ -500,6 +512,9 @@ def update_team(team_id, changes):
         row["info"]["updated"] = today().isoformat()
     if "roster" in changes:
         row["roster"] = check_roster({"players": changes["roster"]})["players"]
+    for key in ("jersey", "our_jersey"):
+        if key in changes:
+            row[key] = check_jersey(changes[key])
     save_teams(data)
     return row
 
@@ -550,6 +565,9 @@ def video_of(stem):
     for path in dash_common.video_files():
         if path.stem == stem:
             return dash_common.clip_name(path)
+    marker = dash_common.archived_games().get(str(stem))       # on Google Drive: the name its video had
+    if marker and isinstance(marker.get("video"), str):
+        return marker["video"]
     return None
 
 
@@ -593,6 +611,31 @@ def check_score(value, what):
     if not 0 <= score <= 300:
         raise Problem(f"{what} score has to be between 0 and 300.")
     return score
+
+
+QUARTERS = ("1", "2", "3", "4", "OT", "OT2", "OT3")     # the periods whose points can be typed on Game Stats
+
+
+def check_quarters(value):
+    """The points of each quarter typed on Game Stats: {"us": {"1": 12, ...}, "them": {...}}, each side keeping only the
+    periods with a number (QUARTERS). None when nothing is typed (the quarters then come from the tagged shots)."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, dict):
+        raise Problem("The quarter scores should be sent as us and them.")
+    clean = {}
+    for side, what in (("us", "Our"), ("them", "Their")):
+        given = value.get(side) if isinstance(value.get(side), dict) else {}
+        unknown = [period for period in given if str(period) not in QUARTERS]
+        if unknown:
+            raise Problem(f"There is no period called {unknown[0]}: use Q1 to Q4 and OT.")
+        points = {}
+        for period in QUARTERS:
+            score = check_score(given.get(period), f"{what} {'Q' + period if period.isdigit() else period}")
+            if score is not None:
+                points[period] = score
+        clean[side] = points
+    return clean if clean["us"] or clean["them"] else None
 
 
 def game_info(stem):
@@ -653,6 +696,8 @@ def check_info(stem, changes):
     for key, what in (("score_us", "Our"), ("score_them", "Their")):
         if key in changes:
             clean[key] = check_score(changes[key], what)
+    if "quarters" in changes:
+        clean["quarters"] = check_quarters(changes["quarters"])
     if "processed_on" in changes:
         if changes["processed_on"] not in PROCESSED_ON:
             raise Problem("\"Processed on\" is the laptop or Colab.")
@@ -760,7 +805,7 @@ def duplicate_games():
 # ---------------------------------------------------------------- the schedule (the season's fixtures)
 
 FIXTURE_KINDS = ("", "league", "non-league", "tournament")
-FIXTURE_GAME_KEYS = ("date", "home", "opponent_id", "score_us", "score_them", "squad")     # kept the same in game_info.json
+FIXTURE_GAME_KEYS = ("date", "home", "opponent_id", "score_us", "score_them", "squad", "quarters")     # kept the same in game_info.json
 
 
 def clean_fixture(saved):
@@ -779,7 +824,15 @@ def clean_fixture(saved):
             "stem": str(saved.get("stem") or "") or None,
             "kind": saved.get("kind") if saved.get("kind") in FIXTURE_KINDS else "",
             "squad": saved.get("squad") if saved.get("squad") in ("black", "red") else "",
-            "note": str(saved.get("note") or "")[:120]}
+            "note": str(saved.get("note") or "")[:120], "quarters": quarters_or_none(saved.get("quarters"))}
+
+
+def quarters_or_none(value):
+    """Saved quarter scores read back: as check_quarters gives them, or None when they cannot be read."""
+    try:
+        return check_quarters(value)
+    except Problem:
+        return None
 
 
 def check_time(text):
@@ -815,6 +868,8 @@ def check_fixture_changes(season, fixture, changes):
     for key, what in (("score_us", "Our"), ("score_them", "Their")):
         if key in changes:
             row[key] = check_score(changes[key], what)
+    if "quarters" in changes:
+        row["quarters"] = check_quarters(changes["quarters"])
     if "kind" in changes:
         kind = str(changes["kind"] or "")
         if kind not in FIXTURE_KINDS:
@@ -863,6 +918,8 @@ def push_fixture_into_game(season_id, fixture):
     info = game_info(stem)
     if info["score_us"] is None and info["score_them"] is None:
         changes["score_us"], changes["score_them"] = fixture["score_us"], fixture["score_them"]
+    if not info.get("quarters") and fixture.get("quarters"):
+        changes["quarters"] = fixture["quarters"]
     save_game_info(stem, changes, mirror=False)
 
 
@@ -877,7 +934,7 @@ def mirror_game_into_fixture(stem, info):
                 row["stem"] = None                          # the game moved to another season: the fixture lets go
             else:
                 for key in FIXTURE_GAME_KEYS:
-                    if key in info and (info[key] is not None or key in ("score_us", "score_them")):
+                    if key in info and (info[key] is not None or key in ("score_us", "score_them", "quarters")):
                         row[key] = info[key]
             save_seasons(data)
             return
@@ -1240,7 +1297,7 @@ def game_row(game):
            "season_id": game["season_id"], "opponent": info["opponent"], "opponent_id": info["opponent_id"],
            "home": info["home"], "status": game["status"], "running": game["running"], "seconds": game["seconds"],
            "shots": game["shots"], "stand_in_court": game["stand_in_court"], "processed_on": info["processed_on"],
-           "roster_changed": game["roster_changed"],
+           "roster_changed": game["roster_changed"], "archived": game.get("archived"),
            "score_us": info["score_us"], "score_them": info["score_them"], "tagged_us": tagged_us, "tagged_them": tagged_them,
            "points_us": info["score_us"] if typed else (tagged_us if mine or theirs else None),
            "points_them": info["score_them"] if typed else (tagged_them if mine or theirs else None),
@@ -1398,7 +1455,8 @@ def season_summary(season_id, leave_out=()):
      "shots": {"count", "marks" (folded, for the season shot map), "court", "shares": area_shares},
      "players": season_players (the Players page), "leaders": leaders_of,
      "provisional": True when any game's court was marked with stand-in clicks,
-     "drafts": stems left out because their AI Review still has open flags (ai_review.py)}
+     "drafts": stems left out because their AI Review still has open flags (ai_review.py) and their final stats
+               are not locked (final_review.py)}
 
     leave_out: stems of games not to count at all (Stats > Season totals leaves out the games with early stats).
     """
@@ -1413,9 +1471,11 @@ def season_summary(season_id, leave_out=()):
         names = season["roster"]["players"]
     rows = [game_row(game) for game in games_in(season_id=season_id) if game["name"] not in leave_out]
     # The gate: a game whose AI Review still has open flags is a draft. Its shots and players are not counted until
-    # every flag is resolved (its typed final score still counts in the record).
+    # every flag is resolved (its typed final score still counts in the record), or until the coach locks its final
+    # stats on Final Review (final_review.py): a locked game always counts.
     import ai_review                              # here, not at the top: ai_review reads this module
-    drafts = ai_review.drafts([row["stem"] for row in rows])
+    import final_review
+    drafts = [stem for stem in ai_review.drafts([row["stem"] for row in rows]) if not final_review.locked(stem)]
     rows = [row for row in rows if row["stem"] not in drafts]
     schedule = schedule_rows(season_id)          # the fixtures, with the videos' rows where linked
     if leave_out:

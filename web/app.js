@@ -349,43 +349,56 @@ function showSideRecord(id) {
 
 /* ---- the brand block, shared by the top bar and the sidebar ---- */
 
-// The emblem is web/img/emblem.png, served at /img/emblem.png and never tracked by git (pictures stay out of the
-// repo). When it is missing the picture hides itself and the words stand alone.
+// The emblem is the school picture dropped on Settings > School (GET /api/branding's logo_url), else web/img/emblem.png
+// (served at /img/emblem.png); neither is tracked by git (pictures stay out of the repo). When there is none the
+// picture hides itself and the words stand alone.
 const TEAM_WORDS = 'Our team';
 
 function brandBlock() {
-  const emblem = el('img', { class: 'brand-emblem', src: '/img/emblem.png', alt: '' });
-  emblem.addEventListener('error', function () { emblem.remove(); });
+  const emblem = el('img', { class: 'brand-emblem', alt: '', hidden: true });
+  emblem.addEventListener('load', function () { emblem.hidden = false; });
+  emblem.addEventListener('error', function () {
+    if (emblem.dataset.tried) { emblem.remove(); return; }
+    emblem.dataset.tried = '1';
+    emblem.src = '/img/emblem.png';
+  });
   const area = el('span', { class: 'brand-area' }, TEAM_WORDS);
   const words = el('span', { class: 'brand-words' }, [el('span', { class: 'brand-name' }, 'HOOPS TRACKER'), area]);
   if (!STATIC) {
     api('/api/branding').then(function (info) {
       const said = [info.school_name, info.mascot].filter(Boolean).join(' ');
       if (said) area.textContent = said;
-    }).catch(function () {});
-  }
+      if (info.logo_url) emblem.src = info.logo_url;
+      else { emblem.dataset.tried = '1'; emblem.src = '/img/emblem.png'; }
+    }).catch(function () { emblem.dataset.tried = '1'; emblem.src = '/img/emblem.png'; });
+  } else emblem.src = '/img/emblem.png';
   return el('a', { class: 'brand', href: 'home.html' }, [emblem, words]);
 }
 
-/* ---- the one nav: Home (with the six game steps under it), Games, Training, Settings ---- */
+/* ---- the one menu: Home (with the season's schedule under it), Game Library, Model Training (SCS Training and
+   Training Film under it), Settings at the foot ---- */
 
-// [id, words, page, icon]. Home is the season: the roster and the season's stats. Games is the schedule of every game.
-// Stats left the menu: a game's stats are its Game Stats tab, the season's are on Home.
-const SIDEBAR_TABS = [['home', 'Home', 'home.html', 'home'],
-                      ['games', 'Games', 'games.html', 'bars'], ['training', 'Training', 'improve.html', 'check-square']];
-// The six steps of a game, listed under Home. Each opens the workflow page: the games waiting at that step.
+// [id, words, page]. Home is the season: its numbers, the roster and the schedule; the game screens light Home too.
+const SIDEBAR_TABS = [['home', 'Home', 'home.html'], ['library', 'Game Library', 'games.html'],
+                      ['training', 'Model Training', 'improve.html']];
+// Under Model Training: the two kinds of video the detector learns from.
+const TRAINING_SUBS = [['scs', 'SCS Training', 'scs.html'], ['random', 'Training Film', 'random.html']];
+// The six steps of a game (the workflow page and the Pipeline tab name them).
 const GAME_STEPS = ['Downloads', 'Mark the court', 'Colab processing', 'Check detections', 'Reviewed', 'Stats'];
-// Which tab a screen lights: the option screens of Training, the game screens, the season screens, the old names.
-const SIDEBAR_ALIASES = { dashboard: 'home', process: 'games', improve: 'training', overview: 'training', upload: 'training',
-                          annotate: 'training', dataset: 'training', train: 'training', models: 'training', versions: 'training',
-                          camera: 'games', game: 'games', stats: 'games', tag: 'games', review: 'games', report: 'games',
-                          workflow: 'home', seasons: 'home', season: 'home', teams: 'home', team: 'home', players: 'home',
-                          player: 'home', squad: 'home', '': 'settings' };
-// Screens that keep the slim top bar instead of the sidebar: the Tag screen needs the whole width for its frame.
-const KEEP_TOP_BAR = /(^|\/)tag\.html$/;
+// Which menu item a screen lights: the game screens light Home (and their game in the Schedule list), the option
+// screens of Training light Model Training, the old names follow.
+const SIDEBAR_ALIASES = { dashboard: 'home', games: 'library', process: 'library', improve: 'training', overview: 'training',
+                          upload: 'training', annotate: 'training', dataset: 'training', train: 'training', models: 'training',
+                          versions: 'training', camera: 'home', game: 'home', stats: 'home', tag: 'home', review: 'home',
+                          final: 'home', report: 'home', workflow: 'home', seasons: 'home', season: 'home', teams: 'home',
+                          team: 'home', players: 'home', player: 'home', squad: 'home', '': 'settings' };
+// The screens about one game: their game is lit in the menu's Schedule list.
+const GAME_SCREENS = ['camera', 'game', 'stats', 'footage', 'tag', 'review', 'final', 'report'];
+// No screen keeps the old top bar any more: the Tags screen has the menu too (it can be folded away for width).
+const KEEP_TOP_BAR = /^$/;
 
-// The top bar's links (the Tag screen and the read-only copy): the same places as the sidebar.
-const NAV_LINKS = SIDEBAR_TABS.map(function (tab) { return [tab[0], tab[1], tab[2]]; }).concat([['settings', 'Settings', 'settings.html']]);
+// The top bar's links (the read-only copy): the same places as the menu.
+const NAV_LINKS = SIDEBAR_TABS.concat([['settings', 'Settings', 'settings.html']]);
 
 function staticTrim() {
   // The read-only copy: buttons, forms, edit links and links to screens that are not in the copy go.
@@ -446,20 +459,32 @@ function renderHeader(active, options) {
   renderSidebar(active);
 }
 
-/* ---- the five tabs of one game, the same bar on each of its screens ---- */
+/* ---- the six tabs of one game, the same bar on each of its screens ---- */
 
-// [id, words, page]. Game Stats is first: the score sits in the middle of it by default.
-const GAME_TABS = [['stats', 'Game Stats', 'stats.html'], ['pipeline', 'Pipeline', 'game.html'], ['review', 'Shot Review', 'camera.html'],
-                   ['tags', 'Tags', 'tag.html'], ['ai', 'AI Review', 'review.html']];
+// [id, words, page]. Game Footage (watch the whole game and mark it from the keyboard) follows Pipeline. Game Stats is first: the score sits in the middle of it by default. Final Review is the last
+// step: the coach's decisions matched against the AI's, then the stats are locked.
+const GAME_TABS = [['stats', 'Game stats', 'stats.html'], ['pipeline', 'Pipeline', 'game.html'], ['footage', 'Game footage', 'footage.html'],
+                   ['review', 'Shot review', 'camera.html'],
+                   ['tags', 'Tags', 'tag.html'], ['ai', 'AI review', 'review.html'], ['final', 'Final review', 'final.html']];
 
-// Fill <nav id="game-tabs"> (or the holder given) with the five tabs of this game, `active` lit. AI Review carries
+// The on/off switch for a temporary hold: the tabs named here are greyed out with a "paused while training" note,
+// and opening one of their pages goes to Pipeline instead. Empty the list ([]) to turn them all back on.
+const PAUSED_GAME_TABS = ['review', 'tags', 'ai', 'final'];
+const PAUSED_WORDS = 'Paused while training';
+
+// Fill <nav id="game-tabs"> (or the holder given) with the six tabs of this game, `active` lit. AI Review carries
 // the number of flags still open, read from GET /api/ai-review/<stem> (nothing shows when that cannot be read).
 function fillGameTabs(stem, active, holder) {
   holder = holder || document.getElementById('game-tabs');
   if (!holder) return;
+  if (PAUSED_GAME_TABS.indexOf(active) >= 0 && stem) { location.replace(withParams('game.html', { game: stem })); return; }
   const badge = el('span', { class: 'tab-badge', hidden: true });
   holder.classList.add('game-tabs');
   holder.replaceChildren.apply(holder, GAME_TABS.map(function (tab) {
+    if (PAUSED_GAME_TABS.indexOf(tab[0]) >= 0) {
+      return el('span', { class: 'paused', id: 'gtab-' + tab[0], title: PAUSED_WORDS, 'aria-disabled': 'true' },
+                [tab[1], el('small', { class: 'tab-paused-note' }, 'paused')]);
+    }
     return el('a', { href: withParams(tab[2], { game: stem }), class: tab[0] === active ? 'on' : null, 'aria-current': tab[0] === active ? 'page' : null,
                      id: 'gtab-' + tab[0] }, [tab[1], tab[0] === 'ai' ? badge : null]);
   }));
@@ -470,54 +495,94 @@ function fillGameTabs(stem, active, holder) {
   }
 }
 
-// The six game steps under Home:"1 Downloads" ... "6 Stats", each opening workflow.html?step=N (the games waiting
-// at that step). On the workflow page the shown step is lit.
-function gameStepLinks(active) {
-  const lit = active === 'workflow' ? Number(urlParam('step')) || 1 : 0;
-  return el('div', { class: 'side-steps', 'aria-label': 'Game workflow' }, [el('div', { class: 'side-steps-title' }, 'Game workflow')].concat(
-    GAME_STEPS.map(function (words, index) {
-      const number = index + 1;
-      return el('a', { href: 'workflow.html?step=' + number, class: 'side-step' + (number === lit ? ' active' : '') },
-                [el('span', { class: 'side-step-no' }, String(number)), words]);
-    })));
+// The house drawn beside Home in the menu.
+function houseIcon() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', 18); svg.setAttribute('height', 18); svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linejoin', 'round'); svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path>';
+  return svg;
 }
 
-// Fill <aside id="side-bar">: the emblem and the names, the tabs, then Settings at the foot with
-// the "Add a game manually" fallback and the season line. `active` marks the tab (an alias is fine: 'annotate'
-// lights Training, 'seasons' lights Stats).
+// The menu folds to a 64px strip (only the fold button shows) and stays folded on every page, remembered between visits.
+function menuFolded() { return remembered('menu-folded') === '1'; }
+function foldMenu(aside, folded) {
+  remember('menu-folded', folded ? '1' : '0');
+  aside.classList.toggle('folded', folded);
+  const button = aside.querySelector('.side-fold');
+  if (button) { button.title = folded ? 'Show side panel' : 'Hide side panel'; button.setAttribute('aria-expanded', String(!folded)); }
+}
+
+// The Schedule list under Home: every game of the chosen season ("Nov 10  vs Team A"), each opening its Game Stats
+// tab (a game always opens there, video or not); the game the page is about is lit. Read from GET /api/pipeline/side (cheap: no Drive), which also gives the record.
+function fillSideSchedule(list, season, openStem) {
+  if (STATIC) return;
+  api('/api/pipeline/side' + (season ? '?season=' + encodeURIComponent(season) : '')).then(function (info) {
+    const games = info.games || [];
+    list.replaceChildren.apply(list, games.length ? games.map(function (game) {
+      const on = game.stem === openStem;
+      return el('a', { class: 'side-game' + (on ? ' active' : ''), href: withParams('stats.html', { game: game.stem }),
+                       title: game.title + ' · ' + fmtDate(game.date), 'aria-current': on ? 'page' : null },
+                [el('span', { class: 'side-game-date' }, game.date_words), el('span', { class: 'side-game-name' }, game.title)]);
+    }) : [el('span', { class: 'side-game-none' }, 'No games in this season yet')]);
+  }).catch(function () { list.replaceChildren(el('span', { class: 'side-game-none' }, 'The schedule could not be read')); });
+}
+
+// Fill <aside id="side-bar"> as the design draws it: the emblem with the names and the fold button, the season
+// picker, Home with the Schedule under it, Game Library, Model Training with SCS Training and Training Film under it,
+// and Settings at the foot. `active` names the screen (an alias is fine: 'annotate' lights Model Training).
 function renderSidebar(active) {
   const aside = document.getElementById('side-bar');
   if (!aside) return;
   const current = SIDEBAR_ALIASES[active] || active;
-  const tabs = [];
-  SIDEBAR_TABS.forEach(function (link) {
-    // Games carries a NEW badge until the coach has opened it once (it is new in this menu).
-    const fresh = link[0] === 'games' && !remembered('seen-games') && active !== 'games'
-      ? el('span', { class: 'side-new' }, 'NEW') : null;
-    tabs.push(el('a', { href: link[2], class: 'step-link' + (link[0] === current ? ' active' : '') },
-                 [link[3] ? icon(link[3], 18) : null, link[1], fresh]));
-    if (link[0] === 'home') tabs.push(gameStepLinks(active));
-  });
-  if (active === 'games') remember('seen-games', '1');
-  // On an option screen of Training, a small line says where it belongs.
-  const back = current === 'training' && active !== 'improve'
-    ? el('div', { class: 'side-sub' }, [el('a', { href: 'improve.html', class: 'step-link sub' }, '← back to the six steps')]) : null;
-  const season = el('div', { class: 'side-season', id: 'side-season' }, '');
-  // The season picker under the emblem: Home, Games and Stats show the season chosen here (remembered).
+  const openStem = GAME_SCREENS.indexOf(active) >= 0 ? (urlParam('game') || urlParam('name') || '') : '';
+  const fold = el('button', { class: 'side-fold', type: 'button', 'aria-label': 'Fold the menu' }, el('span', { class: 'side-fold-mark' }, el('span')));
+  fold.addEventListener('click', function () { foldMenu(aside, !aside.classList.contains('folded')); });
+  const top = el('div', { class: 'side-top' }, [brandBlock(), fold]);
+
   const picker = el('div', { class: 'side-season-pick', id: 'side-season-pick' });
+  const schedule = el('div', { class: 'side-schedule-list', id: 'side-schedule' });
+  const scheduleOpen = remembered('menu-schedule') !== '0';
+  const scheduleHead = el('a', { class: 'side-schedule-head', href: 'home.html#schedule' },
+                          [el('span', { class: 'side-caret' }, scheduleOpen ? '▼' : '▶'), 'Schedule']);
+  scheduleHead.querySelector('.side-caret').addEventListener('click', function (event) {
+    event.preventDefault();
+    const open = schedule.hidden;
+    schedule.hidden = !open;
+    this.textContent = open ? '▼' : '▶';
+    remember('menu-schedule', open ? '1' : '0');
+  });
+  schedule.hidden = !scheduleOpen;
   if (!STATIC) {
     Promise.all([seasonChoices(), pickedSeason(true)]).then(function (got) {
-      picker.replaceChildren(el('label', { class: 'side-sub-title', for: 'side-season-select' }, 'Season'),
+      picker.replaceChildren(el('label', { class: 'side-label', for: 'side-season-select' }, 'Season'),
                              seasonSelect(got[0], got[1], { id: 'side-season-select' }));
-      setTimeout(function () { showSideRecord(got[1]); }, 0);
-    }).catch(function () { setTimeout(function () { showSideRecord(null); }, 0); });
+      fillSideSchedule(schedule, got[1] === ALL_VIDEOS ? null : got[1], openStem);
+    }).catch(function () { fillSideSchedule(schedule, null, openStem); });
+    onSeasonPicked(function (id) { fillSideSchedule(schedule, id === ALL_VIDEOS ? null : id, openStem); });
   }
-  const foot = el('div', { class: 'side-foot' }, [
-    el('div', { class: 'side-sub-title' }, 'Settings'),
-    el('a', { class: 'side-card', href: 'settings.html#add-game' }, [el('b', {}, 'Add a game manually'), el('span', {}, 'Fallback if it isn\'t picked up automatically')]),
-    el('a', { href: 'settings.html', class: 'step-link' + (current === 'settings' ? ' active' : '') }, [icon('gear', 18), 'Settings']),
-    season]);
-  aside.replaceChildren(...[brandBlock(), picker].concat(tabs, [back, el('div', { class: 'grow' }), foot]).filter(Boolean));
+
+  function item(link, extra) {
+    return el('a', { href: link[2], class: 'side-item' + (extra ? ' ' + extra : '') + (link[0] === current ? ' active' : ''),
+                     'aria-current': link[0] === current ? 'page' : null }, [link[0] === 'home' ? houseIcon() : null, link[1]]);
+  }
+  const subs = el('div', { class: 'side-tree' }, TRAINING_SUBS.map(function (link) {
+    return el('a', { href: link[2], class: 'side-sub-item' + (link[0] === active ? ' active' : ''),
+                     'aria-current': link[0] === active ? 'page' : null }, link[1]);
+  }));
+  const body = el('div', { class: 'side-body' }, [
+    picker,
+    item(SIDEBAR_TABS[0], 'side-home'),
+    el('div', { class: 'side-tree' }, [scheduleHead, schedule]),
+    item(SIDEBAR_TABS[1]),
+    item(SIDEBAR_TABS[2]),
+    subs,
+    el('div', { class: 'side-foot' }, [item(['settings', 'Settings', 'settings.html'])]),
+  ]);
+  aside.replaceChildren(top, body);
+  aside.classList.toggle('folded', menuFolded());
+  fold.title = menuFolded() ? 'Show side panel' : 'Hide side panel';
 }
 
 /* ---- the court drawings: one half court as the shooter sees it, hoop at the top ---- */

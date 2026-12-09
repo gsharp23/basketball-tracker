@@ -100,6 +100,11 @@ def parse_args():
                         help="stop by itself after this long with nothing to do (default 15; 0 = keep waiting)")
     parser.add_argument("--no-videos", action="store_true",
                         help="leave the videos (tracked.mp4, tactical.mp4) out of the outbox; they are big")
+    parser.add_argument("--need-gpu", action="store_true",
+                        help="stop at once when this machine has no graphics card (the notebook passes this: a game "
+                             "on Colab's CPU takes days and uses compute units all the while)")
+    parser.add_argument("--no-topdown-video", action="store_true",
+                        help="do not make the top-down video (tactical.mp4); the positions and stats are made all the same")
     return parser.parse_args()
 
 
@@ -552,9 +557,28 @@ def drives_of(top):
     return [Drive(top)] + [Drive(folder, top=top) for folder in drive_layout.season_dirs(top)]
 
 
-def run(drive_root, once=False, poll_seconds=60, no_videos=False, idle_minutes=15):
+NO_GPU = ("This machine has no graphics card, so nothing was started: a game on the CPU takes days.\n"
+          "In Colab: Runtime > Change runtime type, pick a GPU (try them in this order: {order}) and Run all again.\n"
+          "If Colab says a card is not available, pick the next one in that order, or try again a little later.")
+
+
+def machine_words():
+    """What this machine is, for the log: the graphics card (and which to pick next time) and the CPU cores."""
+    card = config.gpu_advice() or "No graphics card: everything runs on the CPU."
+    return f"{card} CPU cores: {config.cpu_count()}."
+
+
+def run(drive_root, once=False, poll_seconds=60, no_videos=False, idle_minutes=15, need_gpu=False, topdown_video=True):
     drive = Drive(drive_root)
     drive.make_folders()
+    drive.log(machine_words())
+    if need_gpu and config.device() == "cpu":
+        drive.log(NO_GPU.format(order=", ".join(config.GPU_ORDER)))
+        return 2
+    if not topdown_video:
+        # Here too, not only for main.py: this program asks main.stage_status which stages are done.
+        os.environ["HOOPS_SKIP_TOPDOWN_VIDEO"] = "1"
+        drive.log("The top-down video (tactical.mp4) is left out of this run, as asked.")
     drive_layout.mark_layout(drive.root, "process")   # tells the dashboard it may send games into the season folders
     # (Which device the models run on is printed by main.py when the detection starts.)
     drive.log(f"Worker started. Drive folder: {drive.root}")
@@ -591,6 +615,7 @@ def run(drive_root, once=False, poll_seconds=60, no_videos=False, idle_minutes=1
 if __name__ == "__main__":
     args = parse_args()
     try:
-        run(args.drive_root, args.once, args.poll_seconds, args.no_videos, args.idle_minutes)
+        sys.exit(run(args.drive_root, args.once, args.poll_seconds, args.no_videos, args.idle_minutes,
+                     need_gpu=args.need_gpu, topdown_video=not args.no_topdown_video))
     except KeyboardInterrupt:
         print("\nWorker stopped. Start it again and it carries on with whatever was not finished.")

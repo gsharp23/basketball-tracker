@@ -38,7 +38,7 @@ def test_every_game_page_has_the_five_tabs_with_its_own_lit(page, script, tab):
 
 def test_the_ai_review_tab_carries_the_number_of_open_flags():
     app = read("app.js")
-    body = app[app.index("function fillGameTabs("):app.index("function gameStepLinks(")]
+    body = app[app.index("function fillGameTabs("):app.index("function houseIcon(")]
     assert "'/api/ai-review/' + encodeURIComponent(stem) + '?count=1'" in body and "reply.open" in body
 
 
@@ -46,12 +46,15 @@ def test_no_page_says_capture_or_tag_shots_and_plays_any_more():
     for path in WEB.glob("*.html"):
         text = path.read_text(encoding="utf-8")
         assert ">Capture<" not in text and "<title>Tag shots and plays" not in text, path.name
-    assert "<title>Tags · Hoops Tracker</title>" in read("tag.html") and '<h1 class="title">Tags</h1>' in read("tag.html")
+    assert "<title>Tags · Hoops Tracker</title>" in read("tag.html") and '<h1 class="gm-title">Tags</h1>' in read("tag.html")
     assert "<title>Shot Review" in read("camera.html")
 
 
-def test_a_finished_game_opens_on_game_stats_from_the_schedule():
-    assert "(game.done ? 'stats.html' : 'game.html') + '?game='" in read("sched.js")
+def test_every_game_opens_on_game_stats_from_the_schedule_and_the_menu():
+    # Guy: a game always starts on Game Stats, not Pipeline (finished or not, video or not).
+    assert "href: 'stats.html?game=' + encodeURIComponent(stem)" in read("sched.js")
+    assert "withParams('stats.html', { game: stem })" in read("home.js")
+    assert "href: withParams('stats.html', { game: game.stem })" in read("app.js")
 
 
 # ---------------------------------------------------------------- AI Review: compare, mark, correct
@@ -182,7 +185,7 @@ def test_possessions_are_started_from_who_held_the_ball():
 
 def test_the_tags_page_has_the_dots_the_scrub_bar_and_the_suggested_possessions():
     html, js = read("tag.html"), read("tag.js")
-    assert 'class="page page-full"' in html
+    assert 'class="train-main gm-main tg-main"' in html and '<link rel="stylesheet" href="tag.css">' in html     # the design's Tags (01d)
     assert html.index('id="scrub"') < html.index('id="undecided"') < html.index('id="u-line"')   # the scrub bar stays
     assert 'id="auto-wrap"' in html and 'id="auto-list"' in html and "corrections only" in html
     assert "base() + '/possessions/suggested'" in js and "'Use'" in js and "'Skip'" in js

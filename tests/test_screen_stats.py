@@ -1,8 +1,9 @@
 """Game Stats, the first tab of a game (web/stats.html, web/stats.js): one page, two views.
 
-The page head: the title, the five game tabs, and the switch Box score · Shot chart, which swaps only the centre.
-Box score puts the score first, the roster numbers on the left (click one to see that player's shots) and the box
-score and play-by-play in the centre; Shot chart has five shooting tiles, the filters as pills, the court and the clip
+The page head as the design draws it: back link, title, one line, the six game tabs; under it the game picker and
+the switch Box score · Shot chart, which swaps only the centre. Box score is the design's: the points per quarter,
+both teams' box scores (click a player to see their shots) and the opponent's roster & colours, then the
+play-by-play (tests/test_game_stats_design.py has the rest); Shot chart has five shooting tiles, the filters as pills, the court and the clip
 panel with its playlist. A draft banner shows while AI Review flags are open. The view is kept in the address
 (stats.html?game=<stem>&view=shots). Text and markup only: no browser.
 """
@@ -21,9 +22,10 @@ def ids(text):
 
 def test_the_page_head_has_the_game_tabs_and_the_box_or_chart_switch():
     head = HTML.split('id="st-head"', 1)[1].split('id="st-sub"', 1)[0]
-    assert '<h1 class="title st-h1">Game Stats</h1>' in head
+    assert '<h1 class="gm-title">Game stats</h1>' in head
     assert 'id="game-tabs"' in head and "fillGameTabs(stem, 'stats')" in JS
-    tabs = head.split('class="view-tabs" id="view-tabs"', 1)[1].split("</nav>", 1)[0]
+    sub = HTML.split('id="st-sub"', 1)[1].split('id="st-draft"', 1)[0]
+    tabs = sub.split('id="view-tabs"', 1)[1].split("</nav>", 1)[0]
     assert re.findall(r">([^<>]+)</(?:button|a)>", tabs) == ["Box score", "Shot chart"]
     assert 'data-view="box"' in tabs and 'data-view="shots"' in tabs
     assert 'id="f-scope"' not in HTML and "tab-camera" not in HTML       # the scope pills and the Camera tab are cut
@@ -31,7 +33,8 @@ def test_the_page_head_has_the_game_tabs_and_the_box_or_chart_switch():
 
 def test_the_picker_the_notices_and_the_draft_banner():
     sub = HTML.split('id="st-sub"', 1)[1].split('id="st-early"', 1)[0]
-    assert 'id="game-pick"' in sub and 'id="st-line"' in sub and 'id="st-score"' in sub
+    assert 'id="game-pick"' in sub and 'id="st-score"' in sub
+    assert 'id="st-line"' in HTML.split('id="st-head"', 1)[1].split('id="st-sub"', 1)[0]      # the line under the title
     assert '<div class="callout" id="st-early" hidden>' in HTML          # the amber Early stats notice
     assert 'id="st-empty"' in HTML and 'id="st-empty-text"' in HTML and 'id="st-season"' in HTML
     # the gate: open AI Review flags make the numbers a draft, with a link to resolve them
@@ -40,12 +43,10 @@ def test_the_picker_the_notices_and_the_draft_banner():
 
 
 def test_both_views_are_in_the_page_and_the_view_is_kept_in_the_address():
-    # Box score: the score first, the roster numbers on the left, the box scores and the play-by-play in the centre.
+    # Box score: the quarters first, the two teams' box scores, the opponent's roster card, the play-by-play.
     box = HTML.split('id="gs-box"', 1)[1]
-    assert box.index('id="roster-card"') < box.index('id="gs-center"') < box.index('id="gs-big"') < box.index('id="st-tables"') < box.index('id="st-pbp"')
-    for ident in ("roster-team", "roster", "tabs", "tab-box", "tab-opp", "st-behind"):
-        assert ident in ids(HTML), ident
-    assert "showPlayerShots(p.number)" in JS                              # a roster number opens that player's shots
+    assert box.index('id="gs-quarters"') < box.index('id="gs-us"') < box.index('id="gs-them"') < box.index('id="opp-card"') < box.index('id="st-pbp"')
+    assert "showPlayerShots(p.number)" in JS                              # a player's line opens that player's shots
     # Shot chart: the tiles, the filters, the court and the clip panel.
     for ident in ("st-main", "court-card", "court", "st-tiles", "st-filters", "clip-panel", "panel-video", "clip-head", "clip-fix",
                   "clip-open", "pl-title", "playlist", "pl-prev", "pl-next", "pl-count"):
@@ -78,7 +79,7 @@ def test_the_filters_are_rows_of_pills_and_none_was_lost():
         assert re.findall(r'data-v="([^"]*)"', group) == values, ident
     assert 'id="f-game"' in filters and 'id="f-player"' in filters
     assert "byId('g-game').hidden = !season" in JS                    # a pill per game only in the season scope
-    for ident in ("f-view", "f-game", "f-team", "f-type", "f-half", "f-result", "f-player", "roster-team"):
+    for ident in ("f-view", "f-game", "f-team", "f-type", "f-half", "f-result", "f-player"):
         assert "'" + ident + "':" in JS, ident
 
 
@@ -108,15 +109,15 @@ def test_the_score_is_only_what_the_reply_gives():
     assert "score.typed_us" in head and "score.typed_them" in head and "'Final score'" in head
     assert "'Tagged points so far'" in head and "'No score yet'" in head
     assert "known(value) ? String(value) : NONE" in head
-    assert "'tagged pt'" in JS                                        # the box score tabs say their points are tagged ones
+    assert "From the tagged shots: no final score has been typed in yet." in JS     # the quarters say where they come from
 
 
 def test_the_box_score_has_only_the_columns_the_reply_has():
-    table = JS.split("function boxTable(box)", 1)[1].split("\n}\n", 1)[0]
-    assert "['Player', 'PTS', 'FG', 'FG%', '3P', '3P%', 'FT', 'FT%'].concat(tracked ? ['AST', 'TO', 'STL'] : [])" in table
+    table = JS.split("function boxCard(side)", 1)[1].split("\n}\n", 1)[0]
+    assert "['#', 'Player', 'PTS', 'FG', '3P', 'FT']" in table
     for missing in ("'MIN'", "'REB'", "'BLK'", "'PF'"):
         assert missing not in JS, missing
-    assert "st.data.box.us" in JS and "st.data.box.them" in JS and "st.data.play_by_play" in JS
+    assert "st.data.box[side]" in JS and "boxCard('us')" in JS and "boxCard('them')" in JS and "st.data.play_by_play" in JS
 
 
 def test_the_ids_the_script_asks_for_are_in_the_page():

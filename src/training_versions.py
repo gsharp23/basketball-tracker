@@ -56,6 +56,7 @@ from datetime import datetime
 from pathlib import Path
 
 import config
+import locks
 
 CLASSES = ["Ball", "Referee", "Player", "Hoop"]
 
@@ -580,6 +581,14 @@ def lock_reason(season, checked):
     return None
 
 
+def chosen_games(entries, test_set, project):
+    """The entries of the games the coach chose on the SCS Training and Random Games screens, with the training mix
+    (training_plan.py). The locked test pictures and the game kept for testing always stay. Unchanged when nothing
+    was left out."""
+    import training_plan
+    return training_plan.keep_for_build(entries, test_set, project["test_game"])
+
+
 def version_label(info):
     """"v4 · 2026-27 · 148 pictures" (an old version with no "season" was built from every season)."""
     pictures = (info.get("counts") or {}).get("pictures", info.get("pictures"))
@@ -596,10 +605,10 @@ def plan_version(augmentations=None, season=ALL):
     project = load_project()
     season = pick_season(season)
     every_checked = checked_entries(load_labels())
-    checked = in_season(every_checked, season)
     # Before the first build there is no test set yet: show the one the build would lock (nothing is written here).
     # The test set is one for the whole project (all seasons), so scores of every version compare.
     test_set = grown_test_set(every_checked, season, project)
+    checked = chosen_games(in_season(every_checked, season), test_set, project)
     parts, split = split_entries(checked, project["test_game"], test_set)
     wanted = set(augmentations if augmentations is not None else default_augmentations())
     chosen = [item["key"] for item in VARIATIONS if item["key"] in wanted]       # in the checklist's order
@@ -644,10 +653,10 @@ def build_version(augmentations=None, season=ALL):
     every_checked = checked_entries(load_labels())
     project = load_project()
     classes = project["classes"]
-    checked = in_season(every_checked, plan["season"])
     # The test set this build needs (the locked one, grown where it is short). It is written only once the split
     # is known to work: a build that fails must not leave a test set behind.
     test_set = grown_test_set(every_checked, plan["season"], project)
+    checked = chosen_games(in_season(every_checked, plan["season"]), test_set, project)
     parts, split = split_entries(checked, project["test_game"], test_set)
     empty = [name for name in ("train", "val", "test") if not parts[name]]
     if empty:
@@ -751,22 +760,20 @@ def try_model(video, model_name, frames=TRY_FRAMES):
     reads ("  frame 10 of 60 | about 20 sec left"). Writes "speed_fps" and "tried_on" into models/<name>.json
     (the card the notebook wrote, or a new one) and returns the card.
     """
-    import fcntl
     import cv2
     path = models_dir() / model_name
     if "/" in model_name or not path.is_file():
         sys.exit(f"There is no model file called {model_name} in the models folder.")
     source = config.require_video(video)
     print("Waiting for the laptop to be free (one model at a time)...", flush=True)
-    lock = open("/tmp/hoops-heavy.lock", "w")
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    lock = locks.acquire(locks.HEAVY_LOCK)       # noqa: F841  kept until this program ends: one model at a time
     import detect_track
     from ultralytics import YOLO
     size = detect_track.picture_size_of(path)
     print(f"Loading {model_name} (pictures {size} wide, like the pipeline would run it)...", flush=True)
     model = YOLO(str(path))
     numbers = detect_track.class_numbers(model.names)
-    cap = cv2.VideoCapture(str(source))
+    cap = cv2.VideoCapture(str(source), cv2.CAP_FFMPEG)
     ok, frame = cap.read()
     if not ok:
         sys.exit(f"The clip {video} cannot be read.")

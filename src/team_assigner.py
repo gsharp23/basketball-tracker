@@ -120,7 +120,7 @@ def read_patches(video, by_frame, sheet_ids):
     Returns a list of (player ID, patch) and, for the check-by-eye picture,
     {player ID: [small upper-body pictures]} for the IDs in sheet_ids.
     """
-    cap = cv2.VideoCapture(str(config.video_path(video)))
+    cap = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     patches = []
     sheet_crops = {}
     last_frame = max(by_frame)

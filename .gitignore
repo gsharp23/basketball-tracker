@@ -29,3 +29,6 @@ models
 outputs
 crops
 data
+# Windows: the plain data root and the file that names where the data is (both hold private material or local paths)
+data-root/
+folders.json

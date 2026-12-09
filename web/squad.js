@@ -29,7 +29,7 @@ function showSchedule(summary) {
     const extra = [];
     if (row.kind === 'tournament') extra.push(el('span', { class: 'chip chip-grey chip-sm' }, 'Tournament'));
     if (!row.squad) extra.push(el('span', { class: 'small muted' }, ' (squad not set)'));
-    const link = row.stem && row.status === 'finished' ? el('a', { href: withParams('game.html', { game: row.stem }) }, 'Open stats') : el('span', { class: 'muted small' }, row.stem ? 'video not processed' : '');
+    const link = row.stem && row.status === 'finished' ? el('a', { href: withParams('stats.html', { game: row.stem }) }, 'Open stats') : el('span', { class: 'muted small' }, row.stem ? 'video not processed' : '');
     return el('tr', { title: row.note || null }, [
       el('td', {}, [fmtDate(row.date), el('span', { class: 'small muted' }, ' ' + fmtTime(row.time))]),
       el('td', { class: 'strong' }, [opponent].concat(extra)),

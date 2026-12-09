@@ -46,8 +46,12 @@ def shot_suggestions(stem):
     """The ball track's shot proposals for one game, as suggestions."""
     found = read(config.DATA_DIR / stem / "shot_proposals.json", {})
     fps = found.get("fps") or 30
+    import tag_learning
+    cut = tag_learning.min_confidence()      # learned from the coach's marks (Model Training > Learn from your marks)
     listed = []
     for proposal in found.get("proposals") or []:
+        if cut is not None and float(proposal.get("confidence") or 0) < cut:
+            continue
         made = proposal.get("made")
         result = "made" if made is True else ("missed" if made is False else "made or missed not sure")
         if made is not None and proposal.get("called_by"):

@@ -49,6 +49,7 @@ import cv2
 import numpy as np
 
 import config
+import locks
 import court_mapper
 import main         # for its own "is this stage done" checks; importing it runs nothing
 
@@ -370,7 +371,9 @@ def video_seconds(path):
         saved = read_json(DASH_DIR / "video_lengths.json", {})
         _lengths = saved if isinstance(saved, dict) else {}
     if key not in _lengths:
-        video = cv2.VideoCapture(str(path))
+        # FFMPEG only, here and wherever a video is opened: a video Windows cannot open yet (still being copied)
+        # would otherwise be tried as a picture too, and OpenCV prints an imread warning on every refresh.
+        video = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
         fps, frames = video.get(cv2.CAP_PROP_FPS), video.get(cv2.CAP_PROP_FRAME_COUNT)
         video.release()
         # A header read that broke off (a slow card) gives 0 or 1 frames: that is not remembered, so it is read again.
@@ -448,8 +451,40 @@ def players_count(stem):
     return sum(1 for player in saved["players"] if player.get("identified"))
 
 
+def archived_games():
+    """{stem: its archived.json} for every game whose heavy files are on Google Drive (archive.py). Read once per
+    page request."""
+    def look():
+        found = {}
+        try:
+            folders = sorted(config.DATA_DIR.iterdir())
+        except OSError:
+            return found
+        for folder in folders:
+            if folder.name.startswith((".", "_")) or not folder.is_dir():
+                continue
+            marker = read_json(folder / config.ARCHIVE_FILE, None)
+            if isinstance(marker, dict):
+                found[folder.name] = marker
+        return found
+    return noted(("archived", str(config.DATA_DIR)), look)
+
+
+def archived_row(stem, marker, video=None):
+    """A game whose heavy files are on Google Drive, listed from what its marker remembers: status "archived"."""
+    stages = marker.get("stages") if isinstance(marker.get("stages"), dict) else None
+    game = {"video": video or marker.get("video") or f"clips/{stem}.mp4", "name": stem, "seconds": marker.get("seconds"),
+            "running": False, "stages": stages, "status": "archived", "archived": marker,
+            "court_marked": bool(marker.get("court_marked")), "stand_in_court": False,
+            "roster_newer": False, "roster_changed": False}
+    game["shots"], game["points"] = shots_count(stem)
+    game["players"] = players_count(stem)
+    return game
+
+
 def list_games():
-    """Every video in clips/, in name order, with what has been done for it.
+    """Every video in clips/, in name order, with what has been done for it; then every archived game (archive.py)
+    whose video is gone, in name order.
 
     Each game is a dict:
         "video"         "clips/game1.mp4"   (what main.py --video and the click pages take)
@@ -464,11 +499,17 @@ def list_games():
         "players"       players with a number found by the stats (None before then)
         "roster_newer"  True when roster.json changed after the stats were made: "Carry on" only redoes the stats
         "roster_changed" True when that is the ONLY thing left to do (the rows say so instead of "stopped part-way")
+        "archived"      the archived.json of a game whose heavy files are on Google Drive (status "archived"; the
+                        key is only there for those games)
     """
     games = []
     busy = running_videos()
+    archived = archived_games()
     for path in video_files():
         video = clip_name(path)
+        if path.stem in archived:
+            games.append(archived_row(path.stem, archived[path.stem], video))
+            continue
         game = {"video": video, "name": path.stem, "seconds": video_seconds(path),
                 "running": path.stem in busy, "stages": None}
         has_folder = (config.DATA_DIR / path.stem).is_dir()
@@ -495,6 +536,10 @@ def list_games():
         game["roster_changed"] = bool(game["roster_newer"] and game["status"] == "stopped part-way"
                                       and all(state == "done" for stage, state in stages.items() if stage != "stats"))
         games.append(game)
+    listed = {game["name"] for game in games}
+    for stem in sorted(archived, key=str.lower):
+        if stem not in listed:
+            games.append(archived_row(stem, archived[stem]))
     return games
 
 
@@ -556,18 +601,20 @@ def save_settings(changes):
 def check_drive_folder(path):
     """Look at the Drive folder path the coach typed: {"path", "ok", "message", "windows_path", "entries"}.
 
-    "" (not connected) is fine. A Windows path (G:\\My Drive\\Hoops Tracker) is turned into the
-    Ubuntu one (/mnt/g/My Drive/Hoops Tracker). Raises ValueError when the folder is not there.
+    "" (not connected) is fine. On Windows the path is used as typed (G:\\My Drive\\Hoops Tracker). From
+    Ubuntu (WSL) a Windows path is turned into the Ubuntu one (/mnt/g/My Drive/Hoops Tracker).
+    Raises ValueError when the folder is not there.
     """
     text = str(path or "").strip().strip('"')
     if not text:
         return {"path": "", "ok": True, "message": "Not connected: games are processed on this laptop.",
                 "windows_path": "", "entries": []}
-    if re.match(r"^[A-Za-z]:[\\/]", text):          # a Windows path: G:\My Drive -> /mnt/g/My Drive
-        text = f"/mnt/{text[0].lower()}/" + text[3:].replace("\\", "/")
+    text = config.local_path(text)        # WSL: G:\My Drive is /mnt/g/My Drive there; Windows: the other way round
     folder = Path(text)
     if not folder.is_absolute():
-        raise ValueError("Type the whole path of the folder, like /mnt/g/My Drive/Hoops Tracker or G:\\My Drive\\Hoops Tracker.")
+        example = ("G:\\My Drive\\Hoops Tracker" if config.ON_WINDOWS
+                   else "/mnt/g/My Drive/Hoops Tracker or G:\\My Drive\\Hoops Tracker")
+        raise ValueError(f"Type the whole path of the folder, like {example}.")
     try:
         if not folder.is_dir():
             raise ValueError(f"There is no folder at {folder}. Check the path in Windows Explorer, or leave it empty.")
@@ -675,13 +722,21 @@ def roster_newer_than_stats(stem):
 def storage_info():
     """Are the data folders in place, where they are (as Windows names it), and how full that drive is (bytes).
 
-    "drive" is the Windows drive letter when the data is on a removable drive (D:), else None.
+    "drive" is the Windows drive letter when the data is on another drive than Windows itself (D:), else None.
+    "videos" is the videos (clips) folder, which may be elsewhere; "videos_ok" says whether it can be reached.
     """
-    info = {"attached": sd_card_ok(), "folder": None, "drive": None, "used": None, "free": None, "total": None}
-    folder = Path(os.readlink(config.DATA_DIR)).parent if config.DATA_DIR.is_symlink() else config.PROJECT_ROOT
+    info = {"attached": sd_card_ok(), "folder": None, "drive": None, "used": None, "free": None, "total": None,
+            "videos": main.windows_path(config.CLIPS_DIR), "videos_ok": folder_reachable(config.CLIPS_DIR)}
+    if config.ON_WINDOWS:
+        folder = config.DATA_ROOT
+        letter = folder.drive.upper()
+        if letter and letter != os.environ.get("SystemDrive", "C:").upper():
+            info["drive"] = letter
+    else:
+        folder = Path(os.readlink(config.DATA_DIR)).parent if config.DATA_DIR.is_symlink() else config.PROJECT_ROOT
+        if len(folder.parts) > 2 and folder.parts[1] == "mnt" and len(folder.parts[2]) == 1:
+            info["drive"] = folder.parts[2].upper() + ":"
     info["folder"] = main.windows_path(folder)
-    if len(folder.parts) > 2 and folder.parts[1] == "mnt" and len(folder.parts[2]) == 1:
-        info["drive"] = folder.parts[2].upper() + ":"
     if info["attached"]:
         try:
             usage = shutil.disk_usage(config.DATA_DIR.resolve())
@@ -723,6 +778,8 @@ def start_job(kind, video, options=()):
     """
     if kind not in JOB_KINDS:
         raise ValueError(f"The dashboard does not know the job \"{kind}\".")
+    if video and config.video_stem(video) in archived_games():
+        raise ValueError("This game is on Google Drive. Press Bring back on its Game page first.")
     if not is_clip_video(video):
         raise ValueError("Choose a game first: that video is not in the clips folder.")
     with _start_lock:
@@ -747,10 +804,12 @@ def _start_job_locked(kind, video, options):
     log = work_dir("logs") / f"{name}.log"
     with open(log, "w", encoding="utf-8") as output:
         # PYTHONUNBUFFERED: a Python program then prints every line at once, not in blocks.
-        # start_new_session: Ctrl+C in the dashboard's terminal then goes to the dashboard only,
-        # which stops its jobs itself (stop_all_jobs), so no job gets Ctrl+C twice.
+        # start_new_session (Linux) / its own process group (Windows): Ctrl+C in the dashboard's terminal then
+        # goes to the dashboard only, which stops its jobs itself (stop_all_jobs), so no job gets Ctrl+C twice.
+        apart = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if config.ON_WINDOWS
+                 else {"start_new_session": True})
         process = subprocess.Popen(command, cwd=config.PROJECT_ROOT, stdout=output, stderr=subprocess.STDOUT,
-                                   stdin=subprocess.DEVNULL, start_new_session=True,
+                                   stdin=subprocess.DEVNULL, **apart,
                                    env=dict(os.environ, PYTHONUNBUFFERED="1", **config.detector_env(video)))
     _jobs[name] = {"process": process, "log": log, "heavy": what["heavy"], "kind": kind, "video": video,
                    "started": time.time()}
@@ -900,7 +959,9 @@ def stop_job(name, wait=20):
     if not job_running(name):
         return
     process = _jobs[name]["process"]
-    process.send_signal(signal.SIGINT)
+    # Ctrl+C as the job sees it. Windows cannot send a program Ctrl+C from outside, so the job's own process
+    # group gets Ctrl+Break instead, which config turns into the same KeyboardInterrupt.
+    process.send_signal(signal.CTRL_BREAK_EVENT if config.ON_WINDOWS else signal.SIGINT)
     try:
         process.wait(timeout=wait)
     except subprocess.TimeoutExpired:
@@ -917,19 +978,23 @@ def stop_all_jobs():
 def running_videos():
     """Names ("game1") of the videos some program is working on right now, wherever it was started.
 
-    main.py and the long stages hold a lock file /tmp/hoops-video-<name>.lock while they
-    work (config.lock_video). Linux lists every lock that is held in /proc/locks, by the
-    file's number, so we can look without touching the lock ourselves.
+    main.py and the long stages hold a lock file hoops-video-<name>.lock in the computer's temp
+    folder while they work (config.lock_video). Each lock file there is tried: one that cannot
+    be taken is held by a running program. (A file left behind by a program that ended is free,
+    and is not counted.)
     """
     try:
-        with open("/proc/locks", "r", encoding="utf-8") as f:
-            # a line looks like "2: FLOCK  ADVISORY  WRITE 201 08:30:33562186 0 EOF"; the last part of
-            # the 6th word is the file's number. "->" marks a program waiting for a lock, not holding it.
-            held = {line.split()[5].split(":")[-1] for line in f if "FLOCK" in line and "->" not in line}
+        files = sorted(locks.LOCK_DIR.glob(f"{locks.VIDEO_LOCK_PREFIX}*.lock"))
     except OSError:
         return []
-    return [path.name[len("hoops-video-"):-len(".lock")] for path in Path("/tmp").glob("hoops-video-*.lock")
-            if str(path.stat().st_ino) in held]
+    names = []
+    for path in files:
+        try:
+            if locks.is_held(path):
+                names.append(path.name[len(locks.VIDEO_LOCK_PREFIX):-len(".lock")])
+        except OSError:                 # vanished or unreadable between the listing and the try: not ours
+            continue
+    return names
 
 
 def is_running(video):

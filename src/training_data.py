@@ -36,7 +36,6 @@ the sharpness of the edges (the variance of the Laplacian), zoom from how tall t
 (the pipeline's tracks.json when the game was processed, else the detector's own Player boxes).
 """
 import argparse
-import fcntl
 import json
 import os
 import random
@@ -48,6 +47,7 @@ import cv2
 import numpy as np
 
 import config
+import locks
 
 CLASSES = ["Ball", "Referee", "Player", "Hoop"]
 # The detector's own class names -> the project's (its other classes, Clock, Overlay, Scoreboard, are dropped).
@@ -68,7 +68,7 @@ WIDE_BELOW = 0.12               # players shorter than this share of the picture
 SMALL_BALL_SHARE = 0.012        # a ball box narrower than this share of the picture's width is a small ball
 SECONDS_PER_CHECK = 5           # how long one picture takes to check, for the time estimates
 
-HEAVY_LOCK = "/tmp/hoops-heavy.lock"       # one program at a time loads a model on this laptop
+HEAVY_LOCK = str(locks.HEAVY_LOCK)         # one program at a time loads a model on this laptop
 
 
 class Problem(Exception):
@@ -218,11 +218,9 @@ def labels_lock():
 
     The Upload job (this file, as a background program) and the Annotate page (api_training.py) both
     change the file; whoever writes second must have read first, or the other's change is lost.
-    Linux lets go of the lock when the file handle is closed or the program ends.
+    The lock is let go at the end of the `with` block, or when the program ends.
     """
-    handle = open(training_dir() / "labels.lock", "w")
-    fcntl.flock(handle, fcntl.LOCK_EX)
-    return handle
+    return locks.acquire(training_dir() / "labels.lock")
 
 
 # Where first boxes come from: our own detector ("model") or Grounding DINO on Colab (label_assist_colab.py).
@@ -471,7 +469,7 @@ def pick_frames(video, labels, how_many=DEFAULT_FRAMES):
     if not path.is_file():
         raise Problem(f"Cannot find the video {path}. Is it still in the clips folder?")
     game = config.video_stem(video)
-    capture = cv2.VideoCapture(str(path))
+    capture = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
     try:
         frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
@@ -508,18 +506,17 @@ def pick_frames(video, labels, how_many=DEFAULT_FRAMES):
 # ---------------------------------------------------------------- label assist: the detector's first boxes
 
 def heavy_lock():
-    """Hold /tmp/hoops-heavy.lock while a model is loaded: one such program at a time on this laptop.
+    """Hold the heavy lock (locks.HEAVY_LOCK) while a model is loaded: one such program at a time on this laptop.
 
-    The same lock the `flock` command uses, so a job started any other way waits for it too. Linux lets
-    go of it when the program ends, however it ends.
+    Keep what comes back for as long as the model is in use; the lock is let go when the program ends,
+    however it ends. On Linux it is the same lock the `flock` command uses, so a job started any other way
+    waits for it too.
     """
-    handle = open(HEAVY_LOCK, "w")
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    held = locks.acquire(locks.HEAVY_LOCK, wait=False)
+    if held is None:
         print("  waiting for the laptop: another program is using a model right now...", flush=True)
-        fcntl.flock(handle, fcntl.LOCK_EX)
-    return handle
+        held = locks.acquire(locks.HEAVY_LOCK)
+    return held
 
 
 class Detector:
@@ -757,7 +754,7 @@ def run_job(videos, how_many, assist, assist_only, players_only=False):
                 added = sum(1 for record in labels["frames"].values() if record["game"] == game and record.get("players_added"))
                 print(f"  players added to {added} pictures: they are back in the queue on the Annotate screen to confirm", flush=True)
             del detector
-            lock.close()
+            lock.release()
     print("=== All stages are done")
 
 

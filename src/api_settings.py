@@ -4,6 +4,10 @@
     PUT  /api/settings/logo?name=logo.png   the picture itself as the body (PNG, JPG or SVG, up to 5 MB)
                                    -> saved into the branding folder and named in branding.json
     GET  /api/settings/check       "Check everything": a list of {"name", "ok", "text"}
+    GET  /api/settings/folders     where the data is kept (folders.json): {"data_root", "videos", "data_root_ok",
+                                   "videos_ok", "default_data_root", "restart_needed", "file"}
+    PUT  /api/settings/folders     body {"data_root", "videos"} ("" = the default) -> saved in folders.json;
+                                   the new folders are used when Hoops Tracker is started again
     GET  /api/settings/notebook    the Colab notebook as a download
 
 The shared settings (court size, where to run, Google Drive, roster) are in dash_api.py.
@@ -19,6 +23,9 @@ from fastapi.responses import FileResponse
 
 import config
 import dash_common
+import main
+import drive_layout
+import drive_link
 
 router = APIRouter(prefix="/api/settings")
 
@@ -78,6 +85,56 @@ def looks_like_picture(data, suffix):
 
 def check(name, ok, text):
     return {"name": name, "ok": bool(ok), "text": text}
+
+
+def folders_info():
+    """Where the data is kept, as folders.json says now, and whether that is what this run uses."""
+    saved = config.read_folders()
+    now = config.data_folders(saved)
+    return {"data_root": str(now["root"]), "videos": str(now["clips"]),
+            "default_data_root": str(config.default_data_root()),
+            "data_root_ok": dash_common.folder_reachable(now["root"]),
+            "videos_ok": dash_common.folder_reachable(now["clips"]),
+            "restart_needed": now["root"] != config.DATA_ROOT or now["clips"] != config.CLIPS_DIR,
+            "file": str(config.FOLDERS_FILE), "archive": archive_words()}
+
+
+def archive_words():
+    """One sentence on where Archive to Drive puts a game, or why it cannot yet."""
+    check = drive_link.connection()
+    if not check["connected"]:
+        return "Archive to Drive needs the Google Drive folder above to be connected."
+    top = Path(check["folder"])
+    return (f"Archived games go to {main.windows_path(top / drive_layout.GAMES_FOLDER)} and their videos to "
+            f"{main.windows_path(top / drive_layout.VIDEOS_FOLDER)}, by season.")
+
+
+@router.get("/folders")
+def folders():
+    return folders_info()
+
+
+@router.put("/folders")
+def save_folders(body: dict):
+    """Save where the data is kept. An empty value means the default (the videos default is <data root>/clips)."""
+    changes = {}
+    for key, label in (("data_root", "data folder"), ("videos", "videos folder")):
+        text = str(body.get(key) or "").strip().strip('"')
+        if not text:
+            continue
+        path = Path(text)
+        if not path.is_absolute():
+            raise HTTPException(400, f"Type the whole path of the {label}, like C:\\HoopsTracker\\data-root.")
+        # The data root is made at the next start if its parent folder is there; the videos folder must exist.
+        must_exist = path if key == "videos" else path.parent
+        if not dash_common.folder_reachable(must_exist):
+            raise HTTPException(400, f"There is no folder at {must_exist}. Check the path in Windows Explorer.")
+        changes[key] = str(path)
+    config.save_json(config.FOLDERS_FILE, changes, indent=2)
+    info = folders_info()
+    info["message"] = ("Saved. Close Hoops Tracker and start it again to use these folders."
+                       if info["restart_needed"] else "Saved. These are the folders in use now.")
+    return info
 
 
 @router.get("/check")

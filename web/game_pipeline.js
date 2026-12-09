@@ -83,6 +83,79 @@
     return el('a', Object.assign({ class: 'btn btn-red btn-big', href: href }, more || {}), words);
   }
 
+  /* ================================ Archive to Drive and Bring back (src/archive.py) ================================ */
+
+  // A finished game's video and heavy results can move to the Hoops Tracker folder on Google Drive; the stats stay.
+  // While a copy runs the panel shows how far (GET /api/archive/<stem> every 2 s), then the page reads the game again.
+  let archiveTimer = null;
+  const archiveState = { job: null };
+
+  function fmtBytes(count) {
+    if (count === null || count === undefined) return '—';
+    if (count >= 1e9) return (count / 1e9).toFixed(1) + ' GB';
+    if (count >= 1e6) return Math.round(count / 1e6) + ' MB';
+    return Math.max(1, Math.round(count / 1e3)) + ' KB';
+  }
+
+  function archiveWhen(marker) {
+    const text = marker && marker.when ? String(marker.when).slice(0, 10) : '';
+    return text ? fmtDate(text) : '';
+  }
+
+  async function archiveAction(path, body, verb) {
+    const reply = await tryToast(function () { return postJSON(path, body || {}); });
+    if (!reply) return;
+    archiveState.job = reply.job;
+    toast(verb + ' started. This takes a few minutes for a full game.', 'good');
+    showNow();
+    watchArchive();
+  }
+
+  function watchArchive() {
+    if (archiveTimer) clearTimeout(archiveTimer);
+    archiveTimer = setTimeout(async function () {
+      archiveTimer = null;
+      let reply;
+      try { reply = await api('/api/archive/' + encodeURIComponent(stem)); } catch (problem) { return; }
+      archiveState.job = reply.job;
+      if (reply.job && reply.job.state === 'copying') { showNow(); watchArchive(); return; }
+      if (reply.job) toast(reply.job.message, reply.job.state === 'done' ? 'good' : 'bad');
+      if (reply.job && reply.job.state === 'done') { location.reload(); return; }
+      showNow();
+    }, 2000);
+  }
+
+  function archiveButton(words, path, verb, kind) {
+    return el('button', { type: 'button', class: kind === 'primary' ? 'btn btn-red btn-big' : 'btn btn-outline btn-sm',
+                          onclick: function () { this.disabled = true; archiveAction(path, {}, verb); } }, words);
+  }
+
+  // The "what now" view of an archived game, or of a copy that is going on.
+  function archiveView(view, game) {
+    const job = archiveState.job;
+    const marker = game.archived;
+    if (job && job.state === 'copying') {
+      view.kind = 'blue';
+      view.pill = job.kind === 'archive' ? 'Archiving to Google Drive' : 'Bringing back from Google Drive';
+      view.title = job.kind === 'archive' ? 'Moving this game to Google Drive' : 'Copying this game back to the laptop';
+      view.words = [job.words, el('div', { class: 'progress progress-blue' }, el('span', { style: 'width: ' + Math.round(job.how_far * 100) + '%' }))];
+      view.primary = el('span', { class: 'small muted' }, 'Keep this page open until it is done.');
+      return true;
+    }
+    if (!marker) return false;
+    view.kind = 'grey';
+    view.pill = 'On Google Drive';
+    view.title = 'This game is archived on Google Drive';
+    const when = archiveWhen(marker);
+    view.words = ['Its video and heavy results (' + fmtBytes(marker.bytes) + ') moved to the Hoops Tracker folder on Google Drive' +
+                  (when ? ' on ' + when : '') + '. The box score and play-by-play still count. ' +
+                  'Bring it back to watch, tag or review it again; the copy on Drive stays as a backup.',
+                  el('div', { class: 'small muted' }, marker.drive_folder || '')];
+    view.primary = archiveButton('Bring back', '/api/archive/' + encodeURIComponent(stem) + '/back', 'Bring back', 'primary');
+    if (job && job.state === 'failed') view.words.push(el('div', { class: 'callout' }, job.message));
+    return true;
+  }
+
   // "Re-mark court" and "Mark the court" go to the court card at the foot of the page; a folded card opens.
   function openCourt() {
     const folded = byId('court-folded'), unfold = byId('court-unfold');
@@ -198,7 +271,10 @@
     if (!game) return;
     const current = game.current, step = game.steps[Math.min(current, game.steps.length) - 1];
     const view = { kind: game.status_kind || 'grey', pill: game.status_label, title: '', words: [step.detail || ''], others: [], primary: null };
-    if (current === 1) {
+    if (archiveView(view, game)) {
+      // On Drive (or a copy going on): the stats still open; nothing else runs until the files are back.
+      if (stepOf('stats').state === 'done') view.others.push(outline('Open stats', stepOf('stats').url));
+    } else if (current === 1) {
       const video = game.video || {};
       view.title = video.state === 'downloading' ? 'The game video is downloading' : video.state === 'failed' ? 'The video download failed' : 'This game is waiting for its video';
       view.words = [video.message || step.detail || ''];
@@ -227,12 +303,16 @@
       view.title = 'This game is finished';
       view.words = ['Every step is done: the box score and play-by-play are ready.'];
       view.primary = primary('Open stats', stepOf('stats').url);
+      // Finished: its video and heavy results can move to Google Drive to free this laptop (the stats stay).
+      view.others.push(archiveButton('Archive to Drive', '/api/archive/' + encodeURIComponent(stem), 'Archive to Drive', 'outline'));
     }
     // The small buttons on the left: the other places of this game that are open already.
     const others = [];
-    if (current >= 3) others.push(outline('Re-mark court', '#court', { onclick: openCourt }));
-    if (current >= 4 && current !== 5) others.push(outline('Review shots', stepOf('reviewed').url));
-    if (current >= 5) others.push(outline('Detection check', '#detections'));
+    const archived = !!game.archived || !!(archiveState.job && archiveState.job.state === 'copying');
+    const level = archived ? 0 : current;      // on Drive: none of the usual buttons, the files are not on this laptop
+    if (level >= 3) others.push(outline('Re-mark court', '#court', { onclick: openCourt }));
+    if (level >= 4 && level !== 5) others.push(outline('Review shots', stepOf('reviewed').url));
+    if (level >= 5) others.push(outline('Detection check', '#detections'));
     // Step 6 is not done, but Colab's box score is back: "Early stats" opens it with a banner (numbers can change).
     if (game.early) others.push(outline('Early stats', game.early.url, { title: game.early.words }));
 

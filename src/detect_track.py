@@ -140,10 +140,8 @@ def picture_size_of(model_path):
     return size if 320 <= size <= 1920 else PICTURE_SIZE
 
 
-def detect(model, frame, numbers, device="cpu", size=PICTURE_SIZE):
-    """Run the model on one frame. Returns {kind: (boxes, confidences)} for the four kinds in WANTED."""
-    # agnostic_nms: one box per person, so nobody is reported as both Player and Ref.
-    result = model(frame, imgsz=size, conf=DETECT_CONF, agnostic_nms=True, verbose=False, device=device)[0]
+def split_by_kind(result, numbers):
+    """One model result as {kind: (boxes, confidences)} for the four kinds in WANTED."""
     boxes = result.boxes.xyxy.cpu().numpy()
     confs = result.boxes.conf.cpu().numpy()
     classes = result.boxes.cls.cpu().numpy().astype(int)
@@ -152,6 +150,103 @@ def detect(model, frame, numbers, device="cpu", size=PICTURE_SIZE):
         keep = classes == number if number is not None else np.zeros(len(classes), dtype=bool)
         found[kind] = (boxes[keep], confs[keep])
     return found
+
+
+def detect(model, frame, numbers, device="cpu", size=PICTURE_SIZE):
+    """Run the model on one frame. Returns {kind: (boxes, confidences)} for the four kinds in WANTED."""
+    # agnostic_nms: one box per person, so nobody is reported as both Player and Ref.
+    result = model(frame, imgsz=size, conf=DETECT_CONF, agnostic_nms=True, verbose=False, device=device)[0]
+    return split_by_kind(result, numbers)
+
+
+def half_options(half):
+    """The model option that asks for half precision, as this Ultralytics names it: {} when half is off.
+
+    Newer Ultralytics (the pinned 8.4.172 among them) calls it quantize=16 and prints a warning at every call for
+    the old name half=True; older ones only know half."""
+    if not half:
+        return {}
+    try:
+        from ultralytics.cfg import DEFAULT_CFG_DICT
+        return {"quantize": 16} if "quantize" in DEFAULT_CFG_DICT else {"half": True}
+    except Exception:       # noqa: BLE001  an Ultralytics laid out differently: the old name
+        return {"half": True}
+
+
+def out_of_memory(error):
+    """True when an error from the model says the graphics card ran out of memory."""
+    return "out of memory" in str(error).lower()
+
+
+class Detector:
+    """The detector model with how it is run: the picture width, the device, half precision and how many pictures
+    go to the graphics card in one go (`batch`, counted in full-size frames).
+
+    One frame at a time, the graphics card waits for Python between frames. Several at once keep it busy, and half
+    precision (16-bit numbers) is about twice as fast on Colab's cards. On the CPU batch is 1 and half is off, so
+    the laptop does exactly what it did before. When the card runs out of memory the batch is halved and the same
+    pictures are tried again; only a single picture that does not fit stops the run.
+    """
+
+    def __init__(self, model, numbers, device="cpu", size=PICTURE_SIZE, batch=1, half=False):
+        self.model, self.numbers, self.device, self.size = model, numbers, device, size
+        self.batch = max(1, int(batch))
+        self.half = bool(half) and device != "cpu"
+        self.precision = half_options(self.half)
+        # The width a ball tile is looked at: the model's own picture width (the one it was trained at), so a
+        # 640-pixel tile of a model trained at 1280 is enlarged twice and the ball with it. That is what the sahi
+        # package did, and the tiles give the same boxes as they did with it.
+        try:
+            own = int((getattr(model, "overrides", None) or {}).get("imgsz") or 0)
+        except (TypeError, ValueError):
+            own = 0
+        self.tile_size = own if 320 <= own <= 1920 else PICTURE_SIZE
+
+    def run(self, pictures, size, per_frame=1, **options):
+        """The model's results for a list of pictures, in order. per_frame: how many of these pictures cost as much
+        as one full-size frame (4 for 640-pixel tiles beside 1280-wide frames), so a batch of tiles is bigger."""
+        results = []
+        start = 0
+        while start < len(pictures):
+            count = max(1, self.batch * per_frame)
+            chunk = pictures[start:start + count]
+            try:
+                results.extend(self.model(chunk, imgsz=size, conf=DETECT_CONF, verbose=False, device=self.device,
+                                          **self.precision, **options))
+            except RuntimeError as error:
+                if not out_of_memory(error) or self.batch <= 1:
+                    raise
+                self.batch = max(1, self.batch // 2)
+                print(f"  The graphics card ran out of memory: now {self.batch} frame(s) at a time.", flush=True)
+                try:
+                    import torch
+                    torch.cuda.empty_cache()
+                except Exception:       # noqa: BLE001  nothing to empty
+                    pass
+                continue
+            start += len(chunk)
+        return results
+
+    def warm_up(self):
+        """The model's first run is slow. Do it once on a black picture so the speed shown is honest."""
+        self.run([np.zeros((360, 640, 3), np.uint8)], self.size)
+
+    def detect(self, frames):
+        """One {kind: (boxes, confidences)} per frame."""
+        # agnostic_nms: one box per person, so nobody is reported as both Player and Ref.
+        return [split_by_kind(result, self.numbers) for result in self.run(frames, self.size, agnostic_nms=True)]
+
+    def balls(self, tiles, size=None):
+        """One (boxes, confidences) per tile picture: the Ball boxes only, in the tile's own pixels. This is what
+        tiled_ball.Tiler looks at its tiles with: the same model as the full-frame pass, each tile at
+        self.tile_size."""
+        number = self.numbers.get("Ball")
+        if number is None:
+            return [(np.zeros((0, 4), np.float32), np.zeros(0, np.float32)) for _ in tiles]
+        size = size or self.tile_size
+        per_frame = max(1, round((self.size / size) ** 2))
+        results = self.run(tiles, size, per_frame=per_frame, classes=[number])
+        return [(result.boxes.xyxy.cpu().numpy(), result.boxes.conf.cpu().numpy()) for result in results]
 
 
 def drop_inner_boxes(boxes, confs):
@@ -325,7 +420,7 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
     """
     from ultralytics import YOLO
 
-    cap = cv2.VideoCapture(str(config.video_path(video)))
+    cap = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     fps = cap.get(cv2.CAP_PROP_FPS)
     frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     tracked_fps = fps / stride
@@ -335,21 +430,31 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
     device = config.device()        # "cpu" on the laptop, the graphics card on Colab
     detector = detector_for_run()
     size = run_size(detector, imgsz)
-    print(f"Loading the model {detector.name}... (running on "
-          f"{'the CPU' if device == 'cpu' else 'the graphics card, ' + device}, pictures {size} wide)", flush=True)
+    batch, half = config.detect_batch(device), config.half_precision(device)
+    card = config.gpu_name(device)
+    where = "the CPU" if device == "cpu" else f"the graphics card, {device} ({card})"
+    how = "" if device == "cpu" else f", {batch} at a time{', half precision' if half else ''}"
+    print(f"Loading the model {detector.name}... (running on {where}, pictures {size} wide{how}; "
+          f"{config.cpu_count()} CPU cores)", flush=True)
+    if card:
+        print(config.gpu_advice(card), flush=True)
     # The Colab base model may not be in the models folder yet: then Ultralytics fetches it by its name.
     model = YOLO(str(detector) if detector.exists() else detector.name)
     numbers = class_numbers(model.names)
     unknown = [kind for kind, number in numbers.items() if number is None]
     if unknown:
         print(f"NOTE: the model {detector.name} has no class for {', '.join(unknown)}, so those boxes stay empty.", flush=True)
-    # The model's first run is slow. Do it once on a black picture so the speed shown is honest.
-    model(np.zeros((360, 640, 3), np.uint8), imgsz=size, verbose=False, device=device)
+    finder = Detector(model, numbers, device, size, batch, half)
+    finder.warm_up()
     tiler = None
     if config.on_colab() and config.COLAB_TILED_BALL:
-        import tiled_ball            # Colab only: the laptop never imports sahi
-        tiler = tiled_ball.Tiler(str(detector) if detector.exists() else detector.name, device, DETECT_CONF)
-        print(f"Also looking for the ball in {tiled_ball.TILE}-pixel tiles ({int(tiled_ball.OVERLAP * 100)}% overlap).", flush=True)
+        import tiled_ball            # Colab only
+        tiler = tiled_ball.Tiler(finder.balls, config.COLAB_TILE_SKIP_CONF)
+        print(f"Also looking for the ball in {tiled_ball.TILE}-pixel tiles ({int(tiled_ball.OVERLAP * 100)}% overlap, "
+              f"each looked at {finder.tile_size} wide)"
+              + ("." if config.COLAB_TILE_SKIP_CONF is None else
+                 f", on the frames where the full picture shows no ball at least {config.COLAB_TILE_SKIP_CONF} sure."),
+              flush=True)
     player_tracker = make_tracker(tracked_fps)
     ref_tracker = make_tracker(tracked_fps)
     player_ids, ref_ids = {}, {}
@@ -372,48 +477,60 @@ def process_video(video, stride, max_frames, make_video, start_frame, next_id, p
             part_number += 1
             frames = []
 
-    while not stop_requested and (max_frames is None or done < max_frames):
-        ok, frame = cap.read()
-        if not ok:
-            finished = True
+    while not stop_requested and not finished and (max_frames is None or done < max_frames):
+        # Read the next few frames (finder.batch of them; 1 on the CPU), then look at them in one go.
+        want = finder.batch if max_frames is None else min(finder.batch, max_frames - done)
+        batch_frames = []
+        while len(batch_frames) < want:
+            ok, frame = cap.read()
+            if not ok:
+                finished = True
+                break
+            batch_frames.append((frame_index, frame))
+            # Skip the frames in between without decoding them fully.
+            for _ in range(stride - 1):
+                cap.grab()
+            frame_index += stride
+        if not batch_frames:
             break
 
-        found = detect(model, frame, numbers, device, size)
+        pictures = [frame for _, frame in batch_frames]
+        founds = finder.detect(pictures)
         if tiler is not None:
-            found["Ball"] = tiler.add_balls(frame, found["Ball"])
-        record = {
-            "frame": frame_index,
-            "players": track(player_tracker, *found["Player"], player_ids, state),
-            "refs": track(ref_tracker, *found["Ref"], ref_ids, state),
-            "ball": untracked(*found["Ball"]),
-            "hoops": untracked(*found["Hoop"]),
-        }
-        frames.append(record)
+            for found, ball in zip(founds, tiler.add_balls(pictures, [found["Ball"] for found in founds])):
+                found["Ball"] = ball
 
-        if make_video:
-            picture = draw(frame, record)
-            if writer is None:
-                video_parts_dir(video).mkdir(exist_ok=True)
-                writer = open_video_writer(video_parts_dir(video) / ("part_%05d.mp4" % part_number), tracked_fps,
-                                           (picture.shape[1], picture.shape[0]))
-            writer.stdin.write(picture.tobytes())
+        # The tracking goes frame by frame, in order, exactly as when the frames were looked at one at a time.
+        for (index, frame), found in zip(batch_frames, founds):
+            record = {
+                "frame": index,
+                "players": track(player_tracker, *found["Player"], player_ids, state),
+                "refs": track(ref_tracker, *found["Ref"], ref_ids, state),
+                "ball": untracked(*found["Ball"]),
+                "hoops": untracked(*found["Hoop"]),
+            }
+            frames.append(record)
 
-        done += 1
-        if len(frames) >= SAVE_EVERY:
-            close_part()
+            if make_video:
+                picture = draw(frame, record)
+                if writer is None:
+                    video_parts_dir(video).mkdir(exist_ok=True)
+                    writer = open_video_writer(video_parts_dir(video) / ("part_%05d.mp4" % part_number), tracked_fps,
+                                               (picture.shape[1], picture.shape[0]))
+                writer.stdin.write(picture.tobytes())
+
+            done += 1
+            if len(frames) >= SAVE_EVERY:
+                close_part()
 
         now = time.time()
         if now - last_print >= 30:
             last_print = now
             speed = done / (now - started)
-            left = max(frame_count - frame_index, 0) / stride / speed
-            print(f"  frame {frame_index} of {frame_count} ({100 * frame_index / frame_count:.0f}%)"
+            at = batch_frames[-1][0]
+            left = max(frame_count - at, 0) / stride / speed
+            print(f"  frame {at} of {frame_count} ({100 * at / frame_count:.0f}%)"
                   f" | {speed:.2f} frames/sec | about {nice_time(left)} left", flush=True)
-
-        # Skip the frames in between without decoding them fully.
-        for _ in range(stride - 1):
-            cap.grab()
-        frame_index += stride
 
     close_part()
     cap.release()
@@ -437,7 +554,7 @@ def nice_time(seconds):
 
 def check_video_opens(source):
     """Stop with a plain message if the file cannot be read as a video (a failed copy looks like this)."""
-    cap = cv2.VideoCapture(str(source))
+    cap = cv2.VideoCapture(str(source), cv2.CAP_FFMPEG)
     ok = cap.isOpened() and cap.get(cv2.CAP_PROP_FPS) > 0 and cap.read()[0]
     cap.release()
     if not ok:
@@ -447,7 +564,7 @@ def check_video_opens(source):
 
 def join_parts(video, stride, parts):
     """The saved parts as one dictionary, in the form of tracks.json."""
-    cap = cv2.VideoCapture(str(config.video_path(video)))
+    cap = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     tracks = {
         "video": str(video),
         "fps": round(cap.get(cv2.CAP_PROP_FPS), 3),

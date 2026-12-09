@@ -41,6 +41,7 @@ For the other stages
 No YOLO model and no number reading is loaded here, so no lock is needed.
 """
 import argparse
+import os
 import sys
 import time
 
@@ -87,6 +88,24 @@ TILE_SIZE = (640, 360)
 
 SIFT = cv2.SIFT_create(nfeatures=SIFT_FEATURES)
 
+# --- A camera that has not moved ---
+# Finding and matching the details of a frame takes a quarter of a second on Colab's two CPU cores; a full game was
+# 4.9 hours of it. But the camera stands still for much of a game (on one game the court sat within 0.1 ft of where
+# it was in the frame before in 44% of the frames). So each frame is first compared, as a small grey picture, with
+# the last frame that WAS matched to a view (the "anchor"). When neither half of the picture has shifted by more
+# than STILL_PX, the camera has not turned or zoomed, and the frame takes the anchor's court matrix: nothing to find
+# or match. The comparison is always with the anchor, never with the frame before, so a slow drift adds up and is
+# noticed. It is OFF unless the environment variable HOOPS_COURT_STILL=1 asks for it: a frame then gets the anchor's
+# matrix instead of its own, which is not the same numbers as before (on a test video the two were within the
+# 0.6 ft that two matchings of one still picture differ by), and it has not been tried on a whole real game yet.
+# The small picture is always this size (a quarter of a 1920 x 1080 frame). Not any size will do: OpenCV's comparison
+# reports half a pixel of shift between two identical pictures when a side is not one of its "easy" lengths, and
+# 240 (half the width) and 270 are.
+STILL_SIZE = (480, 270)
+STILL_PX = 1.0              # the camera counts as still while each half has shifted less than this (full-size pixels)
+STILL_RESPONSE = 0.15       # ... and the comparison itself is this sure (0 to 1); a blurred or changed picture is not
+STILL_MAX = 40              # after this many frames on one anchor (5 s) the frame is matched afresh anyway
+
 # court_frames.json and hoops.json are read once per video and kept here.
 _homographies = {}
 _hoops = {}
@@ -124,6 +143,107 @@ def features(picture, boxes=()):
     return points, descriptors
 
 
+def clear_pairs_cpu(desc_a, desc_b):
+    """For each detail of A its nearest detail of B, kept only when it is clearly nearer than the second nearest.
+    Returns (indexes into A, indexes into B)."""
+    pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(desc_a, desc_b, k=2)
+    keep = [p[0] for p in pairs if len(p) == 2 and p[0].distance < RATIO * p[1].distance]
+    return (np.array([m.queryIdx for m in keep], np.int64), np.array([m.trainIdx for m in keep], np.int64))
+
+
+_on_card = {}           # id(descriptors) -> (the descriptors, their copy on the graphics card); the views are reused
+_card = {"use": None}   # None: not decided yet; False: no graphics card, or it failed once
+
+
+def clear_pairs_card(desc_a, desc_b, device):
+    """clear_pairs_cpu on the graphics card (or on any torch device): the same pairs.
+
+    This comparison of every detail of A with every detail of B is a third of the court stage's time on Colab's two
+    CPU cores, and the graphics card sits idle during this stage. The details are whole numbers from 0 to 255, so
+    the squared distances are exact in 64-bit numbers and the two ways agree.
+    """
+    import torch
+
+    def on_card(desc):
+        kept = _on_card.get(id(desc))
+        if kept is None or kept[0] is not desc:
+            if len(_on_card) > 64:
+                _on_card.clear()
+            kept = (desc, torch.as_tensor(desc, device=device).double())
+            _on_card[id(desc)] = kept
+        return kept[1]
+
+    if len(desc_b) < 2:
+        return np.zeros(0, np.int64), np.zeros(0, np.int64)
+    a, b = on_card(desc_a), on_card(desc_b)
+    squared = (a * a).sum(1)[:, None] + (b * b).sum(1)[None, :] - 2.0 * (a @ b.T)
+    nearest, where = torch.topk(squared, 2, dim=1, largest=False)
+    # As BFMatcher gives them: distances as 32-bit numbers.
+    distance = torch.sqrt(nearest.clamp_min(0).float()).double()
+    keep = distance[:, 0] < RATIO * distance[:, 1]
+    in_a = torch.nonzero(keep).flatten()
+    return in_a.cpu().numpy().astype(np.int64), where[in_a, 0].cpu().numpy().astype(np.int64)
+
+
+def clear_pairs(desc_a, desc_b):
+    """The clear pairs of details between two pictures, on the graphics card when there is one (Colab), else on
+    the CPU (the laptop: exactly as before). HOOPS_COURT_GPU=0 keeps it on the CPU. If the card fails once, the
+    CPU does the rest of the run."""
+    if _card["use"] is None:
+        _card["use"] = os.environ.get("HOOPS_COURT_GPU", "").strip() != "0" and config.device() != "cpu"
+    if _card["use"]:
+        try:
+            return clear_pairs_card(desc_a, desc_b, config.device())
+        except Exception as error:      # noqa: BLE001  out of memory, a lost card: the CPU can always do it
+            _card["use"] = False
+            _on_card.clear()
+            print(f"  NOTE: matching on the graphics card failed ({type(error).__name__}); using the CPU.", flush=True)
+    return clear_pairs_cpu(desc_a, desc_b)
+
+
+def small_grey(picture):
+    """The frame as a small grey picture (32-bit numbers, always STILL_SIZE) for still_camera, with the veo
+    watermark blanked: the watermark stays put when the camera moves."""
+    grey = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
+    small = cv2.resize(grey, STILL_SIZE, interpolation=cv2.INTER_AREA).astype(np.float32)
+    height, width = small.shape
+    small[int(LOGO[1] * height):int(LOGO[3] * height) + 1, int(LOGO[0] * width):int(LOGO[2] * width) + 1] = small.mean()
+    return small
+
+
+_windows = {}
+
+
+def shift_between(a, b):
+    """How far picture b has shifted against picture a, in their own pixels, and how sure that is (0 to 1)."""
+    if a.shape not in _windows:
+        _windows[a.shape] = cv2.createHanningWindow((a.shape[1], a.shape[0]), cv2.CV_32F)
+    (dx, dy), response = cv2.phaseCorrelate(a, b, _windows[a.shape])
+    return float(np.hypot(dx, dy)), float(response)
+
+
+def still_camera(anchor, small, width=1920):
+    """True when the camera has not moved between two small_grey pictures of frames `width` pixels wide.
+
+    The left and the right half are compared separately: a turn shifts both, a zoom shifts them apart, and one
+    half crowded with moving players cannot hide a shift of the other. Players moving in front of a still
+    background do not shift the picture as a whole.
+    """
+    if anchor is None or anchor.shape != small.shape:
+        return False
+    middle = small.shape[1] // 2
+    for part in (slice(0, middle), slice(middle, None)):
+        shift, response = shift_between(np.ascontiguousarray(anchor[:, part]), np.ascontiguousarray(small[:, part]))
+        if response < STILL_RESPONSE or shift * width / STILL_SIZE[0] >= STILL_PX:
+            return False
+    return True
+
+
+def use_still():
+    """True only when HOOPS_COURT_STILL=1 asks for the still-camera shortcut (off by default: same results first)."""
+    return os.environ.get("HOOPS_COURT_STILL", "").strip() == "1"
+
+
 def match(points_a, desc_a, points_b, desc_b, width, height):
     """Match picture A to picture B.
 
@@ -133,12 +253,11 @@ def match(points_a, desc_a, points_b, desc_b, width, height):
     """
     if len(points_a) < 8 or len(points_b) < 8:
         return None
-    pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(desc_a, desc_b, k=2)
-    keep = [p[0] for p in pairs if len(p) == 2 and p[0].distance < RATIO * p[1].distance]
-    if len(keep) < 8:
+    in_a, in_b = clear_pairs(desc_a, desc_b)
+    if len(in_a) < 8:
         return None
-    a = np.float32([points_a[m.queryIdx] for m in keep])
-    b = np.float32([points_b[m.trainIdx] for m in keep])
+    a = np.float32(points_a[in_a]).reshape(-1, 2)
+    b = np.float32(points_b[in_b]).reshape(-1, 2)
     H, agrees = cv2.findHomography(a, b, cv2.RANSAC, RANSAC_PX, maxIters=2000, confidence=0.999)
     if H is None:
         return None
@@ -670,9 +789,13 @@ def run(video=config.DEFAULT_VIDEO, resume=False):
     tiles = {}
 
     state = {"view": None, "since_search": 0, "previous": None, "chained": 0}
-    print(f"Mapping {len(todo)} frames of {video} to the court ...")
+    still_on = use_still()
+    anchor = {"record": None, "small": None, "used": 0}     # the last frame matched to a view, for still_camera
+    print(f"Mapping {len(todo)} frames of {video} to the court ... ({config.cpu_count()} CPU cores"
+          + (f", matching on the graphics card ({config.gpu_name()})" if config.device() != "cpu" else "") + ")",
+          flush=True)
     started = time.time()
-    capture = cv2.VideoCapture(str(config.video_path(video)))
+    capture = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     index = -1
     new = 0
     stopped = False
@@ -697,11 +820,22 @@ def run(video=config.DEFAULT_VIDEO, resume=False):
             if not ok:
                 break
             record = by_frame[index]
-            boxes = [item["bbox"] for item in record["players"] + record["refs"]]
-            points, descriptors = features(picture, boxes)
-            H, how, view, inliers = register(points, descriptors, state, views)
-            records.append({"frame": index, "H": None if H is None else H.tolist(),
-                            "how": how, "view": view, "inliers": inliers})
+            small = small_grey(picture) if still_on else None
+            if (still_on and anchor["record"] is not None and anchor["used"] < STILL_MAX
+                    and still_camera(anchor["small"], small, width)):
+                # The camera has not moved since the anchor frame: the same court matrix, nothing to find or match.
+                anchor["used"] += 1
+                H = np.array(anchor["record"]["H"])
+                records.append(dict(anchor["record"], frame=index, still=True))
+            else:
+                boxes = [item["bbox"] for item in record["players"] + record["refs"]]
+                points, descriptors = features(picture, boxes)
+                H, how, view, inliers = register(points, descriptors, state, views)
+                records.append({"frame": index, "H": None if H is None else H.tolist(),
+                                "how": how, "view": view, "inliers": inliers})
+                # Only a frame matched to a reference view becomes an anchor (a chained one carries a little
+                # error from the frame before; an unmapped one has nothing to hand on).
+                anchor.update(record=records[-1] if how == "view" else None, small=small, used=0)
             if index in check_frames:
                 tiles[index] = check_tile(picture, H, record["players"], court)
             new += 1
@@ -727,6 +861,8 @@ def run(video=config.DEFAULT_VIDEO, resume=False):
                "by_view": sum(record["how"] == "view" for record in records),
                "chained": sum(record["how"] == "chained" for record in records),
                "not_mapped": len(records) - len(mapped),
+               # frames that took the court matrix of an earlier frame because the camera had not moved
+               "still": sum(bool(record.get("still")) for record in records),
                "seconds": round(time.time() - started, 1),
                # the 3 longest stretches with no court mapping, as times in the video
                "unmapped": [{"from": minutes_seconds(first / fps), "to": minutes_seconds(last / fps), "frames": count,
@@ -751,6 +887,8 @@ def run(video=config.DEFAULT_VIDEO, resume=False):
     print(f"  mapped to the court:     {summary['mapped']}  ({100 * summary['mapped'] / summary['frames']:.1f}%)")
     print(f"     by a reference view:  {summary['by_view']}")
     print(f"     chained from the frame before: {summary['chained']}")
+    if summary["still"]:
+        print(f"     camera had not moved (matrix of the frame before kept): {summary['still']}")
     print(f"  no court mapping:        {summary['not_mapped']}")
     if feet:
         print(f"  player foot points on the court (within 3 ft): {on_court} of {len(feet)} "

@@ -1,9 +1,11 @@
-/* Shot Review (it was Camera; pipeline step 5, Reviewed). The page head (title, the score, the five game tabs), the game video
-   with a playback bar (a track you click or drag with one dot per shot or suggestion, 5-second jumps, frame steps,
-   previous/next shot, speed) and the review queue: the current shot or suggestion with Accept, Fix and Reject, the
-   fix in place chips (made or miss, 2/3/FT, period), + Made / + Miss, then every shot and every waiting suggestion
-   in game order. Fix and + Made / + Miss open the Tag screen (tag.html) at this moment: the one place a shot's
-   spot and jersey are set; it comes back here. Talks to /api/tag/<game>/... and /api/review/<game>. */
+/* Shot review (01c in the design; it was Camera; pipeline step 5, Reviewed). The page head (title, the score, the six
+   game tabs), the game video with a playback bar (a track you click or drag with one dot per shot or suggestion,
+   5-second jumps, frame steps, previous/next shot, speed, full screen, the side-panel button) and the review queue:
+   the current shot or suggestion with Accept, Fix and Reject, the fix in place chips (made or miss, 2/3/FT, period),
+   + Made / + Miss, then every shot and every waiting suggestion (shots, turnovers, steals, assists) in game order,
+   each with its own buttons. Fix and + Made / + Miss open the Tags tab (tag.html) at this moment: the one place a
+   shot's spot and jersey are set; it comes back here. "Mark the game reviewed" is step 5 done (review_done.json,
+   which pipeline.py reads). Talks to /api/tag/<game>/... and /api/review/<game>. The look is in camera.css. */
 
 renderHeader('camera');
 
@@ -129,7 +131,7 @@ function learnFrameRate() {
 function ourName() {
   if (STATIC) return;
   api('/api/branding').then(function (info) {
-    cam.ourName = [info.school_name, info.mascot].filter(Boolean).join(' ');
+    cam.ourName = [info.school_name, info.mascot].filter(Boolean).join('\n');      // two lines, as the design
     drawScore();
   }).catch(function () {});
 }
@@ -180,7 +182,7 @@ function drawHead() {
   if (!video.readyState) return;      // still "Loading the video…"
   const speed = video.playbackRate !== 1 ? ' · ' + video.playbackRate + '×' : '';
   byId('cam-state').textContent = video.paused ? 'Paused' + (cam.shooterShown ? ' · shooter highlighted' : '') : 'Playing' + speed;
-  byId('cam-state').className = 'cam-state' + (video.paused ? '' : ' playing');
+  byId('cam-state').className = 'sr-state' + (video.paused ? '' : ' playing');
   byId('cam-frame').textContent = 'Frame ' + Math.round(video.currentTime / frameStep()).toLocaleString('en-US')
     + (cam.fps ? ' / ' + Math.round(cam.fps) + ' per sec' : '');
 }
@@ -306,48 +308,65 @@ function selectSuggestion(sug, go) {
   history.replaceState(null, '', withParams('camera.html', { game: cam.stem, sug: sug.key }));
 }
 
+// One row of the list, as the design draws it: the dot and the words, then the time, the state and the buttons.
+function row(on, kind, words, meta, buttons, onPick) {
+  return el('div', { class: 'sr-row' + (on ? ' on' : ''), onclick: onPick }, [
+    el('div', { class: 'sr-row-top' }, [el('span', { class: 'sr-dot ' + kind }), el('span', { class: 'sr-row-words' }, words)]),
+    el('div', { class: 'sr-row-meta' }, meta.concat(buttons && buttons.length ? [el('span', { class: 'sr-acts' }, buttons)] : []))]);
+}
+function act(words, title, red, onPress, guess) {
+  return el('button', { type: 'button', class: 'sr-act' + (red ? ' sr-act-red' : '') + (guess ? ' guess' : ''), title: title,
+                        onclick: function (event) { event.stopPropagation(); onPress(); } }, words);
+}
+
+// A shot in the list. One the model proposed that waits for the coach has Accept and Reject in its row.
 function shotRow(shot) {
   const pending = isPending(shot);
   const sure = sureWords(shot);
-  return el('div', { class: 'q-item' + (cam.current && cam.current.id === shot.id ? ' on' : ''), onclick: function () { select(shot, true); } }, [
-    el('span', { class: 'sq ' + (pending ? 'pending' : shot.made ? 'made' : '') }),
-    el('div', { class: 'what' }, shotWords(shot)),
-    el('div', { class: 'meta' }, [
-      el('span', {}, [periodWords(shot), clock(shotTime(shot))].filter(Boolean).join(' · ')),
-      el('span', { class: 'st' + (pending ? ' pending' : '') }, pending ? 'Pending' + (sure ? ' · ' + sure : '') : shot.source === 'coach' ? 'Tagged' : 'Accepted')])]);
+  const buttons = pending ? [act('Accept', 'Accept it as it is', true, function () { acceptShot(shot); }),
+                             act('Reject', 'It is not right: take it out', false, function () { rejectShot(shot); })] : [];
+  return row(cam.current && cam.current.id === shot.id, pending ? 'pending' : shot.made ? 'made' : 'miss', shotWords(shot), [
+    el('span', { class: 'sr-row-time' }, [periodWords(shot), clock(shotTime(shot))].filter(Boolean).join(' · ')),
+    el('span', { class: 'sr-row-state' + (pending ? '' : ' done') }, pending ? 'Pending' + (sure ? ' · ' + sure : '') : shot.source === 'coach' ? 'Tagged' : 'Accepted')],
+    buttons, function () { select(shot, true); });
 }
 
-// A model's suggestion (suggestions.py) in the list: accept it (a shot: as made or as missed), or reject it.
+// A model's suggestion (suggestions.py) in the list: a turnover, steal or assist is accepted or rejected; a shot is
+// accepted as made or as missed (the model's own guess outlined), or rejected.
 function suggestionRow(s) {
-  const act = function (action, made) { return function (event) { event.stopPropagation(); decide(s, action, made); }; };
+  const decideWith = function (action, made) { return function () { decide(s, action, made); }; };
   const buttons = s.kind !== 'shot' ? [
-    el('button', { type: 'button', class: 'btn btn-green', title: 'It happened like that', onclick: act('accept') }, 'Accept'),
-    el('button', { type: 'button', class: 'btn btn-outline', title: 'It did not happen', onclick: act('reject') }, 'Reject')] : [
-    el('button', { type: 'button', class: 'btn btn-green' + (s.made === true ? ' guess' : ''), title: 'Accept it as a made shot', onclick: act('accept', true) }, 'Made'),
-    el('button', { type: 'button', class: 'btn btn-outline' + (s.made === false ? ' guess' : ''), title: 'Accept it as a missed shot', onclick: act('accept', false) }, 'Missed'),
-    el('button', { type: 'button', class: 'btn btn-outline', title: 'Not a shot', onclick: act('reject') }, 'Reject')];
-  return el('div', { class: 'q-item' + (cam.sug && cam.sug.key === s.key ? ' on' : ''), onclick: function () { selectSuggestion(s, true); } }, [
-    el('span', { class: 'sq pending' }),
-    el('div', { class: 'what' }, s.words),
-    el('div', { class: 'meta' }, [
-      el('span', {}, clock(s.time_s)),
-      el('span', { class: 'st pending' }, 'Pending · ' + sureWords(s)),
-      el('div', { class: 'acts' }, buttons)])]);
+    act('Accept', 'It happened like that', true, decideWith('accept')),
+    act('Reject', 'It did not happen', false, decideWith('reject'))] : [
+    act('Made', 'Accept it as a made shot', false, decideWith('accept', true), s.made === true),
+    act('Missed', 'Accept it as a missed shot', false, decideWith('accept', false), s.made === false),
+    act('Reject', 'Not a shot', false, decideWith('reject'))];
+  return row(cam.sug && cam.sug.key === s.key, 'pending', s.words, [
+    el('span', { class: 'sr-row-time' }, clock(s.time_s)),
+    el('span', { class: 'sr-row-state' }, 'Pending · ' + sureWords(s))], buttons, function () { selectSuggestion(s, true); });
 }
 
 function drawList() {
   const holder = byId('q-items');
   const list = items();
   holder.replaceChildren.apply(holder, list.map(function (item) { return item.sug ? suggestionRow(item.sug) : shotRow(item.shot); }));
-  if (!list.length) holder.appendChild(el('div', { class: 'hint q-empty' }, 'No shots yet. Pause at a shot and press + Made or + Miss.'));
-  // Keep the current row in sight inside the list (the list scrolls, never the page).
-  const on = holder.querySelector('.q-item.on');
-  if (on && on.offsetTop < holder.scrollTop) holder.scrollTop = on.offsetTop;
-  else if (on && on.offsetTop + on.offsetHeight > holder.scrollTop + holder.clientHeight) holder.scrollTop = on.offsetTop + on.offsetHeight - holder.clientHeight;
+  if (!list.length) holder.appendChild(el('div', { class: 'sr-empty' }, 'No shots yet. Pause at a shot and press + Made or + Miss.'));
+  keepInSight(holder.querySelector('.sr-row.on'));
   const left = toReview();
   byId('q-count').textContent = left ? left + ' to review' : plural(cam.shots.length, 'shot');
-  byId('q-count').className = 'q-pill' + (left ? '' : ' clear');
+  byId('q-count').className = 'sr-pill' + (left ? '' : ' clear');
   drawSuggestions();
+}
+
+// Keep the current row in sight in the queue (the queue scrolls under the current card, which stays on top; the page
+// itself never moves).
+function keepInSight(on) {
+  const scroller = byId('q-items').closest('.sr-q-body');
+  if (!on || !scroller) return;
+  const box = scroller.getBoundingClientRect(), place = on.getBoundingClientRect();
+  const top = box.top + (getComputedStyle(byId('q-card')).position === 'sticky' ? byId('q-card').offsetHeight : 0);
+  if (place.top < top) scroller.scrollTop -= top - place.top;
+  else if (place.bottom > box.bottom) scroller.scrollTop += Math.min(place.bottom - box.bottom, place.top - top);
 }
 
 function setOn(id, value) {
@@ -426,12 +445,18 @@ async function accept() {
   if (cam.sug) { await decide(cam.sug, 'accept'); return; }
   if (!cam.current) return;
   if (!isPending(cam.current)) { nextShot(1); return; }
-  const at = shotTime(cam.current);
-  const reply = await tryToast(function () { return postJSON('/api/review/' + enc(cam.stem) + '/accept', { id: cam.current.id, on: true }); });
+  await acceptShot(cam.current);
+}
+
+// Accept a shot the model proposed (from the card, the A key or its row). When it was the current one, on to the next.
+async function acceptShot(shot) {
+  const at = shotTime(shot);
+  const wasCurrent = !!cam.current && cam.current.id === shot.id;
+  const reply = await tryToast(function () { return postJSON('/api/review/' + enc(cam.stem) + '/accept', { id: shot.id, on: true }); });
   if (!reply) return;
   cam.review = reply;
   drawList(); drawMarks(); drawCard(); drawDone();
-  const next = nextPending(at);
+  const next = wasCurrent ? nextPending(at) : null;
   if (next) pick(next, true);
 }
 
@@ -448,14 +473,20 @@ function fix() {
 async function reject() {
   if (cam.sug) { await decide(cam.sug, 'reject'); return; }
   if (!cam.current) return;
-  const words = shotWords(cam.current);
-  const at = shotTime(cam.current);
-  const done = await tryToast(function () { return deleteJSON(tagBase() + '/shots/' + cam.current.id); });
+  await rejectShot(cam.current);
+}
+
+// Reject a shot: it is taken out of the game's shots (Undo last on the Tags tab brings it back).
+async function rejectShot(shot) {
+  const words = shotWords(shot);
+  const at = shotTime(shot);
+  const wasCurrent = !!cam.current && cam.current.id === shot.id;
+  const done = await tryToast(function () { return deleteJSON(tagBase() + '/shots/' + shot.id); });
   if (done === undefined) return;
-  toast('Rejected: ' + words + '. Undo is on the Tag screen.', 'good');
-  cam.current = null;
+  toast('Rejected: ' + words + '. Undo is on the Tags tab.', 'good');
+  if (wasCurrent) cam.current = null;
   await reload();
-  const next = nextPending(at);
+  const next = wasCurrent ? nextPending(at) : null;
   if (next) pick(next, true);
 }
 
@@ -510,7 +541,7 @@ function drawDone() {
   if (!review) return;
   const button = byId('mark-done');
   button.textContent = review.done ? 'Reviewed ✓ · undo' : 'Mark the game reviewed';
-  button.className = 'btn ' + (review.done ? 'btn-outline' : 'btn-red');
+  button.className = 'sr-done' + (review.done ? ' undo' : '');
   button.disabled = !review.done && (review.counts.pending > 0 || (review.counts.suggestions || 0) > 0);
   byId('done-words').textContent = review.done
     ? 'Step 5 done' + (review.done_at ? ' · ' + review.done_at : '') + ' · ' + review.counts.made + ' made, ' + review.counts.missed + ' missed'
@@ -528,5 +559,26 @@ byId('mark-done').addEventListener('click', async function () {
 });
 
 window.addEventListener('resize', function () { if (video.paused) fetchBoxes(); });
+
+/* ---- full screen and the side panel ---- */
+
+// Full screen shows the video with its boxes and caption (Esc comes back).
+byId('full-screen').addEventListener('click', function () {
+  if (document.fullscreenElement) document.exitFullscreen().catch(function () {});
+  else if (byId('stage').requestFullscreen) byId('stage').requestFullscreen().catch(function () {});
+});
+document.addEventListener('fullscreenchange', function () { if (video.paused) fetchBoxes(); });
+
+// The side-panel button in the queue's head hides the review queue so the video takes the whole card; the same
+// button beside Full screen brings it back. Remembered between visits.
+function showPanel(shown) {
+  remember('shot-review-panel', shown ? '1' : '0');
+  byId('cam').classList.toggle('sr-no-panel', !shown);
+  byId('panel-show').hidden = shown;
+  if (video.paused) fetchBoxes();
+}
+byId('panel-hide').addEventListener('click', function () { showPanel(false); });
+byId('panel-show').addEventListener('click', function () { showPanel(true); });
+if (remembered('shot-review-panel') === '0') showPanel(false);
 
 start().catch(function (problem) { notReady(problem.message); });

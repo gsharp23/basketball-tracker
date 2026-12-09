@@ -1,6 +1,7 @@
-/* The Settings screen: "Add a game" (the manual fallback, and where a game's details are edited: the form's code is
-   game_rows.js), the download command, school branding, storage, Google Drive folder, Colab, processing (court size,
-   the detector model), this season's roster, the play types, and "Check everything". */
+/* The Settings screen (05 · Settings in the design): a section menu beside one card per section. "Add a game" (the
+   manual fallback, and where a game's details are edited: the form's code is game_rows.js), the download command,
+   school branding, storage, Google Drive folder, Colab, processing (court size, the detector model), this season's
+   roster, the play types, and "Check everything". */
 
 renderHeader('settings');
 
@@ -20,9 +21,9 @@ async function showNewVideos() {
   holder.hidden = !items.length;
   if (!items.length) { holder.replaceChildren(); return; }
   holder.replaceChildren(
-    el('div', { class: 'label', style: 'margin-top: 6px' }, 'New videos downloaded, not a game yet'),
-    el('div', { class: 'row', style: 'gap: 8px; margin-top: 6px' }, items.map(function (item) {
-      return el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: function () { openAddPanel(item.stem); } },
+    el('span', { class: 'st-label' }, 'New videos downloaded, not a game yet'),
+    el('div', { class: 'st-chips' }, items.map(function (item) {
+      return el('button', { class: 'st-chip-btn', type: 'button', onclick: function () { openAddPanel(item.stem); } },
                 (item.opponent_guess ? 'vs ' + item.opponent_guess + (item.date_guess ? ' · ' + fmtDate(item.date_guess) : '') : item.stem) + ' · ' + item.size_words);
     })));
 }
@@ -46,7 +47,7 @@ async function showSchool() {
 }
 
 function showLogo(url) {
-  byId('logo-drop').replaceChildren(el('img', { src: url + '?t=' + Date.now(), alt: 'school logo' }),
+  byId('logo-drop').replaceChildren(el('img', { src: url + '?t=' + Date.now(), alt: 'school emblem' }),
                                     el('span', {}, 'Drop a picture to change'));
 }
 
@@ -69,7 +70,7 @@ async function sendLogo(file) {
     toast('Logo saved. It shows on every screen from now on.', 'good');
     renderHeader('settings');
   });
-  if (word) word.textContent = 'LOGO';
+  if (word) word.textContent = 'Emblem';
 }
 
 function wireLogoDrop() {
@@ -93,24 +94,57 @@ async function showStorage() {
   try {
     const storage = await api('/api/storage');
     if (!storage.attached) {
-      chip.className = 'chip chip-red';
+      chip.className = 'st-chip st-chip-red';
       chip.textContent = 'Not found';
       byId('storage-used').textContent = 'A data folder cannot be reached. See "If a data folder cannot be reached" in README.md.';
       return;
     }
-    chip.className = 'chip chip-green';
+    chip.className = 'st-chip st-chip-green';
     chip.textContent = 'In place';
     byId('storage-name').textContent = storage.folder || 'Data folder';
     if (storage.drive) byId('storage-hint').textContent = 'Videos, results and pictures are kept on this drive (' + storage.drive + '), not on the laptop\'s own drive.';
+    if (storage.videos && storage.videos !== storage.folder) {
+      byId('storage-hint').textContent = 'Results and pictures are kept in the data folder. The game videos are in ' + storage.videos
+        + (storage.videos_ok ? '.' : ', which cannot be reached right now (is that drive plugged in?).');
+    }
     if (storage.total) {
       byId('storage-used').textContent = fmtBytes(storage.used) + ' used of ' + fmtBytes(storage.total);
       byId('storage-bar').style.width = Math.max(1, Math.round(100 * storage.used / storage.total)) + '%';
     }
   } catch (problem) {
-    chip.className = 'chip chip-red';
+    chip.className = 'st-chip st-chip-red';
     chip.textContent = 'Unknown';
     byId('storage-used').textContent = problem.message;
   }
+}
+
+/* The two folders themselves (folders.json): a change is used when Hoops Tracker is started again. */
+async function showFolders() {
+  const info = await api('/api/settings/folders');
+  byId('folder-data').value = info.data_root || '';
+  byId('folder-videos').value = info.videos || '';
+  const notes = [];
+  if (!info.data_root_ok) notes.push('The data folder is not there yet: it is made when Hoops Tracker starts.');
+  if (!info.videos_ok) notes.push('The videos folder cannot be reached.');
+  if (info.restart_needed) notes.push('Close Hoops Tracker and start it again to use the saved folders.');
+  if (info.archive) notes.push(info.archive);
+  byId('folders-message').textContent = notes.join(' ');
+}
+
+async function saveFolders() {
+  const button = byId('folders-save');
+  button.disabled = true;
+  await tryToast(async function () {
+    const reply = await putJSON('/api/settings/folders', {
+      data_root: byId('folder-data').value.trim(),
+      videos: byId('folder-videos').value.trim(),
+    });
+    byId('folder-data').value = reply.data_root || '';
+    byId('folder-videos').value = reply.videos || '';
+    byId('folders-message').textContent = reply.message || '';
+    toast(reply.message || 'Saved.', 'good');
+  });
+  button.disabled = false;
 }
 
 /* ---- Google Drive, Processing (saved together by "Save settings") ---- */
@@ -119,13 +153,13 @@ function showDriveCheck(check) {
   const chip = byId('drive-chip'), entries = byId('drive-entries');
   byId('drive-message').textContent = check.message || '';
   if (check.ok && check.path) {
-    chip.className = 'chip chip-green';
+    chip.className = 'st-chip st-chip-green';
     chip.textContent = 'Connected';
     entries.hidden = false;
     entries.textContent = 'In the folder: ' + (check.entries.length ? check.entries.join(', ') : 'nothing yet') +
       (check.windows_path ? ' · ' + check.windows_path : '');
   } else {
-    chip.className = check.ok ? 'chip chip-grey' : 'chip chip-red';
+    chip.className = check.ok ? 'st-chip' : 'st-chip st-chip-red';
     chip.textContent = check.ok ? 'Not connected' : 'Folder not found';
     entries.hidden = true;
   }
@@ -155,9 +189,9 @@ async function showDriveStatus() {
     status.textContent = parts.join(' · ');
   }
   if (drive.worker_log) {
-    colab.replaceChildren(el('span', { class: 'dot dot-green' }), 'Last word from Colab: ' + drive.worker_log.last_line);
+    colab.replaceChildren(el('span', { class: 'st-dot st-dot-green' }), 'Last word from Colab: ' + drive.worker_log.last_line);
   } else {
-    colab.replaceChildren(el('span', { class: 'dot dot-grey' }), drive.connected ? 'Not running (no word from Colab yet)' : 'Not running');
+    colab.replaceChildren(el('span', { class: 'st-dot' }), drive.connected ? 'Not running (no word from Colab yet)' : 'Not running');
   }
 }
 
@@ -221,9 +255,9 @@ async function saveAll() {
 let rosterSeason = null;
 
 function rosterRow(number, name) {
-  return el('tr', {}, [
-    el('td', {}, el('input', { class: 'input', type: 'text', value: number, placeholder: 'No.', 'aria-label': 'Jersey number', inputmode: 'numeric' })),
-    el('td', {}, el('input', { class: 'input', type: 'text', value: name, placeholder: 'Name', 'aria-label': 'Player name' })),
+  return el('div', { class: 'st-roster-row' }, [
+    el('input', { class: 'st-input st-num', type: 'text', value: number, placeholder: '#', 'aria-label': 'Jersey number', inputmode: 'numeric' }),
+    el('input', { class: 'st-input', type: 'text', value: name, placeholder: 'Player name', 'aria-label': 'Player name' }),
   ]);
 }
 
@@ -241,7 +275,7 @@ async function showRoster() {
 
 function readRoster() {
   const players = {};
-  for (const row of byId('roster-rows').querySelectorAll('tr')) {
+  for (const row of byId('roster-rows').querySelectorAll('.st-roster-row')) {
     const boxes = row.querySelectorAll('input');
     const number = boxes[0].value.trim(), name = boxes[1].value.trim();
     if (!number && !name) continue;
@@ -290,40 +324,71 @@ async function checkEverything() {
   const button = byId('check-all'), box = byId('check-results');
   button.disabled = true;
   box.hidden = false;
-  box.replaceChildren(el('div', { class: 'hint' }, 'Looking at everything the tool needs...'));
+  box.replaceChildren(el('span', { class: 'st-hint' }, 'Looking at everything the tool needs...'));
   await tryToast(async function () {
     const report = await api('/api/settings/check');
     const rows = report.checks.map(function (item) {
-      return el('tr', {}, [
-        el('td', { style: 'width: 40px' }, el('span', { class: 'dot ' + (item.ok ? 'dot-green' : 'dot-red') })),
-        el('td', { class: 'strong', style: 'white-space: nowrap' }, item.name),
-        el('td', {}, item.text),
+      return el('div', { class: 'st-result' }, [
+        el('span', { class: 'st-dot ' + (item.ok ? 'st-dot-green' : 'st-dot-red') }),
+        el('b', {}, item.name),
+        el('span', {}, item.text),
       ]);
     });
     box.replaceChildren(
-      el('div', {}, el('span', { class: report.ok ? 'chip chip-green' : 'chip chip-red' }, report.ok ? 'Everything is in place' : 'Something needs attention')),
-      el('div', { class: 'table-wrap' }, el('table', { class: 'table' }, el('tbody', {}, rows))));
+      el('div', {}, el('span', { class: report.ok ? 'st-chip st-chip-green' : 'st-chip st-chip-red' }, report.ok ? 'Everything is in place' : 'Something needs attention')),
+      el('div', { class: 'st-result-rows' }, rows));
   });
   button.disabled = false;
 }
 
-/* ---- the side nav follows the scrolling ---- */
+/* ---- the section menu: a click jumps to the card, and the card in view is lit as the page scrolls ---- */
+
+// Which section the menu lights: the last one whose top has passed the line near the top of the window. At the very
+// bottom of the page it is the last one, since a short last card never reaches the line.
+function sectionInView(tops, line, atBottom) {
+  if (atBottom) return tops.length - 1;
+  let index = 0;
+  tops.forEach(function (top, i) { if (top <= line) index = i; });
+  return index;
+}
 
 function wireSideNav() {
   const links = Array.from(document.querySelectorAll('#side-nav a'));
+  let picked = null;        // the link just clicked: it stays lit while the page glides to its card
+  function light(on) { links.forEach(function (link) { link.classList.toggle('on', link === on); }); }
   function mark() {
-    let current = links[0];
-    for (const link of links) {
+    if (picked) { light(picked); return; }
+    const tops = links.map(function (link) {
       const section = document.querySelector(link.getAttribute('href'));
-      if (section && section.getBoundingClientRect().top <= 140) current = link;
-    }
-    links.forEach(function (link) { link.classList.toggle('on', link === current); });
+      return section ? section.getBoundingClientRect().top : Infinity;
+    });
+    const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    light(links[sectionInView(tops, 140, atBottom)]);
   }
+  links.forEach(function (link) {
+    link.addEventListener('click', function (event) {
+      const section = document.querySelector(link.getAttribute('href'));
+      if (!section) return;
+      event.preventDefault();
+      picked = link;
+      light(link);
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      history.replaceState(null, '', link.getAttribute('href'));
+    });
+  });
+  // The coach scrolling by hand lets the menu follow the page again.
+  ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(function (name) {
+    window.addEventListener(name, function (event) {
+      if (name === 'mousedown' && event.target.closest && event.target.closest('#side-nav')) return;
+      if (picked) { picked = null; mark(); }
+    }, { passive: true });
+  });
   window.addEventListener('scroll', mark, { passive: true });
   mark();
 }
 
 byId('save-all').addEventListener('click', saveAll);
+byId('folders-save').addEventListener('click', saveFolders);
 byId('drive-check').addEventListener('click', checkDrive);
 byId('roster-save').addEventListener('click', saveRoster);
 byId('roster-add').addEventListener('click', function () { byId('roster-rows').appendChild(rosterRow('', '')); });
@@ -334,6 +399,7 @@ wireSideNav();
 wireAddGame();
 showSchool().catch(function (problem) { toast(problem.message, 'bad'); });
 showStorage();
+showFolders().catch(function (problem) { byId('folders-message').textContent = problem.message; });
 showSettings().catch(function (problem) { toast(problem.message, 'bad'); });
 showDriveStatus();
 showRoster().catch(function (problem) { toast(problem.message, 'bad'); });

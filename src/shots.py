@@ -256,7 +256,7 @@ def watch_video(video):
     """
     clip = config.video_path(video)
     tracked = config.OUTPUTS_DIR / config.video_stem(video) / "tracked.mp4"
-    capture = cv2.VideoCapture(str(clip))
+    capture = cv2.VideoCapture(str(clip), cv2.CAP_FFMPEG)
     fourcc = int(capture.get(cv2.CAP_PROP_FOURCC))
     capture.release()
     # a file OpenCV cannot open answers -1 here: then it is no video the browser can play either
@@ -315,7 +315,7 @@ def moment_picture(video, index, chosen=None):
     (the player tag) when no number was read. The chosen player gets a thick yellow box.
     """
     moments, teams = load_moments(video), load_teams(video)
-    capture = cv2.VideoCapture(str(config.video_path(video)))
+    capture = cv2.VideoCapture(str(config.video_path(video)), cv2.CAP_FFMPEG)
     capture.set(cv2.CAP_PROP_POS_FRAMES, moments["frames"][index])
     ok, picture = capture.read()
     capture.release()

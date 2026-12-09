@@ -74,8 +74,14 @@ def test_the_zip_carries_public_crops_under_public(tmp_path, monkeypatch):
     assert any(name.startswith("public/4/") for name in names)
 
 
-def test_a_windows_folder_is_read_as_the_ubuntu_one():
+def test_a_windows_folder_is_read_as_the_ubuntu_one_from_wsl(monkeypatch):
+    monkeypatch.setattr(jersey_crops.config, "ON_WINDOWS", False)
     assert jersey_crops.local_folder(r"D:\Downloads\jerseys") == Path("/mnt/d/Downloads/jerseys")
+
+
+def test_on_windows_a_typed_folder_is_used_as_typed(monkeypatch):
+    monkeypatch.setattr(jersey_crops.config, "ON_WINDOWS", True)
+    assert jersey_crops.local_folder(' "D:\\Downloads\\jerseys" ') == Path(r"D:\Downloads\jerseys")    # quotes and spaces trimmed
 
 
 # ---------------------------------------------------------------- suggested court landmarks

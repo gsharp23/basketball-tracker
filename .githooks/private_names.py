@@ -6,6 +6,8 @@ folder), so the list itself is never committed:
     data/_library/seasons.json        our team's name, our players, the opponents named on the schedules
     data/<game>/game_info.json        the opponent of each game
     data/_dashboard/branding/branding.json   our school's name and mascot (HOOPS_BRANDING_DIR if set)
+    (data/ and clips/ are the project's own on Linux; on Windows they are the data root and videos folder
+     that folders.json names, data-root/ by default: see folders())
     roster.json                       our players
     clips/**/<Opponent>_<YYYY-MM-DD>.mp4     the opponent in each video's name
 
@@ -51,10 +53,30 @@ def texts(value):
             yield from texts(item)
 
 
+def folders():
+    """(the data folder, the videos folder). data/ and clips/ in the project when they are there (the Linux copy
+    links them); else what folders.json names, with data-root/ as the default (the Windows copy: config.data_folders).
+    A Windows drive letter read from WSL is turned into its /mnt path, so either side finds the same names."""
+    saved = read(ROOT / "folders.json")
+    saved = saved if isinstance(saved, dict) else {}
+
+    def here(text):
+        text = str(text or "")
+        if os.name != "nt" and re.match(r"^[A-Za-z]:[\\/]", text):
+            return f"/mnt/{text[0].lower()}/" + text[3:].replace("\\", "/")
+        return text
+
+    data = ROOT / "data"
+    if not data.is_dir():
+        data = Path(here(saved.get("data_root")) or ROOT / "data-root") / "data"
+    clips = Path(here(saved["videos"])) if saved.get("videos") else ROOT / "clips"
+    return data, clips
+
+
 def collect():
     """The names to look for, as they were typed."""
     found = set()
-    data = ROOT / "data"
+    data, clips = folders()
     teams = read(data / "_library" / "teams.json")
     for team in (teams.get("teams") or {}).values() if isinstance(teams, dict) else []:
         if isinstance(team, dict):
@@ -84,7 +106,6 @@ def collect():
         found.update(texts(said.get("mascot")))
     roster = read(ROOT / "roster.json")
     found.update(texts(roster))
-    clips = ROOT / "clips"
     if clips.is_dir():
         for video in clips.rglob("*.mp4"):
             match = STEM.match(video.stem)

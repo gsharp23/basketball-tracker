@@ -4,243 +4,131 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tags · Hoops Tracker</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
-<style>
-/* The Tags tab of a game only. Everything shared is in app.css. Full width: the video is the larger part. */
-.page-full { max-width: none; }
-#work > .col-main { flex: 7 1 720px; }
-#work > .col-side { flex: 3 1 340px; }
-/* Under the scrub bar: a dot for every moment still to decide (an open AI Review flag, orange) and the settled
-   ones (white). Click one to jump there. */
-.undecided { position: relative; height: 22px; margin: 2px 0 0; }
-.undecided .bar { position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: var(--line); border-radius: 1px; }
-.u-dot { position: absolute; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; padding: 0; cursor: pointer;
-         border: 2px solid var(--card); background: #ffffff; opacity: 0.55; }
-.u-dot.open { background: var(--amber); opacity: 1; }
-.u-dot:hover { box-shadow: 0 0 0 3px var(--line-strong); }
-.u-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--muted); }
-.u-line .btn { min-height: 32px; }
-/* Plays: the possessions the ball track suggests, to confirm one by one */
-.auto-list { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow-y: auto; padding-right: 4px; }
-.auto-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 8px; background: var(--card-2); border: 1px dashed var(--line-strong); }
-.auto-row .time { font-weight: 700; }
-.auto-row .buttons { margin-left: auto; display: flex; gap: 4px; }
-.period-row { display: flex; align-items: center; gap: 10px; }
-.period-row .segment > button { min-width: 44px; justify-content: center; }
-.watch { display: flex; flex-direction: column; gap: 10px; }
-.stage { position: relative; aspect-ratio: 16 / 9; background: var(--dark-pane); border-radius: 10px; overflow: hidden;
-         color: #9a9aa0; font-weight: 600; display: flex; align-items: center; justify-content: center; }
-.stage video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: var(--dark-pane); }
-.stage-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; padding: 10px 16px;
-              background: rgba(14, 14, 16, 0.75); color: #ffffff; border-radius: 8px; pointer-events: none; max-width: 80%; }
-.boxes { position: absolute; inset: 0; }
-/* A player box over the paused picture. Sizes are percentages of the picture, so they follow it at any width. */
-.pbox { position: absolute; border: 2px solid #ffffff; opacity: 0.7; border-radius: 3px; cursor: pointer; background: transparent; padding: 0; }
-.pbox:hover { opacity: 1; background: rgba(255, 255, 255, 0.12); }
-.pbox.chosen { border-color: var(--red); opacity: 1; }
-.pbox .tagline { position: absolute; left: -2px; bottom: 100%; margin-bottom: 2px; background: rgba(20, 26, 36, 0.85); color: #ffffff;
-                 font-weight: 800; font-size: 13px; line-height: 1; padding: 3px 7px; border-radius: 3px; white-space: nowrap; }
-.pbox.chosen .tagline { background: var(--red); font-size: 15px; }
-.transport { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.jump { min-width: 44px; min-height: 44px; background: var(--bg); border: 0; border-radius: 8px; font-weight: 700; font-size: 14px; }
-.jump:hover { background: var(--line); }
-.play { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--header); color: #ffffff; display: flex; align-items: center; justify-content: center; }
-.play:hover { background: #2b303a; }
-/* Plays mode: the possessions along the video, as the Game screen draws them */
-.strip { position: relative; height: 22px; background: var(--bg); border-radius: 4px; overflow: hidden; }
-.strip > button { position: absolute; top: 0; height: 100%; min-width: 3px; border: 0; padding: 0; border-radius: 3px; background: var(--line-strong); cursor: pointer; }
-.strip > .ours { background: var(--red); }
-.strip > .theirs-scored { background: var(--mid); }
-.strip > .turnover { background: var(--red-pale); }
-.strip > .on { outline: 2px solid var(--header); outline-offset: -2px; }
-.strip > .now { position: absolute; top: 0; width: 2px; height: 100%; background: var(--header); pointer-events: none; }
-.side { display: flex; flex-direction: column; gap: 16px; }
-/* Shots mode: the shooter card */
-.shooter { display: flex; align-items: center; gap: 14px; }
-.shooter-number { width: 64px; height: 64px; flex: none; border-radius: 12px; background: var(--header); color: #ffffff; display: flex;
-                  align-items: center; justify-content: center; font-family: var(--font-condensed); font-style: italic; font-weight: 800; font-size: 40px; }
-.shooter-number.empty { background: var(--bg); color: var(--muted); }
-.shooter-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.shooter-name { font-size: 20px; font-weight: 700; }
-.typed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.typed .segment { padding: 3px; }
-.typed .segment > button { min-height: 36px; padding: 0 12px; }
-.typed .segment > button, #f-team > button { gap: 6px; }       /* room between the colour dot and the name */
-.typed input { width: 80px; min-height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; font-size: 16px; font-weight: 700; }
-.team-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.25); display: inline-block; flex: none; }
-.kind-row { display: flex; gap: 8px; }
-.kind-row > button { flex: 1; min-height: 46px; background: var(--bg); color: var(--ink); border: 2px solid transparent; border-radius: 8px; font-weight: 700; font-size: 16px; }
-.kind-row > button.on { background: var(--card); border-color: var(--ink); }
-.result-row { display: flex; gap: 12px; }
-.result-row > button { flex: 1; min-height: 72px; border-radius: 12px; font-family: var(--font-condensed); font-style: italic; font-weight: 800; font-size: 34px; }
-.made { background: var(--green-bright); color: #ffffff; border: 0; }
-.made:hover { background: #27854d; }
-.missed { background: var(--card); color: var(--ink); border: 3px solid var(--ink); }
-.missed:hover { background: var(--bg); }
-.result-row > button:disabled { opacity: 0.55; cursor: default; }
-/* the two lists */
-.tagged { display: flex; flex-direction: column; }
-.shot-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
-.shot-row:last-child { border-bottom: 0; }
-.shot-row .dot-made { width: 12px; height: 12px; border-radius: 50%; background: var(--green-bright); flex: none; }
-.shot-row .dot-missed { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink); flex: none; }
-.shot-row .who { font-weight: 800; width: 30px; flex: none; }
-.shot-row .what { flex-grow: 1; }
-.when { color: var(--muted); font-size: 15px; background: none; border: 0; padding: 0; text-decoration: underline dotted; cursor: pointer; }
-.when:hover { color: var(--red-dark); }
-.shot-row.open { border-bottom: 0; }
-.shot-edit { background: var(--bg); border-radius: 10px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
-.shot-edit .segment { padding: 3px; }
-.shot-edit .segment > button { min-height: 36px; padding: 0 12px; }
-.shot-edit select { width: auto; min-height: 36px; padding: 0 8px; }
-.undo { min-height: 40px; padding: 0 10px; background: transparent; border: 0; font-weight: 700; font-size: 15px; color: var(--ink); text-decoration: underline; }
-.undo:disabled { color: var(--mid); text-decoration: none; cursor: default; }
-.poss-list { display: flex; flex-direction: column; }
-/* one possession: a line for when, who and what; a line for what it came to and the buttons */
-.poss-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.poss-row:last-child { border-bottom: 0; }
-.poss-row.on { background: #fff4f4; margin: 0 -12px; padding-left: 12px; padding-right: 12px; border-radius: 8px; }
-.poss-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.poss-row .time { font-weight: 700; }
-.poss-row .what { flex: 1 1 160px; min-width: 0; }
-.poss-row .pts { font-weight: 800; }
-.poss-row .typed { font-weight: 500; font-size: 13px; color: var(--muted); }
-.poss-row .unlabelled { color: var(--muted); }
-.poss-row .buttons { margin-left: auto; display: flex; gap: 4px; }
-/* Plays mode: the form */
-.poss-form { display: flex; flex-direction: column; gap: 12px; background: var(--bg); border-radius: 10px; padding: 14px; }
-.poss-form .field input, .poss-form .field select { background: var(--card); }
-.form-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.time-pick { display: flex; gap: 6px; }
-.time-pick input { flex: 1 1 60px; min-width: 0; }
-.time-pick .btn { flex: none; min-height: 44px; padding: 0 12px; }
-.form-title { font-weight: 700; font-size: 18px; }
-.sure { color: var(--red-dark); }
-@media (max-width: 640px) {
-  .result-row > button { min-height: 60px; font-size: 28px; }
-}
-</style>
+<link rel="stylesheet" href="tag.css">
 </head>
 <body class="area-analysis">
 <header class="site-header" id="site-header"></header>
 
-<main class="page page-full">
-  <div class="page-head">
-    <div class="head-text">
-      <a class="back-link" id="back-link" href="games.html">← Games</a>
-      <h1 class="title">Tags</h1>
-      <div class="subtitle" id="subtitle">Loading...</div>
+<!-- Tags (01d in the design), the fourth tab of a game. The head: back link, title and line (with Swap teams), the six
+     game tabs, Shots / Plays and the period new tags get. Under it the video card (the video, -5s ▶ +5s, the time,
+     the scrub bar, the moments still to decide) and the right column: the shot form and "Tagged so far" in Shots
+     mode, the possessions in Plays mode. The page's styles are in tag.css. -->
+<main class="train-main gm-main tg-main">
+  <div class="tg-head">
+    <div class="tg-words">
+      <a class="gm-back" id="back-link" href="home.html">← Games</a>
+      <h1 class="gm-title">Tags</h1>
+      <span class="gm-line" id="subtitle">Loading...</span>
     </div>
-    <div class="head-side">
-      <nav class="game-tabs" id="game-tabs" aria-label="The five tabs of this game"></nav>
-      <div class="segment" id="mode-tabs" role="tablist" aria-label="What to tag">
-        <button type="button" role="tab" data-mode="shots" class="on">Shots</button>
-        <button type="button" role="tab" data-mode="plays">Plays</button>
-      </div>
-      <div class="period-row" id="period-row">
-        <span class="label">Period</span>
-        <div class="segment" id="periods" role="group" aria-label="Period"></div>
-      </div>
+    <!-- The six tabs of a game (app.js fillGameTabs); this is Tags. -->
+    <nav class="game-tabs" id="game-tabs" aria-label="The six tabs of this game"></nav>
+    <div class="tg-box tg-modes" id="mode-tabs" role="tablist" aria-label="What to tag">
+      <button type="button" role="tab" data-mode="shots" class="on">Shots</button>
+      <button type="button" role="tab" data-mode="plays">Plays</button>
+    </div>
+    <div class="tg-box tg-periods" id="period-row" title="The period the next tags go in">
+      <span class="tg-period-label">PERIOD</span>
+      <div id="periods" role="group" aria-label="Period"></div>
     </div>
   </div>
 
   <!-- Shown when there is no game, or it has not been processed far enough. -->
-  <section class="card" id="not-ready" hidden>
-    <h2 class="card-title">Nothing to tag yet</h2>
-    <div class="note" id="not-ready-text"></div>
-    <div class="row"><a class="btn btn-red" id="not-ready-link" href="games.html">Go to the games</a></div>
+  <section class="tg-card tg-not-ready" id="not-ready" hidden>
+    <h2 class="tg-list-title">Nothing to tag yet</h2>
+    <div class="tg-hint" id="not-ready-text"></div>
+    <div><a class="btn btn-red" id="not-ready-link" href="games.html">Go to the games</a></div>
   </section>
 
-  <div class="two-col" id="work">
-    <section class="col-main watch">
-      <div class="card card-tight">
-        <div class="stage" id="stage">
-          <video id="video" preload="auto" playsinline></video>
-          <div class="boxes" id="boxes"></div>
-          <div class="stage-note" id="stage-note">Loading the video...</div>
-        </div>
-        <div class="transport">
-          <button class="jump" id="back5" type="button" aria-label="Back 5 seconds">−5s</button>
-          <button class="play" id="play" type="button" aria-label="Play">
-            <svg id="play-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"></path></svg>
-            <svg id="pause-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" hidden><path d="M6 4h4v16H6zM14 4h4v16h-4z"></path></svg>
-          </button>
-          <button class="jump" id="fwd5" type="button" aria-label="Forward 5 seconds">+5s</button>
-          <div class="video-clock" id="clock">0:00</div>
-          <div class="scrub" id="scrub" role="slider" tabindex="0" aria-label="Where in the video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="scrub-fill"></span></div>
-        </div>
-        <!-- The moments still to decide, along the video: open AI Review flags in orange, settled ones white. -->
-        <div class="undecided" id="undecided" title="Orange: still to decide (AI Review). White: settled. Click one to go there."><div class="bar"></div></div>
-        <div class="u-line" id="u-line"></div>
-        <div id="strip-wrap" hidden>
-          <div class="strip" id="strip" aria-label="The possessions along the video"></div>
-          <div class="legend" style="margin-top: 8px">
-            <span><span class="mark"></span>Our possession</span>
-            <span><span class="mark mark-grey"></span>Theirs, scored</span>
-            <span><span class="mark mark-light"></span>Theirs</span>
-            <span><span class="mark mark-pale"></span>Turnover</span>
-            <span>Click a block to jump the video there</span>
-          </div>
+  <div class="tg-work" id="work">
+    <section class="tg-card tg-video-card">
+      <div class="tg-stage" id="stage">
+        <video id="video" preload="auto" playsinline></video>
+        <div class="tg-boxes" id="boxes"></div>
+        <div class="tg-stage-note" id="stage-note">Loading the video...</div>
+      </div>
+      <div class="tg-transport">
+        <button class="tg-btn" id="back5" type="button" aria-label="Back 5 seconds">-5s</button>
+        <button class="tg-btn" id="play" type="button" aria-label="Play">
+          <svg id="play-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3l15 9-15 9z"></path></svg>
+          <svg id="pause-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" hidden><path d="M6 4h4v16H6zM14 4h4v16h-4z"></path></svg>
+        </button>
+        <button class="tg-btn" id="fwd5" type="button" aria-label="Forward 5 seconds">+5s</button>
+        <span class="tg-clock" id="clock">0:00</span>
+        <div class="tg-scrub" id="scrub" role="slider" tabindex="0" aria-label="Where in the video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="scrub-fill"></span></div>
+      </div>
+      <!-- The moments still to decide, along the video: open AI Review flags as red rings, settled ones grey. -->
+      <div class="tg-dots" id="undecided" title="Red: still to decide (AI Review). Grey: settled. Click one to go there."><div class="bar"></div></div>
+      <div class="tg-u-line" id="u-line"></div>
+      <div id="strip-wrap" hidden>
+        <div class="strip" id="strip" aria-label="The possessions along the video"></div>
+        <div class="legend tg-legend">
+          <span><span class="mark"></span>Our possession</span>
+          <span><span class="mark mark-grey"></span>Theirs, scored</span>
+          <span><span class="mark mark-light"></span>Theirs</span>
+          <span><span class="mark mark-pale"></span>Turnover</span>
+          <span>Click a block to jump the video there</span>
         </div>
       </div>
-      <div class="hint" id="help">Pause at a shot, click the shooter in the picture, then choose made or missed.</div>
+      <!-- Only when there is something to warn about (a court marked with stand-in clicks). -->
+      <div class="tg-help" id="help" hidden>Pause at a shot, click the shooter in the picture, then choose made or missed.</div>
     </section>
 
-    <aside class="col-side">
+    <aside class="tg-side-col">
       <!-- Shots mode -->
-      <div id="shots-side" class="side">
-        <section class="card">
-          <div class="callout callout-grey small" id="corrections-only">Shots: corrections only. The model has already found the shots; tag here only one it missed or got wrong. AI Review lists where your tags and the model disagree.</div>
-          <div class="shooter">
-            <div class="shooter-number empty" id="shooter-number">?</div>
-            <div class="shooter-text">
-              <div class="small muted">Shooter</div>
-              <div class="shooter-name" id="shooter-name">Click the shooter in the picture</div>
-              <div class="hint" id="shooter-where">Pause the video at the shot first</div>
+      <div id="shots-side" class="tg-side">
+        <section class="tg-card tg-form">
+          <div class="tg-note" id="corrections-only">Shots: corrections only. The model has already found the shots; tag here only one it missed or got wrong. AI Review lists where your tags and the model disagree.</div>
+          <div class="tg-shooter">
+            <span class="shooter-number empty" id="shooter-number">?</span>
+            <div class="tg-shooter-text">
+              <span class="tg-label">Shooter</span>
+              <span class="tg-shooter-name" id="shooter-name">Click the shooter in the picture</span>
+              <span class="tg-label" id="shooter-where">Pause the video at the shot first</span>
             </div>
           </div>
-          <div class="typed" id="typed">
-            <span class="small muted">Not boxed? Type it:</span>
-            <div class="segment" id="typed-team" role="group" aria-label="Team"></div>
-            <input id="typed-number" type="text" inputmode="numeric" placeholder="No." aria-label="Jersey number" maxlength="2">
+          <div class="tg-typed" id="typed">
+            <span class="tg-typed-words">Not boxed? Type it:</span>
+            <div class="tg-teams" id="typed-team" role="group" aria-label="Team"></div>
+            <input class="tg-number" id="typed-number" type="text" inputmode="numeric" placeholder="No." aria-label="Jersey number" maxlength="2">
           </div>
-          <div class="kind-row" id="kinds">
+          <div class="tg-kinds" id="kinds">
             <button type="button" data-kind="2">2 points</button>
             <button type="button" data-kind="3">3 points</button>
             <button type="button" data-kind="ft">Free throw</button>
           </div>
-          <div class="hint" id="kind-hint" hidden></div>
-          <div class="result-row">
-            <button class="made" id="made" type="button">MADE</button>
-            <button class="missed" id="missed" type="button">MISSED</button>
+          <div class="tg-kind-hint" id="kind-hint" hidden></div>
+          <div class="tg-result">
+            <button class="tg-made" id="made" type="button">Made</button>
+            <button class="tg-missed" id="missed" type="button">Missed</button>
           </div>
         </section>
 
-        <section class="card" style="gap: 8px">
-          <div class="card-head middle">
-            <h2 class="card-title">Tagged so far</h2>
-            <button class="undo" id="undo" type="button" disabled>Undo last</button>
+        <section class="tg-card tg-list-card">
+          <div class="tg-list-head">
+            <h2 class="tg-list-title">Tagged so far</h2>
+            <button class="tg-undo" id="undo" type="button" disabled>Undo last</button>
           </div>
-          <div class="small muted" id="points-line" hidden></div>
-          <div class="tagged" id="tagged"><div class="hint">No shots tagged yet.</div></div>
-          <a class="btn btn-light btn-block" id="heat-link" href="game.html" style="margin-top: 6px">See the scoring heat map</a>
+          <div class="tg-small" id="points-line" hidden></div>
+          <div class="tg-tagged" id="tagged"><div class="tg-small">No shots tagged yet.</div></div>
+          <a class="tg-heat" id="heat-link" href="stats.html">See the scoring heat map</a>
         </section>
       </div>
 
       <!-- Plays mode -->
-      <div id="plays-side" class="side" hidden>
-        <section class="card">
-          <div class="card-head middle">
-            <h2 class="card-title">Possessions</h2>
-            <span class="chip chip-grey" id="poss-count">0 of 0 labelled</span>
+      <div id="plays-side" class="tg-side" hidden>
+        <section class="tg-card tg-plays">
+          <div class="tg-list-head">
+            <h2 class="tg-list-title">Possessions</h2>
+            <span class="chip chip-grey push" id="poss-count" style="margin-left: auto">0 of 0 labelled</span>
           </div>
           <div id="auto-wrap" hidden>
-            <div class="small muted" id="auto-words">Started for you from the ball track: check each one, then Use it (the form opens filled in) or Skip it.</div>
+            <div class="tg-small" id="auto-words">Started for you from the ball track: check each one, then Use it (the form opens filled in) or Skip it.</div>
             <div class="auto-list" id="auto-list"></div>
           </div>
-          <div class="hint">Watch the video. Press <b>Add possession</b> when one starts, <b>End</b> when it ends, then say who had the ball, what they ran and what it came to. Keys: S marks the start, E the end, Space plays and pauses.</div>
+          <div class="tg-hint">Watch the video. Press <b>Add possession</b> when one starts, <b>End</b> when it ends, then say who had the ball, what they ran and what it came to. Keys: S marks the start, E the end, Space plays and pauses.</div>
           <div class="row">
             <button class="btn btn-red" id="add-possession" type="button">Add possession</button>
             <button class="btn btn-link" id="edit-plays" type="button">Edit play names</button>
@@ -284,7 +172,7 @@
             </div>
           </div>
 
-          <div class="poss-list" id="poss-list"><div class="hint">No possessions labelled yet.</div></div>
+          <div class="poss-list" id="poss-list"><div class="tg-hint">No possessions labelled yet.</div></div>
         </section>
       </div>
     </aside>

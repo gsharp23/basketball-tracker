@@ -76,7 +76,7 @@ function drawList() {
   }));
 }
 
-// The timeline under the video: one dot per flag where it happens (amber open, green resolved).
+// The timeline under the video: one dot per flag where it happens (a red ring open, grey resolved).
 function drawTrack() {
   const track = byId('ai-track');
   track.querySelectorAll('.ai-dot').forEach(function (dot) { dot.remove(); });

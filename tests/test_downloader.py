@@ -7,7 +7,6 @@ of test_colab_gate). Run:  /home/gshar/venvs/hoops-tracker/bin/python -m pytest 
 """
 import json
 import os
-import stat
 import sys
 import time
 from pathlib import Path
@@ -22,28 +21,26 @@ import dash_common     # noqa: E402
 import downloader      # noqa: E402
 import library         # noqa: E402
 
-FAKE_SCRIPT = """#!/bin/sh
-# A pretend download: prints percentages, writes the file, exits 0. Arguments: --opponent X --date Y --dest Z
-dest=""
-while [ $# -gt 0 ]; do
-  case "$1" in --dest) dest="$2"; shift ;; esac
-  shift
-done
-echo "Content-Length: 4000000"
-echo "starting 0%"
-sleep 0.2
-echo "halfway 50%"
-sleep 0.2
-printf 'not really a video' > "$dest"
-echo "done 100%"
+# A pretend download, a Python program so it runs on Linux and Windows alike: prints percentages, writes the
+# file, exits 0. Arguments: --opponent X --date Y --dest Z
+FAKE_SCRIPT = """import sys, time
+dest = sys.argv[sys.argv.index("--dest") + 1]
+print("Content-Length: 4000000", flush=True)
+print("starting 0%", flush=True)
+time.sleep(0.2)
+print("halfway 50%", flush=True)
+time.sleep(0.2)
+with open(dest, "w", encoding="utf-8") as f:
+    f.write("not really a video")
+print("done 100%", flush=True)
 """
 
 
-def set_script(tmp_path, text=FAKE_SCRIPT, name="fake_download.sh"):
+def set_script(tmp_path, text=FAKE_SCRIPT, name="fake_download.py"):
+    """Set the download command to run `text` (a Python program) with this very Python."""
     script = tmp_path / name
     script.write_text(text, encoding="utf-8")
-    script.chmod(script.stat().st_mode | stat.S_IEXEC)
-    dash_common.save_settings({"download_script": str(script)})
+    dash_common.save_settings({"download_script": f'"{sys.executable}" "{script}"'})
     return script
 
 
@@ -78,9 +75,10 @@ def test_the_expected_name_reads_back_as_the_same_opponent_and_date(opponent, da
 
 def test_the_command_gets_the_game_filled_in():
     words = downloader.command_for("python3 /x/get.py --who {opponent} --when {date} --to {dest}", "Opponent B", "2026-11-20", Path("/c/a b.mp4"), "s")
-    assert words == ["python3", "/x/get.py", "--who", "Opponent B", "--when", "2026-11-20", "--to", "/c/a b.mp4"]
+    # {dest} is the path as this computer writes it (Windows: \c\a b.mp4)
+    assert words == ["python3", "/x/get.py", "--who", "Opponent B", "--when", "2026-11-20", "--to", str(Path("/c/a b.mp4"))]
     plain = downloader.command_for("/x/get.sh", "Opponent B", "2026-11-20", Path("/c/a.mp4"), "s")
-    assert plain == ["/x/get.sh", "--opponent", "Opponent B", "--date", "2026-11-20", "--dest", "/c/a.mp4"]
+    assert plain == ["/x/get.sh", "--opponent", "Opponent B", "--date", "2026-11-20", "--dest", str(Path("/c/a.mp4"))]
 
 
 # ---------------------------------------------------------------- source 1: the file is already there
@@ -135,7 +133,7 @@ def test_the_command_runs_in_the_background_with_progress(scratch, quiet_jobs, t
 
 
 def test_a_command_that_leaves_no_file_is_a_failure_in_plain_words(scratch, quiet_jobs, tmp_path):
-    set_script(tmp_path, "#!/bin/sh\necho 'cloud said no'\nexit 3\n", "bad.sh")
+    set_script(tmp_path, "print('cloud said no')\nraise SystemExit(3)\n", "bad.py")
     stem = "Lost-Game_2026-11-21"
     downloader.start(stem, "Lost Game", "2026-11-21")
     item = wait_for(stem, "failed")

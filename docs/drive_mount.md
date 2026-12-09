@@ -1,5 +1,9 @@
 # When Ubuntu loses the Google Drive letter (/mnt/g: "No such device")
 
+*This page is for the copy that runs inside Ubuntu (WSL). The Windows copy (C:\HoopsTracker) uses the Drive
+folder directly, as Google Drive for desktop shows it (G:\My Drive\Hoops Tracker): nothing is mounted, and
+none of this applies to it.*
+
 Google Drive for desktop sometimes restarts. Windows still has G:, but Ubuntu's link to it (/mnt/g) dies, and
 the dashboard says Drive is not connected. Remounting needs root. Three ways, easiest first.
 

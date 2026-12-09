@@ -3,72 +3,79 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Improve the detector · Hoops Tracker</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<title>Model Training · Hoops Tracker</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
-<style>
-  .head-counts { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 14px; color: var(--muted); }
-  .head-counts b { color: var(--ink); }
-  .step-row .progress { width: 100%; max-width: 420px; margin-top: 8px; }
-  .footer-line { font-size: 13px; color: var(--muted); }
-  .history { list-style: none; margin: 4px 0 0; padding: 0 0 6px; display: flex; gap: 12px; overflow-x: auto; }
-  .history > li.hint { padding: 6px 0; }
-  .hist { flex: 0 0 204px; position: relative; background: var(--card-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
-  .hist.in-use { border-color: var(--red); background: var(--red-bg); box-shadow: 0 0 0 1px var(--red) inset; }
-  .hist.built { opacity: 0.8; }
-  .hist-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .hist-label { font-family: var(--font-condensed); font-weight: 800; font-size: 30px; line-height: 1; }
-  .hist-state { font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: var(--raised); color: #d0d0d6; white-space: nowrap; }
-  .hist.in-use .hist-state { background: var(--red); color: #ffffff; }
-  .hist-lines { font-size: 12px; color: var(--muted); line-height: 1.5; }
-  .hist-lines b { color: var(--ink); font-weight: 600; }
-  .hist-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; margin-top: auto; }
-  .hist-metrics div { display: flex; flex-direction: column; gap: 2px; }
-  .hist-metrics .k { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--muted); }
-  .hist-metrics .v { font-family: var(--font-condensed); font-weight: 800; font-size: 20px; line-height: 1; }
-  .hist-metrics .v.none { color: var(--muted); font-weight: 600; }
-  .hist-tested { font-size: 12px; color: var(--muted); line-height: 1.4; }
-  .hist-tested b { display: block; color: var(--amber-soft); font-weight: 700; }
-  .hist-tested.none { font-style: italic; }
-</style>
+<link rel="stylesheet" href="training.css">
 </head>
 <body class="area-training">
 <div class="train-shell">
   <aside class="side-bar" id="side-bar"></aside>
-  <main class="train-main">
-    <div class="page-head">
-      <div class="head-text">
-        <a href="home.html" class="back-link">← Home</a>
-        <h1 class="title">Improve the detector</h1>
-        <div class="subtitle">The detector finds Ball, Referee, Player and Hoop in every frame. Six steps, top to bottom.</div>
+  <!-- Model Training as the design draws it (04 · Model Training — Overview): the versions over time, then the six
+       steps. Real numbers only; a number nobody measured is a dash. -->
+  <main class="train-main mt-main">
+    <div class="mt-head">
+      <div class="mt-head-text">
+        <a href="home.html" class="mt-back">← Home</a>
+        <h1 class="mt-title">Model Training</h1>
+        <span class="mt-sub">How the detector has improved over time. It finds Ball, Referee, Player and Hoop in every frame. Six steps, top to bottom.</span>
       </div>
-      <div class="head-side"><div class="head-counts" id="head-counts"></div></div>
+      <div class="mt-facts" id="head-counts"></div>
     </div>
 
-    <!-- The detector over time: one tile per version, oldest first, the one in use marked. Real numbers only; a
-         number that was never measured shows a dash. -->
-    <section class="card" id="history-card">
-      <div class="card-head middle">
-        <h2 class="card-title">Detector versions over time</h2>
-        <span class="card-note" id="history-note"></span>
-        <a href="versions.html" class="card-link-right">All versions and models →</a>
+    <!-- The detector over time: one tile per version, oldest first, the one in use marked. -->
+    <section class="mt-card" id="history-card">
+      <div class="mt-card-line">
+        <h2 class="mt-card-title">Detector versions over time</h2>
+        <span class="mt-card-note" id="history-note"></span>
+        <a href="#all-versions" class="mt-link" id="all-versions-link">All versions and models →</a>
       </div>
-      <ol class="history" id="history" aria-label="Detector versions, oldest first"><li class="hint">Reading the versions...</li></ol>
-      <div class="hint" style="margin-top: 6px">Oldest on the left. Precision and recall come from each model's own score card; mAP50 appears once a version has been scored on the test pictures. A dash means it was never measured. Compare versions only when they were tested on about the same number of boxes.</div>
+      <ol class="mt-history" id="history" aria-label="Detector versions, oldest first"><li class="mt-hint">Reading the versions...</li></ol>
+      <span class="mt-hint">Oldest on the left. Precision and recall come from each model's own score card; mAP50 appears once a version has been scored on the test pictures. A dash means it was never measured. Compare versions only when they were tested on about the same number of boxes.</span>
     </section>
 
-    <section class="card status-card">
-      <span class="big" id="status-step">…</span>
-      <span id="status-block" class="line"></span>
+    <!-- The training step for shots and events (src/tag_learning.py): every game's marks become labels, the ball
+         track's shot finder is checked against them and its confidence cut-off is learned. -->
+    <section class="mt-card" id="tags-card">
+      <div class="mt-card-line">
+        <h2 class="mt-card-title">Learn from your marks</h2>
+        <span class="mt-card-note" id="tags-note">Shots and plays you mark on Game Footage (or tag on Tags) teach the shot finder.</span>
+        <button class="mt-btn mt-btn-red" type="button" id="tags-learn">Learn from marks</button>
+      </div>
+      <div id="tags-result"><span class="mt-hint">Reading...</span></div>
     </section>
 
-    <div class="step-rows" id="steps"></div>
+    <section class="mt-card mt-status">
+      <span class="mt-status-big" id="status-step">…</span>
+      <span id="status-block" class="mt-status-line"></span>
+    </section>
 
-    <div class="footer-line">When step 6 is done the list resets to step 1 for the next batch of pictures. Nothing here changes a game's stats until you press Use this one. <a href="versions.html">All versions and models →</a></div>
+    <div class="mt-steps" id="steps"></div>
+
+    <span class="mt-hint">When step 6 is done the list resets to step 1 for the next batch of pictures. Nothing here changes a game's stats until you press Use this one. <a href="#all-versions">All versions and models →</a></span>
+
+    <!-- The plain list of every version and every model, with Score again and Use this one (also on versions.html). -->
+    <section class="mt-card" id="all-versions">
+      <div class="mt-card-line">
+        <h2 class="mt-card-title">All versions</h2>
+        <span class="mt-card-note" id="scoring-note"></span>
+        <a href="versions.html" class="mt-link">Open on its own page</a>
+      </div>
+      <table class="mt-table">
+        <thead><tr><th>Version</th><th>Built</th><th>Pictures</th><th>Test</th><th>Variations</th><th>Score</th><th></th></tr></thead>
+        <tbody id="version-rows"><tr><td colspan="7" class="muted">Reading...</td></tr></tbody>
+      </table>
+      <div class="mt-card-line"><h2 class="mt-card-title">All models</h2></div>
+      <table class="mt-table">
+        <thead><tr><th>Model</th><th>From version</th><th>Trained</th><th>Score</th><th>In use</th><th></th></tr></thead>
+        <tbody id="model-rows"></tbody>
+      </table>
+    </section>
   </main>
 </div>
 <script src="app.js"></script>
 <script src="improve.js"></script>
+<script src="improve_tags.js"></script>
 </body>
 </html>

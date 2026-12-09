@@ -68,7 +68,9 @@ def test_a_season_that_is_gone_shows_the_current_one(seasons):
 
 def test_the_sidebar_line_follows_the_chosen_season(seasons):
     new_id, old_id = seasons
-    assert pipeline.side(old_id) == {"season": "2019-20", "season_id": old_id, "record": "0–1"}
+    old = pipeline.side(old_id)
+    assert {key: old[key] for key in ("season", "season_id", "record")} == {"season": "2019-20", "season_id": old_id, "record": "0–1"}
+    assert [game["title"] for game in old["games"]] == ["vs Hill Top"]
     side = pipeline.side()
     assert side["season_id"] == new_id and side["record"] == "1–0"
 
@@ -139,7 +141,5 @@ def test_the_pages_ask_for_the_chosen_season_and_the_tag_screen_is_left_alone():
     stats = (WEB / "stats.js").read_text(encoding="utf-8")
     assert "/api/stats/season/" in stats and "Season totals" in stats
     assert "ds-season" in (WEB / "dataset.js").read_text(encoding="utf-8")
-    # The Tag screen keeps its own full-width top bar: no sidebar, no season picker.
-    tag = (WEB / "tag.html").read_text(encoding="utf-8")
-    assert "season-pick" not in tag and "side-bar" not in tag
-    assert "KEEP_TOP_BAR = /(^|\\/)tag\\.html$/" in app
+    # The Tags screen has the menu too now (the design draws it there); it can be folded away for width.
+    assert "KEEP_TOP_BAR = /^$/" in app

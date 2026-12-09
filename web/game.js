@@ -3,7 +3,7 @@
    the court set-up. The video, the live court, the score tiles, the players and the heat map left this page: the
    game's numbers are its Game Stats tab. Its API is src/api_game.py; the shared pieces are in src/dash_api.py. */
 
-renderHeader('games');
+renderHeader('game');
 
 let current = null;        // {video, name, game} from currentGame()
 let summary = null;        // GET /api/game/<stem>/summary
@@ -20,7 +20,38 @@ function theirTeam() { return summary && summary.teams.their_team; }
 
 /* ================================ start ================================ */
 
+// A game on the schedule with no video yet (its address is the name its download will have): the same page, its
+// six steps and what to do now (game_pipeline.js reads GET /api/pipeline/<stem>, which knows scheduled games), its
+// tabs; the court, detections and processing cards wait for the video.
+async function scheduledOnly(stem) {
+  const listed = await api('/api/games');
+  if (listed.games.some(function (game) { return game.name === stem; })) return null;
+  try { return await api('/api/pipeline/' + enc(stem)); } catch (problem) { return null; }
+}
+
+function showScheduled(stem, game) {
+  fillGameTabs(stem, 'pipeline');
+  api('/api/branding').catch(function () { return {}; }).then(function (branding) {
+    const us = (branding && branding.mascot) || 'Us';
+    const typed = game.score_us !== null && game.score_us !== undefined && game.score_them !== null && game.score_them !== undefined;
+    byId('game-title').textContent = us + (typed ? ' ' + game.score_us + ' · ' + game.score_them + ' ' : ' vs ') + (game.opponent || '?');
+  });
+  document.title = (game.opponent ? 'vs ' + game.opponent : stem) + ' · Hoops Tracker';
+  const where = game.home === true ? 'Home' : game.home === false ? 'Away' : '';
+  byId('game-line').textContent = [game.date ? fmtDate(game.date) : '', game.time, where,
+    game.video && game.video.scheduled ? 'Not played yet: the video comes after the game' : 'No video yet'].filter(Boolean).join(' · ');
+  if (game.season_id) {
+    byId('back-link').href = withParams('games.html', { season: game.season_id });
+  }
+  ['court', 'detections', 'processing', 'model-card'].forEach(function (id) { byId(id).hidden = true; });
+}
+
 async function setup() {
+  const asked = urlParam('game');
+  if (asked) {
+    const waiting = await scheduledOnly(asked);
+    if (waiting) { showScheduled(asked, waiting); return; }
+  }
   current = await currentGame();
   if (!current) {
     byId('game-title').textContent = 'No game chosen';
@@ -28,7 +59,6 @@ async function setup() {
     document.querySelectorAll('main > .now-grid, #court, #detections, #pipeline-card').forEach(function (part) { part.hidden = true; });
     return;
   }
-  byId('link-ours').href = withParams('game.html', { game: current.name });
   fillGameTabs(current.name, 'pipeline');
   const [reply, branding] = await Promise.all([
     api('/api/game/' + enc(current.name) + '/summary'),
@@ -101,6 +131,9 @@ function showHead() {
   if (summary.season) {
     back.textContent = '← Games · ' + seasonName(summary.season.name);
     back.href = withParams('games.html', { season: summary.season.id });
+  } else if (/(^|\/)training videos\//i.test(current.video || '')) {
+    back.textContent = '← Training Film';      // a training video: its game page, same steps, back to its list
+    back.href = 'random.html';
   } else {
     back.textContent = '← Games';
     back.href = 'games.html';
@@ -137,7 +170,6 @@ function showHead() {
   select.replaceChildren.apply(select, labels.map(function (label) { return el('option', { value: label, selected: label === ourTeam() }, label); }));
   byId('opponent-name').value = info.opponent || '';
 
-  byId('link-opponent').href = summary.opponent ? withParams('team.html', { team: summary.opponent.id }) : 'teams.html';
   byId('provisional').hidden = !summary.stand_in_court;
 }
 

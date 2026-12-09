@@ -49,6 +49,7 @@ import numpy as np
 
 import config
 import court_mapper
+import frame_reader
 import court_model
 
 # --- Positions ---
@@ -501,7 +502,7 @@ def close_video_writer(writer):
 
 def count_frames(path):
     """How many frames of a video can really be read (the SD card has damaged files before)."""
-    capture = cv2.VideoCapture(str(path))
+    capture = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
     count = 0
     while capture.grab():
         count += 1
@@ -532,21 +533,17 @@ def render(video, positions):
 
     print(f"Making the video ({len(records)} frames, {size[0]} x {size[1]}) ...", flush=True)
     writer = open_video_writer(unfinished, size, tracks["fps"] / tracks["stride"])
-    capture = cv2.VideoCapture(str(source))
     last = max(records)
     index, written = -1, 0
     started = last_print = time.time()
     problem = None
     try:
-        # Read the video from the start. grab() only steps forward; retrieve() makes the
-        # picture, and we ask for it only on the sampled frames. Stop at the first frame
-        # that cannot be read, whatever the file says its length is.
-        while index < last and capture.grab():
-            index += 1
-            if index not in records:
-                continue
-            ok, frame = capture.retrieve()
-            if not ok:
+        # The video is read from the start in a background thread (frame_reader), which hands over only the sampled
+        # frames, in order: unpacking the frames then goes on while this loop draws and ffmpeg packs, instead of
+        # in between on the same CPU core. It stops at the first frame that cannot be read, whatever the file says
+        # its length is.
+        for index, frame in frame_reader.read(source, set(records), last):
+            if frame is None:
                 break
             players = spots.get(index, [])
             seconds = int(index / tracks["fps"])
@@ -573,7 +570,6 @@ def render(video, positions):
         problem = "Stopped by Ctrl+C before the video was finished."
     except BrokenPipeError:
         problem = "ffmpeg stopped while writing the video (is the disk full?)."
-    capture.release()
     if problem:
         close_video_writer(writer)
         unfinished.unlink(missing_ok=True)
@@ -590,8 +586,26 @@ def render(video, positions):
     return target
 
 
+SKIPPED_NOTE = "tactical.skipped"
+
+
+def video_wanted():
+    """False when this run was asked to leave the top-down video out (the Colab notebook's TOP_DOWN_VIDEO = False,
+    which sets HOOPS_SKIP_TOPDOWN_VIDEO=1). It is the slowest thing after the detection that nothing else needs:
+    the positions, the stats and every screen work without it."""
+    return os.environ.get("HOOPS_SKIP_TOPDOWN_VIDEO", "").strip() != "1"
+
+
+def skipped_note(video):
+    """outputs/<video>/tactical.skipped: left there when the video was left out on purpose, so the stage counts as
+    done without tactical.mp4 (main.stage_files), on Colab and on the laptop the results come back to."""
+    return config.output_dir(video) / SKIPPED_NOTE
+
+
 def run(video=config.DEFAULT_VIDEO, make_video=True):
     """Do the whole step for one video. Returns the positions (as in positions.json)."""
+    skip = make_video and not video_wanted()
+    make_video = make_video and not skip
     if make_video:
         config.require_video(video)
     require_inputs(video)
@@ -603,6 +617,12 @@ def run(video=config.DEFAULT_VIDEO, make_video=True):
     print_positions_summary(video, positions, counts)
     if make_video:
         render(video, positions)
+        skipped_note(video).unlink(missing_ok=True)
+    elif skip:
+        skipped_note(video).write_text("The top-down video was left out of this run on purpose (it is slow to make).\n"
+                                       f"To make it:  python src/tactical_view.py --video {video}\n", encoding="utf-8")
+        print("  The top-down video (tactical.mp4) was left out, as asked. To make it later:\n"
+              f"    python src/tactical_view.py --video {video}")
     return positions
 
 

@@ -4,50 +4,84 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home · Hoops Tracker</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700;800&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 </head>
 <body class="area-home">
 <div class="train-shell">
   <aside class="side-bar" id="side-bar"></aside>
-  <main class="train-main">
-    <div class="page-head middle">
-      <div class="head-text">
-        <h1 class="title title-small">Home</h1>
-        <div class="subtitle" id="home-line">The season: roster and stats</div>
-      </div>
-      <div class="head-side" id="home-season"></div>
-    </div>
+  <!-- Home as the design draws it (01 · Home): the season's six numbers, the roster beside one player's shot chart,
+       and the season schedule with its month chips. -->
+  <main class="train-main hm-main">
+    <h1 class="hm-title">Home</h1>
 
-    <!-- The roster: 12 slots (more when the team has more players). The coach types the jersey numbers and names;
-         the AI reads them for detection and tagging. Click a player for their season numbers below. -->
-    <section class="card" id="roster-card">
-      <div class="card-head middle">
-        <h2 class="card-title">Roster <span class="roster-count" id="roster-count">12 slots</span></h2>
-        <div class="row push" style="gap: 8px">
-          <button class="btn btn-outline btn-sm" type="button" id="roster-edit">Edit roster</button>
-          <button class="btn btn-outline btn-sm" type="button" id="roster-cancel" hidden>Cancel</button>
-          <button class="btn btn-red btn-sm" type="button" id="roster-save" hidden>Save roster</button>
-        </div>
+    <section class="hm-card hm-stats" id="season-stats">
+      <div class="hm-card-line">
+        <span class="hm-card-title">Season stats</span>
+        <span class="hm-card-note" id="season-stats-note"></span>
       </div>
-      <!-- Numbers the AI read in the games that no roster player explains. -->
-      <div class="callout callout-yellow small" id="roster-flags" hidden></div>
-      <div class="roster-grid" id="roster-grid"><div class="hint">Reading the roster...</div></div>
+      <div class="hm-kpis" id="team-tiles"></div>
     </section>
 
-    <!-- The season's numbers: the team first, then the player picked on the roster (or every player). -->
-    <section class="card" id="season-stats">
-      <div class="card-head middle">
-        <h2 class="card-title">Season stats</h2>
-        <span class="small muted push" id="season-stats-note"></span>
+    <div class="hm-pair">
+      <!-- The roster with each player's season totals. Click a row for that player's shot chart; Edit roster types
+           the numbers and names (the AI reads them for detection and tagging). -->
+      <section class="hm-card hm-roster" id="roster-card">
+        <div class="hm-card-head">
+          <span class="hm-card-title">Roster</span>
+          <span class="hm-card-note-left" id="roster-count"></span>
+          <button class="hm-btn" type="button" id="roster-edit">Edit roster</button>
+          <div class="hm-edit-buttons" id="roster-edit-buttons" hidden>
+            <button class="hm-btn" type="button" id="roster-add">Add player</button>
+            <button class="hm-btn hm-btn-quiet" type="button" id="roster-cancel">Cancel</button>
+            <button class="hm-btn hm-btn-red" type="button" id="roster-save">Save roster</button>
+          </div>
+        </div>
+        <!-- Numbers the AI read in the games that no roster player explains. -->
+        <div class="hm-flags" id="roster-flags" hidden></div>
+        <div id="roster-grid"><div class="hm-empty">Reading the roster...</div></div>
+      </section>
+
+      <section class="hm-card hm-court-card" id="player-panel">
+        <div class="hm-court-words">
+          <span class="hm-card-title" id="court-title">Shot chart</span>
+          <span class="hm-card-note-left" id="court-sub">No shots tagged yet</span>
+        </div>
+        <div class="hm-court" id="hm-court"></div>
+        <span class="hm-hint">Click a player in the roster to see where they scored</span>
+      </section>
+    </div>
+
+    <!-- The season's games: date, opponent, where, result (click to type the score), progress through the six
+         steps, the video, the detector model and the next thing to do. -->
+    <section class="hm-card hm-sched" id="schedule">
+      <div class="hm-card-head">
+        <span class="hm-card-title">Season schedule</span>
+        <div class="hm-chips" id="month-chips"></div>
+        <button class="hm-btn" type="button" id="sched-add-open">Add game</button>
       </div>
-      <div class="team-tiles" id="team-tiles"></div>
-      <div id="player-panel" class="player-panel"></div>
+      <!-- Add a game to the season's schedule (POST /api/seasons/<id>/schedule): a new opponent name makes the team.
+           Each row's Delete takes a game off the schedule (DELETE /api/seasons/<id>/schedule/<fixture>). -->
+      <form class="hm-add" id="sched-add" hidden autocomplete="off">
+        <label class="hm-add-field"><span>Date</span><input id="sched-add-date" type="date" required></label>
+        <label class="hm-add-field"><span>Time</span><input id="sched-add-time" type="time"></label>
+        <label class="hm-add-field hm-add-wide"><span>Opponent</span><input id="sched-add-opponent" type="text" maxlength="60" list="sched-team-names" placeholder="Who the game is against" required><datalist id="sched-team-names"></datalist></label>
+        <label class="hm-add-field"><span>Where</span><select id="sched-add-home"><option value="home">Home</option><option value="away">Away</option><option value="">Not sure</option></select></label>
+        <div class="hm-add-buttons">
+          <button class="hm-btn hm-btn-quiet" type="button" id="sched-add-cancel">Cancel</button>
+          <button class="hm-btn hm-btn-red" type="submit" id="sched-add-save">Add to schedule</button>
+        </div>
+      </form>
+      <div class="hm-sched-row hm-sched-headings" aria-hidden="true">
+        <span>Date</span><span>Game</span><span>Location</span><span>Result</span><span>Progress</span><span>Video</span><span>Model</span><span class="right">Next</span>
+      </div>
+      <div id="sched-rows"><div class="hm-empty">Reading the schedule...</div></div>
     </section>
   </main>
 </div>
 <script src="app.js"></script>
+<script src="sched.js"></script>
 <script src="home.js"></script>
 </body>
 </html>

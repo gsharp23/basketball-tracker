@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Game Stats · Hoops Tracker</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@1,800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 <style>
@@ -186,55 +186,115 @@
   .st-head .view-tabs { justify-self: start; }
   .st-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* ---- Game Stats, Box score: the roster numbers on the left, the score and the box score in the middle ---- */
-.st-head .game-tabs { justify-self: center; }
-.st-sub .head-score { margin-left: auto; }
-#st-page[data-view="box"] .st-sub .head-score { display: none; }   /* the score is large in the middle instead */
-.st-draft { margin: 0; }
-.gs-grid { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: start; }
-.gs-roster { display: flex; flex-direction: column; gap: 12px; }
-.gs-team { align-self: flex-start; }
-.gs-numbers { display: grid; grid-template-columns: repeat(2, 44px); gap: 10px; }
-.gs-no { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--dark-pane); box-shadow: inset 0 0 0 1px var(--line-strong); color: #ffffff; font-family: var(--font-condensed); font-weight: 800; font-size: 16px; cursor: pointer; }
-.gs-no:hover { box-shadow: inset 0 0 0 2px var(--red); }
-.gs-no.on { background: var(--red); box-shadow: none; }
-.gs-center { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.gs-score { text-align: center; padding: 18px 16px 14px; }
-.gs-score-title { font-family: var(--font-condensed); font-weight: 800; font-size: 16px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--header-text); }
-.gs-big { display: flex; justify-content: center; align-items: center; gap: 22px; margin: 6px 0 2px; }
-.gs-side { display: flex; flex-direction: column; align-items: center; min-width: 90px; }
-.gs-num { font-family: var(--font-condensed); font-weight: 800; font-size: 64px; line-height: 1; color: #ffffff; }
-.gs-num.them { color: var(--red-soft); }
-.gs-num.none { color: var(--mid); }
-.gs-dash { font-family: var(--font-condensed); font-weight: 800; font-size: 40px; color: var(--muted); }
-.gs-who { font-size: 12px; color: var(--muted); margin-top: 4px; }
-.gs-score-from { font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
-@media (max-width: 760px) { .gs-grid { grid-template-columns: 1fr; } .gs-numbers { grid-template-columns: repeat(auto-fill, 44px); } }
+/* ---- Game stats as the design draws it (01a): the box score by quarter, then the two teams' box scores side by side,
+   the opponent's under its roster & colours card. Exact values from the mockup. ---- */
+#st-page.gm-main { max-width: none; margin: 0; }
+.gs-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.gs-sub select { height: 30px; max-width: 320px; padding: 0 8px; border-radius: 7px; border: 1px solid #2a2a2e; background: #1b1b1e; color: #f4f4f5; font: 600 13px var(--font); }
+.gs-switch { display: inline-flex; gap: 2px; padding: 3px; background: #161618; border: 1px solid #232327; border-radius: 8px; }
+.gs-switch button { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #a1a1a8; font: 600 12px var(--font); cursor: pointer; }
+.gs-switch button.on { background: #2a2a2e; color: #f4f4f5; }
+.st-draft, #st-early { margin: 0; }
+.gs-card { background: #161618; border: 1px solid #232327; border-radius: 10px; overflow: hidden; }
+.gs-q-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(var(--q, 4), 90px) 120px; gap: 10px; align-items: center; padding: 16px 24px; border-top: 1px solid #232327; }
+.gs-q-row.head { padding: 14px 24px; border-top: 0; font: 600 11px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #8b8b92; }
+.gs-q-row.head span + span { text-align: center; }
+.gs-q-team { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gs-q-name { font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 22px; line-height: 1; color: #f4f4f5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-q-who { font: 500 12px var(--font); color: #8b8b92; }
+.gs-q-pts { text-align: center; font: 600 20px var(--font); color: #e6e6e8; font-variant-numeric: tabular-nums; }
+.gs-q-final { text-align: center; font-family: var(--font-condensed); font-weight: 700; font-size: 40px; line-height: 1; color: #f4f4f5; }
+.gs-q-final.us { color: #d81e27; }
+.gs-q-none { color: #6b6b73; }
+.gs-q-note { padding: 0 24px 14px; font: 500 12px var(--font); color: #8b8b92; }
+/* Edit scores: every quarter and the final become a box. */
+.gs-q-headline { display: flex; align-items: center; gap: 12px; }
+.gs-q-row .gs-q-edit, .gs-q-row .gs-q-actions .gs-btn { height: 26px; padding: 0 10px; font-size: 11px; letter-spacing: .06em; }
+.gs-q-actions { display: inline-flex; gap: 6px; }
+.gs-q-input { width: 64px; height: 36px; text-align: center; background: #0f0f11; border: 1px solid #2a2a2e; border-radius: 7px; color: #f4f4f5; font: 600 18px var(--font); }
+.gs-q-final .gs-q-input { width: 80px; font-size: 22px; }
+.gs-q-input::-webkit-inner-spin-button, .gs-q-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.gs-q-input { -moz-appearance: textfield; }
+.gs-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.gs-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.gs-box { display: flex; flex-direction: column; }
+.gs-box-head { padding: 16px 20px; display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid #232327; }
+.gs-box-name { font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 22px; line-height: 1; color: #f4f4f5; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-box-pts { margin-left: auto; font-family: var(--font-condensed); font-weight: 700; font-size: 24px; line-height: 1; color: #f4f4f5; }
+.gs-line { display: grid; grid-template-columns: 44px minmax(0, 1fr) 52px 70px 62px 56px; gap: 10px; align-items: center; padding: 11px 20px; border-bottom: 1px solid #1d1d21; font: 500 14px var(--font); font-variant-numeric: tabular-nums; color: #e6e6e8; }
+.gs-line > span:nth-child(n+3) { text-align: right; }
+.gs-line.head { padding: 10px 20px; font: 600 11px/1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: #8b8b92; border-bottom: 1px solid #232327; }
+.gs-line.player { cursor: pointer; }
+.gs-line.player:hover { background: #1b1b1e; }
+.gs-line .no { font: 700 17px/1 var(--font-condensed); color: #8b8b92; }
+.gs-line .nm { font-weight: 600; color: #f4f4f5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-line .nm.unknown { color: #8b8b92; font-weight: 500; }
+.gs-line .pts { font-weight: 700; color: #f4f4f5; }
+.gs-line.team { margin-top: auto; padding: 14px 20px; background: #1a1a1d; border-bottom: 0; font: 600 14px var(--font); color: #f4f4f5; }
+.gs-box-empty { padding: 16px 20px; font: 500 13px var(--font); color: #8b8b92; }
+.gs-box-note { padding: 10px 20px; font: 500 12px var(--font); color: #8b8b92; border-top: 1px solid #1d1d21; }
+/* The opponent's roster & colours: saved to the team, so every game against them starts with it. */
+.gs-opp { padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; }
+.gs-opp-words { display: flex; flex-direction: column; gap: 4px; }
+.gs-opp-title { font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 20px; line-height: 1; color: #f4f4f5; }
+.gs-opp-why { font: 500 13px/1.45 var(--font); color: #a1a1a8; }
+.gs-opp-carried { padding: 10px 12px; border-radius: 7px; background: #1b1b1e; border: 1px solid #2a2a2e; font: 500 12px/1.45 var(--font); color: #e6e6e8; }
+.gs-colours { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.gs-colour-set { display: flex; flex-direction: column; gap: 10px; }
+.gs-lab { font: 600 11px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #a1a1a8; }
+.gs-swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+.gs-swatch { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
+.gs-swatch .dot { width: 30px; height: 30px; border-radius: 50%; box-shadow: 0 0 0 1px #3a3a40; }
+.gs-swatch .word { font: 600 11px var(--font); color: #8b8b92; }
+.gs-swatch.on .dot { box-shadow: 0 0 0 1px #3a3a40, 0 0 0 3px #161618, 0 0 0 5px #d81e27; }
+.gs-swatch.on .word { color: #f4f4f5; }
+.gs-swatch:focus-visible { outline: 2px solid #d81e27; outline-offset: 2px; border-radius: 6px; }
+.gs-slots-head { display: flex; align-items: baseline; gap: 8px; }
+.gs-slots-count { font: 500 12px var(--font); color: #8b8b92; }
+.gs-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gs-slot { display: flex; gap: 6px; }
+.gs-slot input { height: 40px; background: #0f0f11; border: 1px solid #2a2a2e; border-radius: 7px; color: #f4f4f5; outline: none; }
+.gs-slot input:focus { border-color: #d81e27; }
+.gs-slot .num { width: 56px; flex: none; padding: 0 8px; font: 700 17px var(--font-condensed); text-align: center; }
+.gs-slot .name { flex: 1; min-width: 0; padding: 0 12px; font: 500 14px var(--font); }
+.gs-opp-foot { display: flex; align-items: center; gap: 8px; padding-top: 14px; border-top: 1px solid #26262a; flex-wrap: wrap; }
+.gs-btn { height: 38px; padding: 0 14px; border: 1px solid #3a3a40; border-radius: 7px; background: transparent; color: #f4f4f5; font: 600 13px var(--font); cursor: pointer; }
+.gs-btn:hover { border-color: #6b6b73; }
+.gs-btn.push { margin-left: auto; }
+.gs-btn.red { padding: 0 16px; border: 0; background: #d81e27; color: #ffffff; font-family: var(--font-condensed); font-weight: 700; text-transform: uppercase; font-size: 14px; }
+.gs-btn.red:hover { background: #e52a33; }
+.gs-btn:disabled { opacity: .55; cursor: default; }
+.gs-opp-none { font: 500 13px/1.45 var(--font); color: #a1a1a8; }
+.gs-opp-none a { color: #f4f4f5; }
+/* The play-by-play, kept under the design's cards. */
+#st-pbp { border-radius: 10px; border-color: #232327; background: #161618; }
+@media (max-width: 1180px) { .gs-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .gs-q-row { grid-template-columns: minmax(0, 1fr) repeat(var(--q, 4), 40px) 64px; padding: 12px 14px; } .gs-slots, .gs-colours { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body class="area-analysis">
 <header class="site-header" id="site-header"></header>
 
-<main class="page page-wide" id="st-page" data-view="box" data-scope="game">
-  <!-- The page head: the title and the game, the five game tabs, and the Box score / Shot chart switch. The switch
-       swaps only the middle of the page. Season numbers are on Home now; stats.html?scope=season still adds them up. -->
-  <div class="st-head" id="st-head">
-    <div class="st-title">
-      <a href="games.html" class="back-link" id="back-link">← Games</a>
-      <h1 class="title st-h1">Game Stats</h1>
+<main class="page page-wide gm-main" id="st-page" data-view="box" data-scope="game">
+  <!-- The page head as the design draws it: back to the games, the title, one line (opponent · date · home or away),
+       and the six tabs of the game at the right. Under it the game picker and the Box score / Shot chart switch
+       (the shot chart with its filters and clips is the second view of this page: stats.html?view=shots). -->
+  <div class="gm-head" id="st-head">
+    <div class="gm-head-words">
+      <a href="home.html" class="gm-back" id="back-link">← Games</a>
+      <h1 class="gm-title">Game stats</h1>
+      <span class="gm-line" id="st-line">Tagged shots</span>
     </div>
-    <nav class="game-tabs" id="game-tabs" aria-label="The five tabs of this game"></nav>
-    <nav class="view-tabs" id="view-tabs" aria-label="Box score or shot chart">
-      <button type="button" class="on" id="tab-view-box" data-view="box" title="The score, the box score and the play-by-play">Box score</button>
-      <button type="button" id="tab-view-shots" data-view="shots" title="Every shot on the court (the heat map), with filters and a playlist of clips">Shot chart</button>
-    </nav>
+    <nav class="game-tabs" id="game-tabs" aria-label="The six tabs of this game"></nav>
   </div>
 
-  <!-- Which game, and one line that says what the numbers are made of. -->
-  <div class="st-sub" id="st-sub">
-    <select id="game-pick" class="inline-select" aria-label="Game"></select>
-    <span class="subtitle-small" id="st-line">Tagged shots</span>
-    <div class="head-score" id="st-score"></div>
+  <div class="gs-sub" id="st-sub">
+    <select id="game-pick" aria-label="Game"></select>
+    <nav class="gs-switch" id="view-tabs" aria-label="Box score or shot chart">
+      <button type="button" class="on" id="tab-view-box" data-view="box" title="The box score by quarter and both teams' players">Box score</button>
+      <button type="button" id="tab-view-shots" data-view="shots" title="Every shot on the court (the heat map), with filters and a playlist of clips">Shot chart</button>
+    </nav>
+    <div class="head-score" id="st-score" hidden></div>
   </div>
 
   <!-- The gate: the numbers are a draft until every AI Review flag of this game is resolved. -->
@@ -267,36 +327,43 @@
     <div class="st-frow" id="g-player"><div class="fgroup"><span class="lab">Player</span><div class="seg" id="f-player"></div></div></div>
   </div>
 
-  <!-- Box score: the roster numbers on the left, the score and the box score in the middle. -->
-  <div class="gs-grid" id="gs-box">
-    <section class="st-panel gs-roster" id="roster-card">
-      <div class="st-panel-head">
-        <h2 class="panel-title" id="roster-title">Roster</h2>
+  <!-- Box score (the design's 01a): the points of each quarter and the final for both teams, then our box score on
+       the left and theirs on the right, over the opponent's roster & colours. -->
+  <div class="gs-col" id="gs-box">
+    <section class="gs-card" id="gs-quarters"></section>
+    <div class="gs-pair">
+      <section class="gs-card gs-box" id="gs-us"></section>
+      <div class="gs-col">
+        <section class="gs-card gs-box" id="gs-them"></section>
+        <!-- Their jersey numbers give the model a reference when it reads numbers. Saved to the team (PUT /api/teams/<id>),
+             so the next game against them starts with it. "Save and run Colab" saves, then sends the game to Colab. -->
+        <section class="gs-card gs-opp" id="opp-card">
+          <div class="gs-opp-words">
+            <span class="gs-opp-title" id="opp-title">Opponent roster &amp; colors</span>
+            <span class="gs-opp-why" id="opp-why">Jersey numbers give the model a reference when it reads numbers.</span>
+          </div>
+          <div class="gs-opp-carried" id="opp-carried" hidden></div>
+          <div class="gs-opp-none" id="opp-none" hidden></div>
+          <div class="gs-colours" id="opp-colours">
+            <div class="gs-colour-set"><span class="gs-lab">Their jersey color</span><div class="gs-swatches" id="jersey-them" role="radiogroup" aria-label="Their jersey color"></div></div>
+            <div class="gs-colour-set"><span class="gs-lab">Our jersey color</span><div class="gs-swatches" id="jersey-us" role="radiogroup" aria-label="Our jersey color"></div></div>
+          </div>
+          <div class="gs-colour-set" id="opp-roster">
+            <div class="gs-slots-head"><span class="gs-lab">Roster</span><span class="gs-slots-count" id="opp-count"></span></div>
+            <div class="gs-slots" id="opp-slots"></div>
+          </div>
+          <div class="gs-opp-foot" id="opp-foot">
+            <button class="gs-btn" type="button" id="opp-add">Add slot</button>
+            <button class="gs-btn push" type="button" id="opp-save">Save roster</button>
+            <button class="gs-btn red" type="button" id="opp-run">Save and run Colab</button>
+          </div>
+        </section>
       </div>
-      <div class="seg gs-team" id="roster-team" role="group" aria-label="Team"><button type="button" data-v="us" class="on">Us</button><button type="button" data-v="them">Them</button></div>
-      <div class="roster gs-numbers" id="roster"></div>
-      <div class="small muted">Click a number: that player's shot spots, makes and misses.</div>
-    </section>
-    <div class="gs-center" id="gs-center">
-      <section class="st-panel gs-score">
-        <div class="gs-score-title">Box score</div>
-        <div class="gs-big" id="gs-big"></div>
-        <div class="gs-score-from" id="gs-score-from">Overall score</div>
-      </section>
-      <section class="st-panel" id="st-tables">
-        <div class="tabs" id="tabs">
-          <button type="button" data-tab="box" class="on">Box score</button>
-          <button type="button" data-tab="opp">Opponent box score</button>
-        </div>
-        <div id="tab-box"></div>
-        <div id="tab-opp" hidden></div>
-        <div class="st-behind" id="st-behind" hidden></div>
-      </section>
-      <section class="st-panel" id="st-pbp">
-        <div class="st-panel-head"><h2 class="panel-title" id="pbp-title">Play by play</h2><span class="small muted push">Click a line to watch it</span></div>
-        <div id="tab-pbp"></div>
-      </section>
     </div>
+    <section class="st-panel" id="st-pbp">
+      <div class="st-panel-head"><h2 class="panel-title" id="pbp-title">Play by play</h2><span class="small muted push">Click a line to watch it</span></div>
+      <div id="tab-pbp"></div>
+    </section>
   </div>
 
   <div class="st-grid" id="st-main">
