@@ -1,0 +1,48 @@
+# Colab speed-up (December 2026)
+
+A full game took 19 hours on Colab: 10.7 h finding players and the ball, 4.9 h mapping the court, 1.6 h making the
+top-down video, 82 min reading jersey numbers. The rule for every change here: **the same results, sooner**. Anything
+that would change a result is off unless asked for.
+
+## What changed
+
+| Change | Where | Results |
+|---|---|---|
+| The detector looks at several frames in one go (8 on a T4 or L4, 16 on an A100, 32 on a G4) instead of one at a time | `detect_track.Detector`, `config.GPU_TIERS` | The same boxes |
+| Half precision (16-bit numbers) on a graphics card | `config.half_precision`, `HOOPS_HALF=0` turns it off | The same boxes to within a rounding of the confidence |
+| The ball tiles of a batch of frames go to the card together, through the same model; the `sahi` package and its second copy of the model are gone | `tiled_ball.Tiler` | The same boxes `sahi` gives when it is handed the right colours (12 of 12 test pictures) |
+| **Bug fixed:** the old tiles saw every frame with red and blue swapped (OpenCV frames handed to `sahi`, which expects the other order), so an orange ball was looked for as a blue one | `tiled_ball.Tiler.balls` | Better: the tiled ball boxes now sit on the ball. Ball boxes differ from earlier runs for this reason |
+| The court stage compares details on the graphics card (idle during that stage) | `court_mapper.clear_pairs`, `HOOPS_COURT_GPU=0` turns it off | Identical pairs (checked against OpenCV) |
+| The top-down video reads the game video in a background thread | `frame_reader.py` | The video is identical, frame for frame (a small gain: 7% on two cores) |
+| With no graphics card the notebook stops at step 5 and the worker refuses to start | `colab_worker.py --need-gpu` | Two earlier sessions ran for hours on the CPU by mistake |
+| The run log names the card, the CPU cores and which card to pick next time | `config.gpu_advice` | |
+
+## Which card
+
+Colab decides which card a session gets; the code cannot choose. In **Runtime > Change runtime type** try them in
+this order: **G4, A100, L4, T4**. When one is not available, pick the next. A faster card uses more compute units
+per hour but finishes sooner. The court stage and the top-down video run on the CPU, so the number of CPU cores
+matters as much as the card for them: the 19-hour game ran on a machine with few cores (court at 2 frames a second),
+earlier games on a bigger machine did the same stage in 28 to 53 minutes.
+
+## Off unless asked for (they change results)
+
+- `config.COLAB_TILE_SKIP_CONF = 0.4`: skip the tiles of a frame whose full-frame ball is already that sure. About
+  a third to a half of the tile work, but a second ball candidate on those frames is lost.
+- `HOOPS_COURT_STILL=1`: a frame in which the camera has not moved takes the court matrix of the last matched frame
+  instead of being matched itself. Tested on a made-up video only (the positions stayed within the 0.6 ft that two
+  matchings of one still picture differ by); not yet tried on a whole real game.
+- `TOP_DOWN_VIDEO = False` in the notebook: leave `tactical.mp4` out. Nothing else needs it; the stage still counts
+  as done (`outputs/<game>/tactical.skipped`).
+
+## Not changed
+
+- Jersey numbers (82 min). Skipping players seen for under a second would be faster but changes which tracking IDs
+  get a number and which training crops are kept.
+- The picture width (1280), the stride (every 3rd frame), the tile size and overlap, every threshold.
+
+## Not measured yet
+
+None of this has run on a real graphics card or a whole real game: the checks were made on the CPU with real court
+pictures and a short made-up video. The first Colab run will show the real speed in `run_log.txt` (frames per
+second in each stage, the card and the cores).

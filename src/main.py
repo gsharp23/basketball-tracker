@@ -91,6 +91,9 @@ def stage_files(video, stage):
     """The files a stage is made from ("inputs") and the files it makes ("outputs")."""
     data, out = config.data_dir(video), config.output_dir(video)
     tracks = data / "tracks.json"
+    # The top-down video may be left out on purpose (tactical_view.video_wanted): the stage is then done without it.
+    topdown = out / "tactical.mp4"
+    left_out = not topdown.exists() and (out / tactical_view.SKIPPED_NOTE).exists()
     files = {
         "detect": ([config.video_path(video)], [tracks]),
         "ball": ([tracks], [data / "ball.json", data / "shot_proposals.json"]),
@@ -98,7 +101,7 @@ def stage_files(video, stage):
         "teams": ([tracks], [data / "teams.json"]),
         "jerseys": ([tracks], [data / "jerseys.json"]),
         "tactical": ([tracks, data / "court_frames.json", data / "teams.json", data / "jerseys.json", data / "ball.json"],
-                     [data / "positions.json", out / "tactical.mp4"]),
+                     [data / "positions.json"] + ([] if left_out else [topdown])),
         "stats": ([tracks, data / "teams.json", data / "jerseys.json", data / "positions.json", config.ROSTER_PATH,
                    data / "shot_proposals.json"],
                   [data / "stats.json", data / "stats.csv", data / "ball_possessions.json"]),
