@@ -73,6 +73,8 @@ import config
 import court_mapper                     # which court files are missing
 import drive_layout                     # the "<season> season" folders in the Drive folder
 import main                             # the stage names and "is this stage done" checks
+from concurrent.futures import ThreadPoolExecutor
+
 from dash_common import read_progress   # reads main.py's printed lines the way the dashboard does
 
 DEFAULT_DRIVE_ROOT = "/content/drive/MyDrive/Hoops Tracker"
@@ -181,32 +183,53 @@ def copy_file(source, target):
         pass
 
 
-def copy_tree(source, target, mirror=False, skip_videos=False):
-    """Copy the files under source to target, only the new and changed ones.
+# How many files are copied at once. Google Drive hands small files over one at a time and slowly (a game has
+# tens of thousands of jersey pictures); several at once is several times quicker. The copies are the same.
+COPY_THREADS = 8
+# A folder copy with this many files or more says how far it is (in worker.log and the Colab cell).
+TELL_EVERY = 2000
+
+
+def copy_tree(source, target, mirror=False, skip_videos=False, leave_out=None, tell=None):
+    """Copy the files under source to target, only the new and changed ones, COPY_THREADS at a time.
 
     mirror=True also deletes files in target that are no longer under source (the
     pipeline removes its unfinished-work folders when a stage finishes; the outbox must not
     keep them, or the next session would "carry on" with work that is already done).
     The copy keeps the modification times where the folder allows it (Google Drive's folder on the laptop
     refuses to set them: there the copy is still made, and changed() falls back to the size).
+    leave_out: a top folder name under source that is not copied now (and not deleted by mirror either).
+    tell(done, total): called every TELL_EVERY files, so a long copy can say how far it is.
+    Returns how many files were looked at.
     """
     source, target = Path(source), Path(target)
     if not source.is_dir():
-        return
-    wanted = lambda path: not (skip_videos and path.suffix.lower() == ".mp4")
-    for path in source.rglob("*"):
-        if path.is_file() and wanted(path):
-            copy = target / path.relative_to(source)
-            if changed(path, copy):
-                copy.parent.mkdir(parents=True, exist_ok=True)
-                copy_file(path, copy)
+        return 0
+
+    def wanted(path, top):
+        if skip_videos and path.suffix.lower() == ".mp4":
+            return False
+        return not (leave_out and path.relative_to(top).parts[0] == leave_out)
+
+    def bring(path):
+        copy = target / path.relative_to(source)
+        if changed(path, copy):
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            copy_file(path, copy)
+
+    paths = [path for path in source.rglob("*") if path.is_file() and wanted(path, source)]
+    with ThreadPoolExecutor(COPY_THREADS) as pool:
+        for count, _ in enumerate(pool.map(bring, paths), 1):
+            if tell and count % TELL_EVERY == 0:
+                tell(count, len(paths))
     if mirror and target.is_dir():
         for path in target.rglob("*"):
-            if path.is_file() and wanted(path) and not (source / path.relative_to(target)).exists():
+            if path.is_file() and wanted(path, target) and not (source / path.relative_to(target)).exists():
                 path.unlink()
         for folder in sorted(target.rglob("*"), reverse=True):      # deepest first
             if folder.is_dir() and not any(folder.iterdir()):
                 folder.rmdir()
+    return len(paths)
 
 
 TIMES_FILE = "file_times.json"
@@ -301,9 +324,14 @@ def bring_in(drive, stem, video):
                   "(it knows people and the ball, not referees or hoops). Upload a trained detector for better results.")
     local = local_video(drive, video)
     outbox = drive.outbox / stem
-    copy_tree(outbox / "data", config.data_dir(local))
-    copy_tree(outbox / "outputs", config.output_dir(local))
-    copy_tree(outbox / "crops", config.crops_dir(local))
+    # The result files first (few, and all the stages need them), the pictures last: tens of thousands of small
+    # files, which Google Drive hands over slowly. Each step says what it is doing, so a long one is not silent.
+    for name, folder in (("data", config.data_dir(local)), ("outputs", config.output_dir(local)),
+                         ("crops", config.crops_dir(local))):
+        drive.log(f"Bringing back the earlier results: {name}/ ...")
+        count = copy_tree(outbox / name, folder,
+                          tell=lambda done, total, name=name: drive.log(f"  {name}/: {done} of {total} files"))
+        drive.log(f"  {name}/: {count} files, done.")
     # Before the court files: one the coach marked again since must stay newer than the results made from the old one.
     put_times_back(outbox, {"data": config.data_dir(local), "outputs": config.output_dir(local)})
     court = drive.inbox / stem
@@ -314,15 +342,96 @@ def bring_in(drive, stem, video):
     return local, ""
 
 
-def send_out(drive, stem, local, no_videos):
-    """The results so far, to the outbox."""
+DIGITS = "digits"       # crops/<game>/digits: every jersey picture read, small. Tens of thousands of files.
+
+
+def send_out(drive, stem, local, no_videos, pictures=True):
+    """The results so far, to the outbox: the result files first, the pictures after them.
+
+    pictures=False leaves the jersey pictures (crops/<game>/digits) for later: looking through tens of thousands
+    of files on Google Drive takes many minutes, and the result files must not wait for that. PictureSender sends
+    them on the side; the copy when the game ends (pictures=True) brings everything up to date.
+    """
     outbox = drive.outbox / stem
     copy_tree(config.data_dir(local), outbox / "data", mirror=True)
-    copy_tree(config.output_dir(local), outbox / "outputs", mirror=True, skip_videos=no_videos)
-    copy_tree(config.crops_dir(local), outbox / "crops", mirror=True)
     note_times(outbox, {"data": config.data_dir(local), "outputs": config.output_dir(local)})
+    copy_tree(config.output_dir(local), outbox / "outputs", mirror=True, skip_videos=no_videos)
+    copy_tree(config.crops_dir(local), outbox / "crops", mirror=True, leave_out=None if pictures else DIGITS)
     # The number reader's model files, so the next session does not download them again.
     copy_tree(config.MODELS_DIR / "easyocr", drive.easyocr)
+
+
+class PictureSender:
+    """Sends the jersey pictures (crops/<game>/digits) to the outbox on the side, one round at a time, so the
+    result files and the heartbeat never wait for them. A round only copies new and changed pictures."""
+
+    def __init__(self, drive, stem, local):
+        self.source = config.crops_dir(local) / DIGITS
+        self.target = drive.outbox / stem / "crops" / DIGITS
+        self.thread = None
+
+    def busy(self):
+        return self.thread is not None and self.thread.is_alive()
+
+    def start(self):
+        """Start a round, unless one is still going."""
+        if not self.busy():
+            self.thread = threading.Thread(target=self.round, daemon=True, name="jersey-pictures-out")
+            self.thread.start()
+
+    def round(self):
+        try:
+            copy_tree(self.source, self.target)
+        except OSError:
+            pass        # Drive hiccup: the next round, or the copy when the game ends, brings them
+
+    def wait(self):
+        if self.thread is not None:
+            self.thread.join()
+
+
+class Pulse:
+    """The heartbeat, in a thread of its own: status.json and worker.log say "still alive" every HEARTBEAT_SECONDS
+    for as long as a game is worked on, also while files are copied in or out (which can take an hour with Google
+    Drive). Before, the heartbeat stopped during those copies and the dashboard said Colab had stopped."""
+
+    def __init__(self, drive, stem, status, seconds=None):
+        self.drive, self.stem, self.status = drive, stem, status
+        self.seconds = HEARTBEAT_SECONDS if seconds is None else seconds
+        self.stage = ""
+        self.lines = None           # what main.py printed so far, once it runs
+        self.seen = 0
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.beat_on, daemon=True, name="heartbeat")
+
+    def beat(self, stage=None, screen=False):
+        """One heartbeat now (and from now on the stage is `stage`)."""
+        with self.lock:
+            if stage is not None:
+                self.stage = stage
+            lines = self.lines[:] if self.lines is not None else None
+            # On the screen only when main.py has been silent since the last one; its own lines say the same otherwise.
+            heartbeat(self.drive, self.stem, self.status, self.stage, lines,
+                      screen=screen or (lines is not None and len(lines) == self.seen))
+            self.seen = len(lines) if lines is not None else 0
+
+    def beat_on(self):
+        while not self.stop.wait(self.seconds):
+            try:
+                self.beat()
+            except OSError:
+                pass        # Drive hiccup: the next beat says it
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.stop.set()
+        self.thread.join(10)
+        with self.lock:     # a beat that is being written finishes before the game's last status is
+            pass
 
 
 def stages_done(local):
@@ -380,7 +489,7 @@ def pipeline_command(local):
             "--imgsz", str(config.COLAB_IMGSZ)]
 
 
-def run_pipeline(drive, stem, local, status, no_videos):
+def run_pipeline(drive, stem, local, status, no_videos, pulse=None):
     """Run main.py on the video, showing and logging its output, with a heartbeat in status.json every 30 seconds
     and the outbox brought up to date every minute, whether or not main.py is printing anything.
 
@@ -415,18 +524,23 @@ def run_pipeline(drive, stem, local, status, no_videos):
     reader.start()
     last_heartbeat = last_update = time.time()
     seen = 0            # how many lines main.py had printed at the last heartbeat
+    pictures = PictureSender(drive, stem, local)
+    if pulse:
+        pulse.lines = lines         # the heartbeat thread reads main.py's stage and frame from these
     try:
         while reader.is_alive():
             reader.join(1)
             now = time.time()
-            if now - last_heartbeat >= HEARTBEAT_SECONDS:
+            if not pulse and now - last_heartbeat >= HEARTBEAT_SECONDS:
                 # On the screen only when main.py has been silent since the last one; its own lines say the same otherwise.
                 heartbeat(drive, stem, status, "starting main.py", lines[:], screen=len(lines) == seen)
                 seen = len(lines)
                 last_heartbeat = now
             if now - last_update >= UPDATE_SECONDS:
-                send_out(drive, stem, local, no_videos)
-                last_update = now
+                # The result files every minute; the jersey pictures on the side, so the results never wait for them.
+                send_out(drive, stem, local, no_videos, pictures=False)
+                pictures.start()
+                last_update = time.time()
     except KeyboardInterrupt:
         # Ctrl+C, or the notebook cell was interrupted. main.py gets the same signal and
         # saves its progress; give it time to do so.
@@ -440,6 +554,7 @@ def run_pipeline(drive, stem, local, status, no_videos):
     finally:
         reader.join(5)
         log.close()
+        pictures.wait()         # one round at a time: the copy that follows brings the rest
     return process.wait(), lines
 
 
@@ -484,24 +599,33 @@ def process_game(drive, video, no_videos):
               "finished": None, "stages": {}, "progress": "preparing", "how_far": None, "message": "", "error": None,
               "stage": "", "frame": None, "frames": None, "heartbeat": None, "heartbeat_at": None}
     stage = "copying the video in"
-    heartbeat(drive, stem, status, stage, screen=False)
     drive.log(f"--- {video.name}: starting" + (" (carrying on from an earlier session)" if earlier else ""))
     local = None
+    pulse = Pulse(drive, stem, status)
+    pulse.beat(stage)
     try:
-        local, problem = bring_in(drive, stem, video)
+        with pulse:
+            local, problem = bring_in(drive, stem, video)
+            if problem:
+                stage = None
+            else:
+                # Which stages are done already is worked out before and after the run, not every minute:
+                # the check reads tracks.json, which is big for a full game.
+                status["stages"] = stages_done(local)
+                stage = "starting main.py"
+                pulse.beat(stage)
+                code, lines = run_pipeline(drive, stem, local, status, no_videos, pulse)
+                pulse.lines = None
+                stage = "copying the results out"
+                pulse.beat(stage)
+                # The result files first: they are in Drive within a minute, whatever the pictures take.
+                send_out(drive, stem, local, no_videos, pictures=False)
+                drive.log("The result files are in the outbox. Sending the jersey pictures...")
+                send_out(drive, stem, local, no_videos)
+                stages = stages_done(local)
         if problem:
-            fail(drive, stem, status, stage, problem)
+            fail(drive, stem, status, "copying the video in", problem)
             return "failed"
-        # Which stages are done already is worked out before and after the run, not every minute:
-        # the check reads tracks.json, which is big for a full game.
-        status["stages"] = stages_done(local)
-        stage = "starting main.py"
-        heartbeat(drive, stem, status, stage, screen=False)
-        code, lines = run_pipeline(drive, stem, local, status, no_videos)
-        stage = "copying the results out"
-        heartbeat(drive, stem, status, stage, screen=False)
-        send_out(drive, stem, local, no_videos)
-        stages = stages_done(local)
     except KeyboardInterrupt:
         if local:
             send_out(drive, stem, local, no_videos)
