@@ -126,7 +126,7 @@ def test_the_command_runs_in_the_background_with_progress(scratch, quiet_jobs, t
             break
         time.sleep(0.05)
     assert item["state"] == "done", item
-    assert item["bytes"] == len(b"not really a video") and item["video"] == f"clips/{stem}.mp4"
+    assert item["bytes"] == len(b"not really a video") and item["video"] == f"clips/2026-2027/{stem}.mp4"
     assert any(state == "downloading" for state, _ in seen), seen
     saved = json.loads((config.DATA_DIR / stem / "download.json").read_text())
     assert saved["total"] == 4000000 and "--dest" in saved["command"] and saved["finished"]
@@ -203,3 +203,22 @@ def test_a_pending_record_goes_when_its_fixture_got_another_video(scratch, quiet
     library.update_fixture(season_id, fixture["id"], {"stem": "gate_game"})
     assert stem in downloader.sweep()
     assert not (config.DATA_DIR / stem).exists()
+
+
+def test_a_download_lands_in_the_seasons_folder(scratch, quiet_jobs, tmp_path):
+    """A game of December 2026 is fetched into <videos>/2026-2027, a game of January 2026 into <videos>/2025-2026,
+    and a name without a date into the videos folder itself. The folder is made when it is not there yet."""
+    assert downloader.season_folder_name("2026-12-08") == "2026-2027"
+    assert downloader.season_folder_name("2027-02-02") == "2026-2027"
+    assert downloader.season_folder_name("2026-01-13") == "2025-2026"
+    assert downloader.season_folder_name("not a date") == ""
+    assert downloader.destination("Opponent-A_2026-12-08") == config.CLIPS_DIR / "2026-2027" / "Opponent-A_2026-12-08.mp4"
+    assert downloader.destination("game1", "2026-01-13") == config.CLIPS_DIR / "2025-2026" / "game1.mp4"
+    assert downloader.destination("game1") == config.CLIPS_DIR / "game1.mp4"
+    set_script(tmp_path)
+    stem = downloader.expected_stem("Opponent C", "2026-12-12")
+    downloader.start(stem, "Opponent C", "2026-12-12")
+    item = wait_for(stem, "done")
+    assert item["state"] == "done"
+    assert (config.CLIPS_DIR / "2026-2027" / f"{stem}.mp4").is_file()
+    assert library.video_of(stem) == f"clips/2026-2027/{stem}.mp4"
