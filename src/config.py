@@ -11,7 +11,11 @@ What is in here
     PLAYER_MODEL, YOLOV8N_MODEL          model weight files
     LAPTOP_MODEL, COLAB_BASE_MODEL       the small base model for the laptop, the bigger one for Colab
     LAPTOP_IMGSZ, COLAB_IMGSZ            picture width the detector runs at: 640 on the laptop, 1280 on Colab
-    COLAB_TILED_BALL                     on Colab, also look for the ball in 640-pixel tiles (sahi)
+    COLAB_TILED_BALL                     on Colab, also look for the ball in 640-pixel tiles
+    COLAB_TILE_SKIP_CONF                 None = tile every frame; a number skips frames whose ball is already that sure
+    gpu_name(), cpu_count()              "Tesla T4, 15 GB" and how many CPU cores, for the run log
+    gpu_tier(), gpu_advice()             which of Colab's cards this is (G4, A100, L4, T4) and which to pick next
+    detect_batch(), half_precision()     how many pictures go to the graphics card at once, and in half precision
     on_colab()                           True inside the Colab worker (it sets HOOPS_ON_COLAB=1)
     detector_path()                      the model the pipeline finds players with (the dashboard's choice)
     CLASS_NAMES                          class numbers of the downloaded player model
@@ -146,14 +150,34 @@ YOLOV8N_MODEL = MODELS_DIR / LAPTOP_MODEL
 # frames are shrunk only to 1280. The laptop stays at 640: 1280 is about four times slower per frame on a CPU.
 LAPTOP_IMGSZ = 640
 COLAB_IMGSZ = 1280
-# On Colab only: also look for the ball in 640-pixel tiles of the frame (the sahi package), which keeps a small ball
-# at its own size. The laptop never imports sahi.
+# On Colab only: also look for the ball in 640-pixel tiles of the frame, which keeps a small ball at its own size
+# (src/tiled_ball.py).
 COLAB_TILED_BALL = True
+# None: the tiles of EVERY frame are looked at, so no ball the tiles could find is lost (the default: quality first).
+# A number (0.4, say) skips the tiles of a frame whose full-frame ball is already that sure. That is faster (the
+# full-frame pass already had a ball box in 65% and 76% of the frames of the first two tiled games), but a second
+# ball candidate the tiles would have added on those frames is then not there.
+COLAB_TILE_SKIP_CONF = None
+# The graphics cards Colab offers, best first for a game: how many frames the detector looks at in one go on each.
+# Colab decides which card a session gets (Runtime > Change runtime type); the code cannot choose, it finds out which
+# one it was given (gpu_tier) and sets itself up for it. A card not in the list is set up by its memory (GPU_BATCH).
+# The CPU always takes one frame at a time, exactly as before. HOOPS_BATCH overrides the number. When a card still
+# runs out of memory the detect stage halves the number by itself and carries on.
+#   (name in Colab's menu, words found in the card's own name, frames at a time)
+GPU_TIERS = [
+    ("G4", ("rtx pro 6000", "rtx 6000", "blackwell"), 32),      # 96 GB, the fastest offered below the H100
+    ("H100", ("h100",), 32),
+    ("A100", ("a100",), 16),                                    # 40 or 80 GB
+    ("L4", ("l4",), 8),                                         # 24 GB
+    ("T4", ("t4",), 8),                                         # 16 GB, the slowest
+]
+# The order to try them in, in Colab's menu, when one is not to be had.
+GPU_ORDER = ["G4", "A100", "L4", "T4"]
+GPU_BATCH = [(70, 32), (30, 16), (12, 8), (0, 4)]          # for a card not named above: (memory in GB from, frames)
 
 # Packages only the Colab notebooks install (their %pip lines name the same ones). requirements.txt, the laptop's
 # list, never has them, and nothing the laptop runs imports them. The tests stand in for them.
 COLAB_PACKAGES = {
-    "sahi": "sahi>=0.11",                                        # process_games.ipynb: the tiled ball search
     "autodistill": "autodistill>=0.1",                           # auto_label.ipynb: Label assist
     "autodistill-grounding-dino": "autodistill-grounding-dino>=0.1",
 }
@@ -431,6 +455,94 @@ def device():
         return wanted
     import torch
     return "cuda:0" if torch.cuda.is_available() else "cpu"
+
+
+def gpu_memory_gb(which=None):
+    """The memory of the graphics card in GB (0 when there is none)."""
+    which = which or device()
+    if which == "cpu":
+        return 0.0
+    try:
+        import torch
+        return torch.cuda.get_device_properties(which).total_memory / 2 ** 30
+    except Exception:           # noqa: BLE001  no card after all, or a torch without graphics card support
+        return 0.0
+
+
+def gpu_name(which=None):
+    """The graphics card in words for the run log: "Tesla T4, 15 GB"; "" on the CPU."""
+    which = which or device()
+    if which == "cpu":
+        return ""
+    try:
+        import torch
+        return f"{torch.cuda.get_device_name(which)}, {gpu_memory_gb(which):.0f} GB"
+    except Exception:           # noqa: BLE001
+        return "unknown graphics card"
+
+
+def cpu_count():
+    """How many CPU cores this program may use (Colab: 2 on a standard machine, 8 with High-RAM)."""
+    try:
+        return max(1, len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        return max(1, os.cpu_count() or 1)
+
+
+def gpu_tier(name=None):
+    """Which of Colab's cards this is, by its name in Colab's menu: "G4", "A100", "L4", "T4" (or "H100"); "" for
+    the CPU or a card not in GPU_TIERS. `name` is the card's own name ("Tesla T4", "NVIDIA L4", "NVIDIA A100-SXM4-40GB",
+    "NVIDIA RTX PRO 6000 Blackwell Server Edition"); default: the card this program runs on."""
+    if name is None:
+        name = gpu_name()
+    words = " " + "".join(c if c.isalnum() else " " for c in str(name).lower()) + " "
+    for tier, keys, _ in GPU_TIERS:
+        if any(f" {key} " in words or (" " in key and key in words) for key in keys):
+            return tier
+    return ""
+
+
+def gpu_advice(name=None):
+    """One or two plain sentences for the run log and the notebook: which card this session has, and which to pick
+    next time for a faster run (the order GPU_ORDER). "" on the CPU."""
+    if name is None:
+        name = gpu_name()
+    if not name:
+        return ""
+    tier = gpu_tier(name)
+    order = ", then ".join(GPU_ORDER)
+    if not tier:
+        return f"Graphics card: {name}. It is not one of the cards this was tuned for ({order}); it is set up by its memory."
+    if tier not in GPU_ORDER or GPU_ORDER.index(tier) == 0:
+        return f"Graphics card: {name} (Colab's {tier}). That is the fastest one to pick."
+    better = GPU_ORDER[:GPU_ORDER.index(tier)]
+    return (f"Graphics card: {name} (Colab's {tier}). It works, but a game is faster on "
+            f"{' or '.join(better)}: in Colab, Runtime > Change runtime type, and try them in this order: {order}.")
+
+
+def detect_batch(which=None):
+    """How many frames the detector looks at in one go: 1 on the CPU; on a graphics card the number of its row in
+    GPU_TIERS, or by its memory (GPU_BATCH) for a card not named there. The environment variable HOOPS_BATCH (a whole
+    number from 1 up) overrides it."""
+    asked = os.environ.get("HOOPS_BATCH", "").strip()
+    if asked.isdigit() and int(asked) >= 1:
+        return int(asked)
+    which = which or device()
+    if which == "cpu":
+        return 1
+    tier = gpu_tier(gpu_name(which))
+    for name, _, batch in GPU_TIERS:
+        if name == tier:
+            return batch
+    memory = gpu_memory_gb(which)
+    return next(batch for least, batch in GPU_BATCH if memory >= least)
+
+
+def half_precision(which=None):
+    """True on a graphics card: the models then work in half precision (16-bit numbers), which is about twice as
+    fast on Colab's cards and finds the same boxes to within a rounding. HOOPS_HALF=0 turns it off."""
+    which = which or device()
+    return which != "cpu" and os.environ.get("HOOPS_HALF", "").strip() != "0"
 
 
 def ffmpeg_path():

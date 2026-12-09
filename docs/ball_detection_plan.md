@@ -314,7 +314,7 @@ Each step is useful on its own and measured before the next.
 ## 6. Added in November 2026 (model upgrades, items 6 to 8)
 
 - **Item 6, tiles when searching (3b, the search half).** `src/tiled_ball.py`: on Colab, with
-  `config.COLAB_TILED_BALL` on, each frame is also searched in 640-pixel tiles with 20% overlap (`sahi`), and the
+  `config.COLAB_TILED_BALL` on, each frame is also searched in 640-pixel tiles with 20% overlap (first with the `sahi` package; since the Colab speed-up by the detector itself, in batches, see `docs/colab_speed.md`), and the
   ball boxes are merged with the whole-frame ones. `data/<game>/tiled_ball.json` says the share of frames with a
   ball without tiles and with them, so the gain is measured per game. The laptop never tiles (too slow).
 - **Item 7, labels from a big model.** `src/label_assist_colab.py` and `colab/auto_label.ipynb`: Grounding DINO
