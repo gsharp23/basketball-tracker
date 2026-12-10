@@ -46,3 +46,17 @@ earlier games on a bigger machine did the same stage in 28 to 53 minutes.
 None of this has run on a real graphics card or a whole real game: the checks were made on the CPU with real court
 pictures and a short made-up video. The first Colab run will show the real speed in `run_log.txt` (frames per
 second in each stage, the card and the cores).
+
+## Copies to and from Google Drive (9 Dec)
+
+A game that finished on Colab never reached Drive: the worker was busy copying tens of thousands of small jersey
+pictures (`crops/<game>/digits`), the heartbeat and the result files waited for that copy, the dashboard said
+"Colab stopped", and the session ended first. The next session was silent for an hour bringing those pictures back.
+
+What changed in `src/colab_worker.py` (the results themselves are the same files as before):
+
+- Files are copied 8 at a time (`COPY_THREADS`), which is what Google Drive needs for small files.
+- The heartbeat has a thread of its own (`Pulse`): it ticks every 30 seconds while files are copied in and out too.
+- While a game runs, the result files go to Drive every minute and the jersey pictures follow on the side
+  (`PictureSender`). When the game ends, the result files are sent first and the pictures after them.
+- Bringing an earlier session's results back says what it is doing and how far it is.
