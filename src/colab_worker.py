@@ -342,6 +342,7 @@ def bring_in(drive, stem, video):
     return local, ""
 
 
+AFTER_JERSEYS = main.STAGES[main.STAGES.index("jerseys") + 1:]
 DIGITS = "digits"       # crops/<game>/digits: every jersey picture read, small. Tens of thousands of files.
 
 
@@ -525,6 +526,7 @@ def run_pipeline(drive, stem, local, status, no_videos, pulse=None):
     last_heartbeat = last_update = time.time()
     seen = 0            # how many lines main.py had printed at the last heartbeat
     pictures = PictureSender(drive, stem, local)
+    pictures_sent = False
     if pulse:
         pulse.lines = lines         # the heartbeat thread reads main.py's stage and frame from these
     try:
@@ -537,9 +539,13 @@ def run_pipeline(drive, stem, local, status, no_videos, pulse=None):
                 seen = len(lines)
                 last_heartbeat = now
             if now - last_update >= UPDATE_SECONDS:
-                # The result files every minute; the jersey pictures on the side, so the results never wait for them.
+                # The result files every minute. The jersey pictures go once, on the side, when the jersey stage is
+                # over: Colab uploads to Drive through one waiting line, and tens of thousands of pictures put into
+                # it while the numbers are still being read would hold the result files up behind them.
                 send_out(drive, stem, local, no_videos, pictures=False)
-                pictures.start()
+                if not pictures_sent and read_progress(lines[:])["step"] in AFTER_JERSEYS:
+                    pictures.start()
+                    pictures_sent = True
                 last_update = time.time()
     except KeyboardInterrupt:
         # Ctrl+C, or the notebook cell was interrupted. main.py gets the same signal and

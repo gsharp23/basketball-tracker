@@ -39,7 +39,10 @@ Known limits
     than about 1.5 seconds. Neither YOLO nor the number reader is loaded here: no lock needed.
 """
 import argparse
+import hashlib
+import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -510,8 +513,76 @@ def count_frames(path):
     return count
 
 
+# The top-down video is made in parts of this many frames (about five minutes of work each on Colab). A finished
+# part is a whole small video; the Colab worker copies it to Drive within a minute. A run that is stopped (the
+# Colab session dropped) carries on after the last finished part instead of making the whole video again.
+PART_FRAMES = 1800
+PARTS_LIST = "parts.json"
+# What the pictures are drawn from. A part is only kept when all of these are the same files as when it was made.
+DRAWN_FROM = ["tracks.json", "court_frames.json", "positions.json", "teams.json", "jerseys.json", "ball.json"]
+
+
+def parts_dir(video):
+    return config.output_dir(video) / "tactical_parts"
+
+
+def drawn_from_mark(video, size, fps):
+    """A fingerprint of everything the video is drawn from: the same mark means the same pictures."""
+    mark = hashlib.sha1(f"{size} {fps:.3f} {PART_FRAMES}".encode())
+    for name in DRAWN_FROM:
+        path = config.data_dir(video) / name
+        mark.update(name.encode())
+        if path.exists():
+            with open(path, "rb") as file:
+                for block in iter(lambda: file.read(1 << 20), b""):
+                    mark.update(block)
+    return mark.hexdigest()
+
+
+def kept_parts(video, mark):
+    """The finished parts of an earlier, stopped run that can be used: [{"name", "frames", "last", "bytes"}], in
+    order. Parts made from other data (another mark), and anything after the first missing or cut-short part, are
+    thrown away: those frames are simply drawn again."""
+    folder = parts_dir(video)
+    try:
+        saved = config.load_json(folder / PARTS_LIST)
+    except (OSError, ValueError):
+        saved = {}
+    kept = []
+    if saved.get("mark") == mark:
+        for part in saved.get("parts", []):
+            path = folder / part["name"]
+            if not path.exists() or path.stat().st_size != part["bytes"]:
+                break
+            kept.append(part)
+    names = {part["name"] for part in kept}
+    if folder.is_dir():
+        for path in folder.iterdir():
+            if path.name not in names:
+                path.unlink()
+    return kept
+
+
+def save_parts_list(video, mark, parts):
+    folder = parts_dir(video)
+    folder.mkdir(parents=True, exist_ok=True)
+    unfinished = folder / (PARTS_LIST + ".tmp")
+    unfinished.write_text(json.dumps({"mark": mark, "parts": parts}), encoding="utf-8")
+    os.replace(unfinished, folder / PARTS_LIST)
+
+
+def join_parts(video, parts, target):
+    """Join the parts into one video without packing the pictures again. True when ffmpeg managed."""
+    folder = parts_dir(video)
+    list_file = folder / "parts.txt"
+    list_file.write_text("".join("file '%s'\n" % part["name"] for part in parts), encoding="utf-8")
+    command = [config.ffmpeg_path(), "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
+               "-i", str(list_file), "-c", "copy", "-movflags", "+faststart", str(target)]
+    return subprocess.run(command).returncode == 0
+
+
 def render(video, positions):
-    """Write outputs/<video>/tactical.mp4. Returns its path."""
+    """Write outputs/<video>/tactical.mp4, in parts (see PART_FRAMES). Returns its path."""
     source = config.require_video(video)
     tracks = load_tracks(video)
     homographies = court_mapper.load_homographies(video)
@@ -528,23 +599,58 @@ def render(video, positions):
     # Game view: full width, same shape as the video, an even number of rows (H.264 needs that).
     view_size = (VIDEO_WIDTH, 2 * round(VIDEO_WIDTH * tracks["height"] / tracks["width"] / 2))
     size = (VIDEO_WIDTH, view_size[1] + DIAGRAM_HEIGHT)
+    fps = tracks["fps"] / tracks["stride"]
     target = config.output_dir(video) / "tactical.mp4"
     unfinished = config.output_dir(video) / "tactical.part.mp4"     # renamed once it is complete
+    folder = parts_dir(video)
 
+    mark = drawn_from_mark(video, size, fps)
+    parts = kept_parts(video, mark)
+    folder.mkdir(parents=True, exist_ok=True)
+    save_parts_list(video, mark, parts)
+    already = sum(part["frames"] for part in parts)
+    after = parts[-1]["last"] if parts else -1
+    todo = {frame for frame in records if frame > after}
     print(f"Making the video ({len(records)} frames, {size[0]} x {size[1]}) ...", flush=True)
-    writer = open_video_writer(unfinished, size, tracks["fps"] / tracks["stride"])
+    if parts:
+        print(f"  Carrying on after frame {after}: {already} frames were made before this run was stopped.", flush=True)
+
     last = max(records)
-    index, written = -1, 0
+    index, written = after, already
     started = last_print = time.time()
     problem = None
+    writer = part_file = None
+    in_part = 0
+
+    def close_part():
+        """Finish the part being written and put it on the list. A problem in words, or None."""
+        nonlocal writer, in_part
+        if writer is None:
+            return None
+        ok = close_video_writer(writer)
+        writer = None
+        if not ok:
+            part_file.unlink(missing_ok=True)
+            return "ffmpeg could not write the video (is the disk full?)."
+        name = f"part_{len(parts):04d}.mp4"
+        os.replace(part_file, folder / name)
+        parts.append({"name": name, "frames": in_part, "last": index, "bytes": (folder / name).stat().st_size})
+        save_parts_list(video, mark, parts)
+        in_part = 0
+        return None
+
     try:
         # The video is read from the start in a background thread (frame_reader), which hands over only the sampled
         # frames, in order: unpacking the frames then goes on while this loop draws and ffmpeg packs, instead of
         # in between on the same CPU core. It stops at the first frame that cannot be read, whatever the file says
         # its length is.
-        for index, frame in frame_reader.read(source, set(records), last):
+        for frame_index, frame in (frame_reader.read(source, todo, last) if todo else ()):
             if frame is None:
                 break
+            if writer is None:
+                part_file = folder / "unfinished.part.mp4"
+                writer = open_video_writer(part_file, size, fps)
+            index = frame_index
             players = spots.get(index, [])
             seconds = int(index / tracks["fps"])
             clock = f"{seconds // 60:02d}:{seconds % 60:02d}"
@@ -555,15 +661,23 @@ def render(video, positions):
             picture = np.vstack([view, diagram])
             writer.stdin.write(cv2.cvtColor(picture, cv2.COLOR_BGR2YUV_I420).tobytes())
             written += 1
+            in_part += 1
+            if in_part >= PART_FRAMES:
+                problem = close_part()
+                if problem:
+                    break
             if time.time() - last_print >= 30:
                 last_print = time.time()
-                rate = written / (last_print - started)
+                rate = (written - already) / (last_print - started)
                 print(f"  {written} of {len(records)} frames ({rate:.1f} per second, "
                       f"about {(len(records) - written) / rate / 60:.0f} min to go)", flush=True)
-        if written == 0:
+        problem = problem or close_part()
+        if problem:
+            pass
+        elif written == 0:
             problem = f"No frame of {source} could be read."
-        elif not close_video_writer(writer):
-            problem = "ffmpeg could not write the video (is the disk full?)."
+        elif not join_parts(video, parts, unfinished):
+            problem = "ffmpeg could not join the parts of the video (is the disk full?)."
         elif count_frames(unfinished) != written:
             problem = "The video did not read back whole. The disk may be failing."
     except KeyboardInterrupt:
@@ -571,18 +685,22 @@ def render(video, positions):
     except BrokenPipeError:
         problem = "ffmpeg stopped while writing the video (is the disk full?)."
     if problem:
-        close_video_writer(writer)
+        if writer is not None:
+            close_video_writer(writer)
+            part_file.unlink(missing_ok=True)
         unfinished.unlink(missing_ok=True)
-        sys.exit(f"{problem}\npositions.json is already written. To make the video, run the command again:\n"
+        sys.exit(f"{problem}\npositions.json is already written, and the {sum(part['frames'] for part in parts)} "
+                 "frames of the video made so far are kept. To carry on, run the command again:\n"
                  f"  python src/tactical_view.py --video {video}")
     os.replace(unfinished, target)
+    shutil.rmtree(folder, ignore_errors=True)
     seconds = time.time() - started
     if written < len(records):
         print(f"  NOTE: {source.name} could not be read past frame {index}, so the last "
               f"{len(records) - written} sampled frames are not in the video.")
     print(f"  Wrote {target}")
-    print(f"  {written} frames, {written / (tracks['fps'] / tracks['stride']):.0f} seconds of play, "
-          f"made in {seconds:.0f} sec ({written / seconds:.1f} frames per second)")
+    print(f"  {written} frames, {written / fps:.0f} seconds of play, "
+          f"made in {seconds:.0f} sec ({(written - already) / max(seconds, 0.001):.1f} frames per second)")
     return target
 
 

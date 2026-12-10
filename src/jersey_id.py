@@ -108,6 +108,8 @@ OFF_ROSTER_WEIGHT = 0.5
 # Pictures per row in the saved picture for each ID.
 SHEET_COLUMNS = 10
 SAVE_EVERY = 50
+# ...and at least this often while there is anything new, so a stopped run (a dropped Colab session) loses minutes.
+SAVE_SECONDS = 120
 
 
 def parse_args():
@@ -463,7 +465,7 @@ def read_video(video, by_frame, last_look, done, reader, on_roster, crops_folder
     passed = 0          # planned pictures dealt with (read, or skipped because the ID was settled)
     looks_read = 0
     unsaved = 0
-    started = time.time()
+    started = last_save = time.time()
     if not isinstance(reader, Readers):
         ocr = reader
         reader = Readers(ocr_loader=lambda: ocr)
@@ -496,9 +498,9 @@ def read_video(video, by_frame, last_look, done, reader, on_roster, crops_folder
                     save_sheet(crops_folder, track_id, result, seen[track_id])
                 del seen[track_id]
                 unsaved += 1
-                if unsaved >= SAVE_EVERY:
-                    save_results(partial_file, done)
-                    unsaved = 0
+            if unsaved >= SAVE_EVERY or (unsaved and time.time() - last_save >= SAVE_SECONDS):
+                save_results(partial_file, done)
+                unsaved, last_save = 0, time.time()
             if looks_read % 50 == 0:
                 seconds_each = (time.time() - started) / looks_read
                 print(f"  {looks_read} pictures read ({seconds_each:.2f} s each), "

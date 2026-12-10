@@ -60,3 +60,30 @@ What changed in `src/colab_worker.py` (the results themselves are the same files
 - While a game runs, the result files go to Drive every minute and the jersey pictures follow on the side
   (`PictureSender`). When the game ends, the result files are sent first and the pictures after them.
 - Bringing an earlier session's results back says what it is doing and how far it is.
+
+## Saving in stages (10 Dec)
+
+A dropped Colab session should cost minutes, not a stage. What each stage keeps, and the worker copies to Drive
+within a minute:
+
+| Stage | Saved part-way | Lost at most |
+|---|---|---|
+| detect | a part every 200 frames (`tracks_parts/`, `tracked_parts/`) | a few minutes |
+| court | every 1000 frames (`court_frames.json`) | a few minutes |
+| jerseys | every 50 players read, and at least every 2 minutes (`jerseys_partial.json`) | 2 minutes |
+| tactical | the positions first, then the top-down video in parts of 1800 frames (`tactical_parts/`) | about 5 minutes |
+| ball, teams, stats | not saved part-way (17, 12 and under 1 minute on the slowest game measured) | the stage |
+
+The top-down video used to be made in one piece (up to 1.6 hours) and started again from nothing. A part is only
+used again when everything the video is drawn from is unchanged; the joined video has the same pictures as one
+made in one go (tests/test_topdown_parts.py).
+
+## Waiting for Google Drive (10 Dec)
+
+Colab writes to Drive through a waiting line that uploads in the background. On 10 Dec a game printed "Every stage
+is done" and its last results never arrived: the line was about 25 minutes behind (tens of thousands of jersey
+pictures) and the notebook released the machine 15 minutes later. Now the notebook calls
+`drive.flush_and_unmount()` and only then releases the machine, and the worker sends the jersey pictures once,
+after the jersey stage, so the result files are not queued behind them while the numbers are read.
+If a session drops while the jersey numbers are being read, that session's small jersey pictures (training
+material, not results) are not in Drive; the numbers read so far are.
