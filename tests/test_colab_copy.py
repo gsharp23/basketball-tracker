@@ -134,3 +134,17 @@ def test_a_game_carried_on_brings_the_old_results_in_and_sends_the_new_ones_out(
                   "heartbeat: copying the video in", "heartbeat: copying the results out",
                   "The result files are in the outbox. Sending the jersey pictures..."):
         assert words in log
+
+
+def test_the_notebook_waits_for_drive_before_it_lets_the_machine_go():
+    """10 Dec: a game said "Every stage is done" and its results never reached Drive: the machine was released
+    while Colab's upload line to Drive was still 25 minutes long."""
+    notebook = json.loads((Path(__file__).resolve().parent.parent / "colab" / "process_games.ipynb").read_text(encoding="utf-8"))
+    cell = next("".join(cell["source"]) for cell in notebook["cells"] if "runtime.unassign()" in "".join(cell["source"]))
+    assert "drive.flush_and_unmount()" in cell
+    assert cell.index("drive.flush_and_unmount()") < cell.index("runtime.unassign()")
+    assert "if DRIVE_DONE:" in cell                      # no release when the upload could not be checked
+
+
+def test_the_jersey_pictures_wait_until_the_numbers_are_read():
+    assert colab_worker.AFTER_JERSEYS == ["tactical", "stats"]

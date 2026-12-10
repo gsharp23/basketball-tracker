@@ -77,3 +77,13 @@ within a minute:
 The top-down video used to be made in one piece (up to 1.6 hours) and started again from nothing. A part is only
 used again when everything the video is drawn from is unchanged; the joined video has the same pictures as one
 made in one go (tests/test_topdown_parts.py).
+
+## Waiting for Google Drive (10 Dec)
+
+Colab writes to Drive through a waiting line that uploads in the background. On 10 Dec a game printed "Every stage
+is done" and its last results never arrived: the line was about 25 minutes behind (tens of thousands of jersey
+pictures) and the notebook released the machine 15 minutes later. Now the notebook calls
+`drive.flush_and_unmount()` and only then releases the machine, and the worker sends the jersey pictures once,
+after the jersey stage, so the result files are not queued behind them while the numbers are read.
+If a session drops while the jersey numbers are being read, that session's small jersey pictures (training
+material, not results) are not in Drive; the numbers read so far are.
