@@ -857,3 +857,8 @@ select.season-pick:focus { outline: 3px solid rgba(216, 30, 39, 0.35); border-co
 .gm-line a { color: #f4f4f5; }
 .gm-head .game-tabs { flex: none; }
 .gm-card { background: #161618; border: 1px solid #232327; border-radius: 10px; }
+
+/* A jersey number above the league's highest (app.js MAX_JERSEY): amber, so it is looked at again. */
+.jersey-flag { color: var(--amber-soft) !important; box-shadow: inset 0 0 0 1.5px var(--yellow-line); border-radius: 5px; background: var(--yellow-bg); }
+input.jersey-flag { border-color: var(--yellow-line) !important; }
+

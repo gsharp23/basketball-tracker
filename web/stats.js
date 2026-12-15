@@ -28,8 +28,9 @@ const TO = '\u2013';              // made-attempted, us-them
 const COURT_DRAWN = { length_ft: 84, width_ft: 50, lane_ft: 12, free_throw_ft: 19, three_point_ft: 19.75 };
 
 // tab: the view of the page ('box' or 'shots'). view: how the court is drawn ('shots' or 'zones').
-const st = { data: null, tab: urlParam('view') === 'shots' ? 'shots' : 'box', team: 'us', player: '', game: '', type: '', half: '',
-             result: '', view: 'shots', zone: '', picked: null, ourName: '', videoProblem: false };
+// view: how the court is drawn ('shots', 'zones', or 'heat': the heat map, the court shaded zone by zone by FG%).
+const st = { data: null, tab: urlParam('view') === 'shots' || urlParam('view') === 'heat' ? 'shots' : 'box', team: 'us', player: '', game: '', type: '', half: '',
+             result: '', view: urlParam('view') === 'heat' ? 'heat' : 'shots', zone: '', picked: null, ourName: '', videoProblem: false };
 // What the court and the tiles are drawn from: one game's shots, or the shots of the season's counted games.
 const cur = { rows: [], court: COURT_DRAWN, games: [], skipped: [], note: '' };
 
@@ -125,7 +126,7 @@ function fillGames() {
 
 // The address says what is on the screen, so a link opens the same game (or season) in the same view.
 function address() {
-  const view = st.tab === 'shots' ? 'shots' : null;
+  const view = st.tab === 'shots' ? (st.view === 'heat' ? 'heat' : 'shots') : null;
   const stem = byId('game-pick').value;
   history.replaceState(null, '', withParams('stats.html', scope.mode === 'season' ? { scope: 'season', view: view }
     : { game: stem, view: view, early: st.data && st.data.stem === stem && st.data.early ? '1' : null }));
@@ -145,9 +146,11 @@ function layout(problem) {
   byId('st-main').hidden = !(ok && shots);
   byId('g-game').hidden = !season;
   byId('game-pick').hidden = season;
+  // Three buttons, two views of the page: Heat map is the Shot chart view with the court shaded by zone.
+  const lit = st.tab === 'shots' ? (heatDrawn() ? 'heat' : 'shots') : st.tab;
   for (const b of byId('view-tabs').querySelectorAll('button')) {
-    b.classList.toggle('on', b.dataset.view === st.tab);
-    if (b.dataset.view === st.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    b.classList.toggle('on', b.dataset.view === lit);
+    if (b.dataset.view === lit) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   // The five tabs are one game's: in the season scope there is no single game, so they go.
   const stem = byId('game-pick').value;
@@ -217,7 +220,8 @@ async function showSeason() {
   const head = el('tr', {}, ['#', 'Player', 'GP', 'PTS', 'PPG', 'FG', '3PT', 'FT', 'Distance / game'].map(function (h) { return el('th', {}, h); }));
   const rows = d.players.map(function (p) {
     const feet = p.distance_per_game_ft;
-    return el('tr', {}, [el('td', {}, p.number), el('td', {}, p.name || el('span', { class: 'muted' }, 'Not on the roster')),
+    const flagged = jerseyOutOfRange(p.number);
+    return el('tr', {}, [el('td', { class: flagged ? 'jersey-flag' : null, title: flagged ? JERSEY_FLAG_WORDS : null }, p.number), el('td', {}, p.name || el('span', { class: 'muted' }, 'Not on the roster')),
       el('td', {}, String(p.games)), el('td', {}, String(p.points)), el('td', {}, oneDecimal(p.points_per_game)),
       el('td', {}, madeTried(p.field_goals)), el('td', {}, madeTried(p.threes)), el('td', {}, madeTried(p.free_throws)),
       el('td', {}, feet ? (feet >= 528 ? (feet / 5280).toFixed(1) + ' mi' : feet + ' ft') : NONE)]);
@@ -381,7 +385,10 @@ function filtered() {
   });
 }
 // The zones are a way to draw the Shot chart view; Box score always shows the shots themselves.
-function zonesDrawn() { return st.view === 'zones' && st.tab === 'shots'; }
+function zonesDrawn() { return (st.view === 'zones' || st.view === 'heat') && st.tab === 'shots'; }
+function heatDrawn() { return st.view === 'heat' && st.tab === 'shots'; }
+// The zone a shot counts in: the heat map's own zones (worked out from the spot), else the server's words.
+function zoneOfRow(row) { return heatDrawn() ? heatZoneOfRow(row) : row.zone; }
 function placedOf(rows) { return rows.filter(function (row) { return !isFree(row) && row.across !== null && row.across !== undefined; }); }
 
 // The players with a shot, for the Player pills: the chosen team's (and the chosen game's, in the season scope).
@@ -402,7 +409,7 @@ function playersMixed() { return scope.mode === 'season' && st.team === 'them' &
 // The playlist: the shots that pass the filters (or the clicked zone's), in game order.
 function playlist() {
   let rows = filtered();
-  if (zonesDrawn() && st.zone) rows = rows.filter(function (row) { return row.zone === st.zone; });
+  if (zonesDrawn() && st.zone) rows = rows.filter(function (row) { return zoneOfRow(row) === st.zone; });
   const order = function (row) { return cur.games.findIndex(function (g) { return g.stem === row.stem; }); };
   return rows.slice().sort(function (a, b) { return (order(a) - order(b)) || (shotAt(a) - shotAt(b)); });
 }
@@ -412,7 +419,7 @@ function tidy() {
   if (st.game && !cur.games.some(function (g) { return g.stem === st.game; })) st.game = '';
   if (st.tab === 'shots' && st.player && (playersMixed() || !shooters().some(function (p) { return p.number === st.player; }))) st.player = '';
   if (!zonesDrawn()) st.zone = '';
-  if (st.zone && !placedOf(filtered()).some(function (row) { return row.zone === st.zone; })) st.zone = '';
+  if (st.zone && !placedOf(filtered()).some(function (row) { return zoneOfRow(row) === st.zone; })) st.zone = '';
   if (st.picked && (st.tab === 'shots' ? playlist() : filtered()).indexOf(st.picked) < 0) {
     st.picked = null;
     byId('panel-video').pause();
@@ -504,7 +511,9 @@ function drawCourt() {
   line('path', { d: 'M' + x(width / 2 - 6) + ' ' + bottom + ' A ' + 6 * scale + ' ' + 6 * scale + ' 0 0 1 ' + x(width / 2 + 6) + ' ' + bottom });
   const rows = filtered();
   const placed = placedOf(rows);
-  if (zonesDrawn()) {
+  if (heatDrawn()) {
+    drawHeat(svg, shape, size, placed, x, y, scale);
+  } else if (zonesDrawn()) {
     zonesOf(placed).forEach(function (zone) {
       const p = zone.pct || 0;
       const fill = p >= 0.5 ? '#22c55e' : p >= 0.33 ? '#f5c518' : '#d81e27';
@@ -537,6 +546,7 @@ function drawCourt() {
     }
   }
   drawCourtEmpty(rows, placed);
+  drawHeatTable(placed);
   // What is not on the drawing, in words.
   const fts = rows.filter(isFree).length, lost = rows.length - fts - placed.length;
   const notes = [];
@@ -613,7 +623,7 @@ function drawCourtHead() {
 
 function drawLegend() {
   const key = function (mark, words) { return el('span', { class: 'key' }, [mark, words]); };
-  const parts = zonesDrawn()
+  const parts = heatDrawn() ? heatLegend() : zonesDrawn()
     ? [key(el('span', { class: 'shade', style: 'background: #22c55e' }), 'FG 50% or better'), key(el('span', { class: 'shade', style: 'background: #f5c518' }), '33% or better'),
        key(el('span', { class: 'shade', style: 'background: #d81e27' }), 'below 33%'), el('span', {}, 'Zone view shades the court by FG% · label is FG%, then made/attempts')]
     : [key(el('span', { class: 'dot' }), 'Made'), key(el('span', { class: 'cross' }, '\u2715'), 'Missed (X)'), key(el('span', { class: 'ring' }), 'Selected play'),
@@ -632,6 +642,160 @@ function zonesOf(rows) {
     const z = found[key];
     return { zone: z.zone, made: z.made, attempts: z.attempts, pct: z.attempts ? z.made / z.attempts : null, across: z.a / z.attempts, from_baseline: z.b / z.attempts };
   });
+}
+
+/* ---- the heat map: the half court split into fixed zones, each shaded by its FG% ---- */
+
+// The zones, in the order the table lists them (inside out). The same idea as the server's words for a spot
+// (shots.area_name): the rim, the paint, the baseline strips, the elbows and the top of the key inside the arc; the
+// corners, the wings and the top outside it. Left and right are the shooter's own, facing the hoop at the top.
+const HEAT_ZONES = [['rim', 'At the rim'], ['paint', 'Paint'], ['lb', 'Left baseline'], ['rb', 'Right baseline'],
+                    ['le', 'Left elbow'], ['re', 'Right elbow'], ['key', 'Top of the key'],
+                    ['lc', 'Left corner 3'], ['rc', 'Right corner 3'], ['lw', 'Left wing 3'], ['rw', 'Right wing 3'], ['top', 'Top 3']];
+const HEAT_NAMES = {};
+HEAT_ZONES.forEach(function (zone) { HEAT_NAMES[zone[0]] = zone[1]; });
+// FG% in five steps of one colour, dark (cold) to light (hot): red for us, blue for them, as everywhere in the app.
+// The lightness climbs step by step, so the order reads without the colour too. [fill, the label's ink on it].
+const HEAT_STEPS = [0, 0.25, 0.35, 0.45, 0.55];
+const HEAT_WORDS = ['under 25%', '25–34%', '35–44%', '45–54%', '55% or better'];
+const HEAT_RAMPS = { us: [['#4a1216', '#ffffff'], ['#7a1a20', '#ffffff'], ['#ad222b', '#ffffff'], ['#de4a52', '#ffffff'], ['#f7a8ac', '#15171c']],
+                     them: [['#0f2f5c', '#ffffff'], ['#164a91', '#ffffff'], ['#2370cd', '#ffffff'], ['#519ced', '#15171c'], ['#a9cff8', '#15171c']] };
+const HEAT_NONE = '#17171a';          // a zone nobody shot from: the court's own dark, with its name only
+
+// Which zone a spot is in. across: feet from the left sideline; fromBaseline: feet from the baseline under the hoop.
+function heatZoneAt(across, fromBaseline, size) {
+  const width = size.width_ft, lane = size.lane_ft || 12, ft = size.free_throw_ft || 19, three = size.three_point_ft || 19.75;
+  const hoopY = 5.25, forward = fromBaseline - hoopY, sideways = across - width / 2, side = sideways < 0 ? 'l' : 'r';
+  const fromHoop = Math.hypot(forward, sideways);
+  const outside = (fromBaseline <= hoopY ? Math.abs(sideways) : fromHoop) - three;
+  if (fromHoop < 4) return 'rim';
+  if (Math.abs(sideways) <= lane / 2 && fromBaseline <= ft) return 'paint';
+  if (forward < 5) return side + (outside > 0 ? 'c' : 'b');
+  const straight = Math.abs(sideways) < 0.45 * forward;
+  if (outside <= 0) return straight ? 'key' : side + 'e';
+  return straight ? 'top' : side + 'w';
+}
+function heatZoneOfRow(row) { return row.across === null || row.across === undefined ? '' : heatZoneAt(row.across, row.from_baseline, cur.court); }
+
+// {zone id: {made, attempts, points, pct}} for the shots with a spot.
+function heatStats(placed) {
+  const found = {};
+  placed.forEach(function (row) {
+    const id = heatZoneOfRow(row);
+    const z = found[id] = found[id] || { made: 0, attempts: 0, points: 0 };
+    z.attempts += 1;
+    if (row.made) { z.made += 1; z.points += row.worth || 2; }
+  });
+  for (const id in found) found[id].pct = found[id].made / found[id].attempts;
+  return found;
+}
+function heatStep(pct) { let step = 0; HEAT_STEPS.forEach(function (from, at) { if (pct >= from) step = at; }); return step; }
+
+// The court painted zone by zone: one small square per half foot, coloured by the zone it is in, so the zones'
+// edges follow the real lines (the arc, the lane) without any geometry to keep in step. A thin dark seam separates
+// two zones; the court's lines are drawn again on top; each zone carries its FG% and made/attempts.
+function drawHeat(svg, shape, size, placed, x, y, scale) {
+  const width = size.width_ft, half = size.length_ft / 2, cell = 0.5;
+  const stats = heatStats(placed), ramp = HEAT_RAMPS[st.team === 'us' ? 'us' : 'them'];
+  const cols = Math.round(width / cell), rowsN = Math.round(half / cell);
+  const grid = [], middle = {};
+  const fills = shape('g', { class: 'heat-fills' });
+  for (let r = 0; r < rowsN; r += 1) {
+    grid.push([]);
+    let runStart = 0;
+    for (let c = 0; c <= cols; c += 1) {
+      const id = c < cols ? heatZoneAt((c + 0.5) * cell, (r + 0.5) * cell, size) : null;
+      if (c < cols) {
+        grid[r].push(id);
+        const m = middle[id] = middle[id] || { a: 0, b: 0, n: 0 };
+        m.a += (c + 0.5) * cell; m.b += (r + 0.5) * cell; m.n += 1;
+      }
+      // one rectangle per run of the same zone along the row
+      if (c > 0 && id !== grid[r][runStart]) {
+        const zone = grid[r][runStart], z = stats[zone];
+        shape('rect', { x: x(runStart * cell), y: y(r * cell), width: (c - runStart) * cell * scale + 0.4, height: cell * scale + 0.4,
+                        fill: z ? ramp[heatStep(z.pct)][0] : HEAT_NONE, 'data-zone': zone, class: 'zone' }, null, fills);
+        runStart = c;
+      }
+    }
+  }
+  // the seams: a dark line wherever two zones meet
+  let seams = '';
+  for (let r = 0; r < rowsN; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      if (c + 1 < cols && grid[r][c] !== grid[r][c + 1]) seams += 'M' + x((c + 1) * cell) + ' ' + y(r * cell) + 'v' + cell * scale;
+      if (r + 1 < rowsN && grid[r][c] !== grid[r + 1][c]) seams += 'M' + x(c * cell) + ' ' + y((r + 1) * cell) + 'h' + cell * scale;
+    }
+  }
+  shape('path', { d: seams, fill: 'none', stroke: '#0c0c0e', 'stroke-width': 2, 'stroke-linecap': 'square', 'pointer-events': 'none' });
+  // the court's lines again, quietly, over the colours
+  const ink = { fill: 'none', stroke: 'rgba(255,255,255,0.38)', 'stroke-width': 1.5, 'pointer-events': 'none' };
+  const hoopY = 5.25, lane = size.lane_ft || 12, ftLine = size.free_throw_ft || 19, three = size.three_point_ft || 19.75;
+  shape('rect', Object.assign({ x: x(width / 2 - lane / 2), y: 10, width: lane * scale, height: ftLine * scale }, ink));
+  const left = x(width / 2 - three), right = x(width / 2 + three), radius = three * scale;
+  shape('path', Object.assign({ d: 'M' + left + ' 10 L' + left + ' ' + y(hoopY) + ' A ' + radius + ' ' + radius + ' 0 0 0 ' + right + ' ' + y(hoopY) + ' L' + right + ' 10' }, ink));
+  shape('rect', Object.assign({ x: 10, y: 10, width: 480, height: y(half) - 10 }, ink));
+  shape('circle', { cx: x(width / 2), cy: y(hoopY), r: 0.75 * scale + 2, fill: 'none', stroke: '#ff7a1a', 'stroke-width': 2, 'pointer-events': 'none' });
+  // the labels, and the outline of the zone whose shots are in the playlist
+  HEAT_ZONES.forEach(function (zone) {
+    const id = zone[0], m = middle[id], z = stats[id];
+    if (!m) return;
+    // The rim's own numbers sit just under the hoop, clear of the ring; the paint's a little lower, clear of them.
+    const cx = x(m.a / m.n), cy = id === 'rim' ? y(hoopY + 2.2) : id === 'paint' ? y(ftLine - 5) : y(m.b / m.n);
+    const ink2 = z ? ramp[heatStep(z.pct)][1] : '#8b8b92';
+    const g = shape('g', { 'pointer-events': 'none' });
+    if (z) {
+      shape('text', { x: cx, y: cy, 'text-anchor': 'middle', 'font-size': id === 'rim' ? 13 : 17, 'font-weight': 800, fill: ink2, 'font-family': 'Barlow, sans-serif' }, pctWords(z.pct), g);
+      shape('text', { x: cx, y: cy + (id === 'rim' ? 11 : 14), 'text-anchor': 'middle', 'font-size': id === 'rim' ? 9.5 : 11, 'font-weight': 600, fill: ink2, 'font-family': 'Barlow, sans-serif' }, z.made + '/' + z.attempts, g);
+    } else if (id !== 'rim') {
+      shape('text', { x: cx, y: cy + 4, 'text-anchor': 'middle', 'font-size': 10.5, fill: ink2, 'font-family': 'Barlow, sans-serif' }, 'no shots', g);
+    }
+  });
+  fills.querySelectorAll('rect').forEach(function (rect) {
+    const id = rect.dataset.zone, z = stats[id];
+    const title = document.createElementNS(SVG, 'title');
+    title.textContent = HEAT_NAMES[id] + ': ' + (z ? z.made + ' of ' + z.attempts + ' (' + pctWords(z.pct) + '), ' + plural(z.points, 'point') + '. Click for a playlist of these shots' : 'no shots from here');
+    rect.appendChild(title);
+    if (st.zone && st.zone !== id) rect.setAttribute('opacity', 0.45);
+    rect.addEventListener('click', function () { if (!z) return; st.zone = st.zone === id ? '' : id; drawAll(); });
+  });
+}
+
+function heatLegend() {
+  const ramp = HEAT_RAMPS[st.team === 'us' ? 'us' : 'them'];
+  const key = function (mark, words) { return el('span', { class: 'key' }, [mark, words]); };
+  return [el('span', {}, 'FG% by zone:')].concat(HEAT_WORDS.map(function (words, at) {
+    return key(el('span', { class: 'heat-chip', style: 'background: ' + ramp[at][0] }), words);
+  })).concat([key(el('span', { class: 'heat-chip', style: 'background: ' + HEAT_NONE + '; border: 1px solid #3a3a40' }), 'no shots'),
+              el('span', {}, 'Each zone: FG%, then made/attempts · click a zone for its shots')]);
+}
+
+// The same numbers as a table under the court (the heat map's table view): every zone with a shot, inside out, then
+// all of them together. Follows the filters: the team, one player, one game or the season.
+function drawHeatTable(placed) {
+  const holder = byId('st-heat');
+  holder.hidden = !heatDrawn() || !placed.length;
+  if (holder.hidden) return;
+  const stats = heatStats(placed), total = placed.length;
+  const who = st.player ? '#' + st.player : teamWords();
+  const row = function (name, z, id) {
+    const on = id && st.zone === id;
+    return el('tr', { class: (id ? 'pick' : 'total') + (on ? ' on' : ''), title: id ? 'Click for a playlist of these shots' : null,
+                      onclick: id ? function () { st.zone = on ? '' : id; drawAll(); } : null },
+      [el('td', {}, name), el('td', { class: 'num' }, z.made + TO + z.attempts), el('td', { class: 'num' }, pctWords(z.attempts ? z.made / z.attempts : null)),
+       el('td', { class: 'num' }, String(z.points)), el('td', { class: 'num' }, Math.round(100 * z.attempts / total) + '%')]);
+  };
+  const all = { made: 0, attempts: 0, points: 0 };
+  const lines = HEAT_ZONES.filter(function (zone) { return stats[zone[0]]; }).map(function (zone) {
+    const z = stats[zone[0]];
+    all.made += z.made; all.attempts += z.attempts; all.points += z.points;
+    return row(zone[1], z, zone[0]);
+  });
+  holder.replaceChildren(
+    el('div', { class: 'st-heat-title' }, 'Shooting by zone · ' + who + (scope.mode === 'season' && !st.game ? ' · season' : '')),
+    el('table', { class: 'st-heat-table' }, [
+      el('thead', {}, el('tr', {}, ['Zone', 'Made' + TO + 'Att', 'FG%', 'Points', 'Share of shots'].map(function (h, at) { return el('th', { class: at ? 'num' : null }, h); }))),
+      el('tbody', {}, lines.concat([row('All zones', all, '')]))]));
 }
 
 /* ---- the clip ---- */
@@ -699,7 +863,7 @@ function drawPanel() {
   if (row) { byId('clip-fix').href = fixLink(row); byId('clip-open').href = cameraLink(row); }
   // PLAYLIST · LEFT WING · 11 SHOTS
   const title = byId('pl-title');
-  title.replaceChildren.apply(title, ['Playlist · ' + (st.zone ? st.zone + ' · ' : '') + plural(list.length, 'shot'),
+  title.replaceChildren.apply(title, ['Playlist · ' + (st.zone ? (HEAT_NAMES[st.zone] || st.zone) + ' · ' : '') + plural(list.length, 'shot'),
     st.zone ? el('button', { type: 'button', onclick: function () { st.zone = ''; drawAll(); } }, 'All shots')
             : (zonesDrawn() && list.length ? el('span', {}, 'Click a zone to load') : null)].filter(Boolean));
   const holder = byId('playlist'), scrolled = holder.scrollTop;
@@ -867,7 +1031,8 @@ function boxCard(side) {
     line(['#', 'Player', 'PTS', 'FG', '3P', 'FT'].map(function (h) { return el('span', {}, h); }), 'head')];
   players.forEach(function (p) {
     const known = p.number && p.number !== '?';
-    parts.push(line([el('span', { class: 'no' }, known ? p.number : '?'),
+    const flagged = known && jerseyOutOfRange(p.number);
+    parts.push(line([el('span', { class: 'no' + (flagged ? ' jersey-flag' : ''), title: flagged ? JERSEY_FLAG_WORDS : null }, known ? p.number : '?'),
       el('span', { class: 'nm' + (p.name ? '' : ' unknown') }, p.name || (known ? 'Unknown' : 'Number not read')),
       el('span', { class: 'pts' }, String(p.pts)), el('span', {}, p.fgm + TO + p.fga), el('span', {}, p.tpm + TO + p.tpa), el('span', {}, p.ftm + TO + p.fta)],
       'player', { title: 'Show this player\'s shots on the Shot chart', onclick: function () { st.team = side; showPlayerShots(p.number); } }));
@@ -968,14 +1133,18 @@ function drawSlots() {
   holder.replaceChildren.apply(holder, opp.slots.map(function (slot) {
     const number = el('input', { class: 'num', placeholder: '#', inputmode: 'numeric', maxlength: '3', value: slot.number, 'aria-label': 'Jersey number' });
     const name = el('input', { class: 'name', placeholder: 'Name (optional)', maxlength: '40', value: slot.name, 'aria-label': 'Name' });
-    number.addEventListener('input', function () { slot.number = number.value.replace(/\D/g, ''); if (number.value !== slot.number) number.value = slot.number; countSlots(); });
+    const flag = function () { const out = jerseyOutOfRange(slot.number); number.classList.toggle('jersey-flag', out); number.title = out ? JERSEY_FLAG_WORDS : ''; };
+    number.addEventListener('input', function () { slot.number = number.value.replace(/\D/g, ''); if (number.value !== slot.number) number.value = slot.number; flag(); countSlots(); });
+    flag();
     name.addEventListener('input', function () { slot.name = name.value; });
     return el('div', { class: 'gs-slot' }, [number, name]);
   }));
   countSlots();
 }
 function countSlots() {
-  byId('opp-count').textContent = opp.slots.filter(function (slot) { return slot.number; }).length + ' of ' + opp.slots.length + ' slots filled';
+  const filled = opp.slots.filter(function (slot) { return slot.number; }).length;
+  byId('opp-count').textContent = filled + ' of ' + opp.slots.length + ' slots filled';
+  byId('opp-remind').hidden = filled > 0 || !opp.team;        // the reminder before Colab: their jersey numbers
 }
 
 // {number: name} from the slots. A number twice is a problem the coach has to fix (the server says the same).
@@ -1047,8 +1216,12 @@ function drawPbp() {
 // Box score · Shot chart: the same game (or season), the other view.
 byId('view-tabs').addEventListener('click', function (event) {
   const b = event.target.closest('button');
-  if (!b || b.dataset.view === st.tab) return;
-  st.tab = b.dataset.view;
+  if (!b) return;
+  // Heat map is the Shot chart view with the court shaded by zone: the same page, the other drawing.
+  const wanted = b.dataset.view, tab = wanted === 'heat' ? 'shots' : wanted;
+  const view = wanted === 'heat' ? 'heat' : (st.view === 'heat' ? 'shots' : st.view);
+  if (tab === st.tab && view === st.view) return;
+  st.tab = tab; st.view = view; st.zone = '';
   pauseClips();
   if (scope.mode === 'game' && st.data && st.data.stem === byId('game-pick').value) { address(); layout(); aimVideo(); drawAll(); return; }
   show().catch(function (problem) { empty(problem.message); });
@@ -1061,6 +1234,7 @@ function wireSeg(id, key) {
     st[key] = b.dataset.v;
     if (key === 'team') st.player = '';
     if (key === 'team' || key === 'game' || key === 'view') st.zone = '';
+    if (key === 'view') { address(); layout(); }       // Heat map has its own button at the top and its own address
     drawAll();
   });
 }

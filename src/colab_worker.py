@@ -83,7 +83,8 @@ VIDEO_TYPES = (".mp4", ".mov", ".m4v", ".avi", ".mkv")
 # one optional file and the folder of reference pictures.
 COURT_FILES = ["court_setup.json", "court_calibration.json", "hoops.json"]
 # Sent with the court files but not part of "the court is marked": the game's own detector (config.GAME_DETECTOR_FILE).
-GAME_FILES = [config.GAME_DETECTOR_FILE]
+# and which camera filmed it (config.CAMERA_FILE).
+GAME_FILES = [config.GAME_DETECTOR_FILE, config.CAMERA_FILE]
 COURT_NEEDED = ["court_setup.json", "court_calibration.json"]
 COURT_VIEWS = "court_views"
 # How often status.json and worker.log say the worker is alive (during every stage, printing or not).

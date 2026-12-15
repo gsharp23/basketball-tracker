@@ -86,4 +86,6 @@ def test_the_pages_call_the_plan():
         assert "/api/training/plan" in js and "Use in next build" in html + js, page
         assert f"renderSidebar('{page}')" in js or f"renderHeader('{page}')" in js, page
     random_html = (web / "random.html").read_text(encoding="utf-8")
-    assert 'id="add-level"' in random_html and 'data-level="Varsity" class="on"' in random_html
+    # Training Film has no "Add a training video" form any more: the list comes from the Drive folder by itself
+    # (tests/test_training_film.py), and the level is set on each video's own page.
+    assert 'id="add-form"' not in random_html and "Model Training Games" in random_html

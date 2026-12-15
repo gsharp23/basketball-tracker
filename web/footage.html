@@ -8,12 +8,26 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 <style>
+/* The page fills the whole window beside the menu (no fixed, centred width): the keys on the left, the video as big
+   as the window allows in the middle, the marks down the right edge. */
 .ft-main { display: flex; flex-direction: column; gap: 16px; }
-.ft-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
-@media (max-width: 1100px) { .ft-grid { grid-template-columns: 1fr; } }
+.page.ft-main { max-width: none; margin: 0; padding: 20px 20px 24px; }
+.ft-grid { display: grid; grid-template-columns: 232px minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.ft-legend, .ft-side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+@media (max-width: 1280px) {
+  /* A narrower window: the keys go under the video as a row of groups, still on the screen while marking. */
+  .ft-grid { grid-template-columns: minmax(0, 1fr) 320px; }
+  .ft-legend { grid-column: 1; grid-row: 2; position: static; max-height: none; }
+  .ft-legend .ft-key-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 18px; }
+  .ft-side { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (max-width: 900px) {
+  .ft-grid { grid-template-columns: 1fr; }
+  .ft-legend, .ft-side { grid-column: 1; grid-row: auto; position: static; max-height: none; }
+}
 .ft-card { background: #141417; border: 1px solid #232327; border-radius: 12px; }
 .ft-stage { position: relative; background: #000; border-radius: 12px 12px 0 0; overflow: hidden; }
-.ft-stage video { display: block; width: 100%; max-height: 62vh; background: #000; }
+.ft-stage video { display: block; width: 100%; max-height: calc(100vh - 250px); min-height: 320px; background: #000; }
 .ft-none { padding: 60px 24px; text-align: center; font: 500 15px var(--font); color: #a1a1a8; }
 .ft-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border-top: 1px solid #232327; }
 .ft-label { font: 600 11px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #8b8b92; }
@@ -32,7 +46,19 @@
 .ft-court { display: block; width: 100%; max-width: 440px; cursor: crosshair; background: #1a1a1e; border-radius: 8px; }
 .ft-court .line { fill: none; stroke: #5f5f67; stroke-width: 2; }
 .ft-court .dot { fill: var(--red); }
-.ft-keys { padding: 12px 16px; font: 500 12px/2 var(--font); color: #a1a1a8; border-top: 1px solid #232327; }
+/* The keys: a legend that stays on the screen beside the video while it is marked. The key the mark waits for is lit. */
+.ft-legend-head { padding: 14px 16px; border-bottom: 1px solid #232327; font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 20px; color: #f4f4f5; }
+.ft-key-groups { padding: 6px 16px 14px; }
+.ft-key-group { padding: 10px 0 4px; }
+.ft-key-group + .ft-key-group { border-top: 1px solid #1d1d21; }
+.ft-key-title { margin-bottom: 6px; font: 600 11px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #8b8b92; }
+.ft-key-row { display: flex; align-items: center; gap: 8px; padding: 3px 4px; margin: 0 -4px; border-radius: 6px; font: 500 13px/1.3 var(--font); color: #c9c9cf; }
+.ft-key-row .keys { flex: none; min-width: 74px; display: inline-flex; gap: 3px; }
+.ft-key-row kbd { display: inline-block; min-width: 22px; padding: 2px 6px; border: 1px solid #3a3a40; border-bottom-width: 2px; border-radius: 5px; background: #1b1b1f; font: 700 12px var(--font); color: #f4f4f5; text-align: center; }
+.ft-key-row.next { background: #2a1214; color: #ffffff; }
+.ft-key-row.next kbd { border-color: var(--red); }
+.ft-key-note { padding: 2px 0 6px; font: 500 12px/1.45 var(--font); color: #8b8b92; }
+.ft-check { margin-left: 6px; padding: 0 5px; font-size: 11px; font-weight: 700; }
 .ft-side { display: flex; flex-direction: column; }
 .ft-side-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid #232327; }
 .ft-side-title { font-family: var(--font-condensed); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 20px; color: #f4f4f5; }
@@ -40,7 +66,7 @@
 .ft-saved.bad { color: var(--red); }
 .ft-counts { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 16px; border-bottom: 1px solid #232327; font: 500 12px var(--font); color: #a1a1a8; }
 .ft-counts b { color: #f4f4f5; }
-.ft-list { max-height: 62vh; overflow-y: auto; }
+.ft-list { overflow-y: auto; }
 .ft-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 26px; gap: 8px; align-items: center; width: 100%; padding: 9px 16px; border: 0; border-bottom: 1px solid #1d1d21; background: transparent; color: #e6e6e8; font: 500 13px var(--font); text-align: left; cursor: pointer; }
 .ft-row:hover { background: #1b1b1f; }
 .ft-row .when { color: #8b8b92; font-variant-numeric: tabular-nums; }
@@ -67,6 +93,51 @@
   </div>
 
   <div class="ft-grid">
+    <!-- The keys, always on the screen while the footage is marked (footage.js lights the ones the mark waits for). -->
+    <aside class="ft-card ft-legend" id="ft-legend" aria-label="Keyboard keys">
+      <div class="ft-legend-head">Keys</div>
+      <div class="ft-key-groups">
+        <div class="ft-key-group" data-stage="start">
+          <div class="ft-key-title">1 · A shot</div>
+          <div class="ft-key-row" data-keys="2"><span class="keys"><kbd>2</kbd></span>2-pointer</div>
+          <div class="ft-key-row" data-keys="3"><span class="keys"><kbd>3</kbd></span>3-pointer</div>
+          <div class="ft-key-row" data-keys="F"><span class="keys"><kbd>F</kbd></span>Free throw</div>
+        </div>
+        <div class="ft-key-group" data-stage="result">
+          <div class="ft-key-title">2 · Made or missed</div>
+          <div class="ft-key-row" data-keys="M"><span class="keys"><kbd>M</kbd></span>Made</div>
+          <div class="ft-key-row" data-keys="X"><span class="keys"><kbd>X</kbd></span>Missed</div>
+        </div>
+        <div class="ft-key-group" data-stage="number">
+          <div class="ft-key-title">3 · Who</div>
+          <div class="ft-key-row" data-keys="0-9"><span class="keys"><kbd>0</kbd>–<kbd>9</kbd></span>Jersey number</div>
+          <div class="ft-key-row" data-keys="Enter"><span class="keys"><kbd>Enter</kbd></span>Save the mark</div>
+          <div class="ft-key-note">Enter alone: number not seen. After a 2 or a 3, click the shot's spot on the court, or Enter to skip.</div>
+        </div>
+        <div class="ft-key-group" data-stage="start">
+          <div class="ft-key-title">Other plays</div>
+          <div class="ft-key-row" data-keys="S"><span class="keys"><kbd>S</kbd></span>Steal</div>
+          <div class="ft-key-row" data-keys="T"><span class="keys"><kbd>T</kbd></span>Turnover</div>
+          <div class="ft-key-row" data-keys="A"><span class="keys"><kbd>A</kbd></span>Assist</div>
+          <div class="ft-key-row" data-keys="R"><span class="keys"><kbd>R</kbd></span>Rebound</div>
+          <div class="ft-key-note">Then the jersey number and Enter.</div>
+        </div>
+        <div class="ft-key-group" data-stage="any">
+          <div class="ft-key-title">Any time</div>
+          <div class="ft-key-row" data-keys="Tab"><span class="keys"><kbd>Tab</kbd></span>Switch team (Us / Them)</div>
+          <div class="ft-key-row" data-keys="Q"><span class="keys"><kbd>Q</kbd></span>Next quarter</div>
+          <div class="ft-key-row" data-keys="Z"><span class="keys"><kbd>Z</kbd></span>Undo the last mark</div>
+          <div class="ft-key-row" data-keys="Esc"><span class="keys"><kbd>Esc</kbd></span>Cancel this mark</div>
+        </div>
+        <div class="ft-key-group" data-stage="any">
+          <div class="ft-key-title">The video</div>
+          <div class="ft-key-row" data-keys="Space"><span class="keys"><kbd>Space</kbd></span>Play or pause</div>
+          <div class="ft-key-row" data-keys="Arrows"><span class="keys"><kbd>←</kbd><kbd>→</kbd></span>Back or on 5 seconds</div>
+          <div class="ft-key-note">Click a mark in the list to jump to it.</div>
+        </div>
+      </div>
+    </aside>
+
     <section class="ft-card">
       <div class="ft-stage" id="ft-stage">
         <video id="ft-video" controls playsinline preload="metadata"></video>
@@ -86,12 +157,6 @@
       <div class="ft-court-holder" id="ft-court-holder" hidden>
         <div class="ft-label" style="margin-bottom: 8px">Where was the shot? Click the spot (the hoop is at the top), or press Enter to skip</div>
         <svg class="ft-court" id="ft-court" viewBox="0 0 500 470" role="img" aria-label="Half court: click where the shot was taken"></svg>
-      </div>
-      <div class="ft-keys" id="ft-keys">
-        Shot: <kbd>2</kbd> <kbd>3</kbd> or <kbd>F</kbd> (free throw), then <kbd>M</kbd> made or <kbd>X</kbd> missed, then the jersey number and <kbd>Enter</kbd>.
-        Steal <kbd>S</kbd> · Turnover <kbd>T</kbd> · Assist <kbd>A</kbd> · Rebound <kbd>R</kbd>, then the number and <kbd>Enter</kbd>.
-        <kbd>Tab</kbd> switches team · <kbd>Z</kbd> undo · <kbd>Q</kbd> next quarter · <kbd>Space</kbd> play or pause · <kbd>←</kbd> <kbd>→</kbd> 5 seconds · <kbd>Esc</kbd> cancel.
-        Click a mark in the list to jump to it.
       </div>
     </section>
 

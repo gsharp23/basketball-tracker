@@ -30,7 +30,9 @@ def test_one_flat_list_earliest_first_time_breaks_a_tie_undated_last():
 
 def test_every_status_has_plain_progress_words():
     labels = ["Scheduled", "Waiting on video", "Downloading", "Download failed", "Needs court", "Send to Colab", "On Colab",
-              "Colab stopped", "Needs detection check", "Shots to review", "Stats pending", "Stats ready"]
+              "Colab stopped", "Needs detection check", "Shots to review", "Stats pending", "Stats ready",
+              # a training video in Model Training Games on Drive, before and while it is copied to this computer
+              "On Google Drive", "Copying from Drive"]
     assert set(labels) == set(pipeline.PROGRESS_WORDS)
     assert pipeline.PROGRESS_WORDS["On Colab"] == "In Colab"
     assert pipeline.PROGRESS_WORDS["Needs detection check"] == "Check detections"

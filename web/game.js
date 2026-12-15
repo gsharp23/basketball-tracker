@@ -12,6 +12,7 @@ let stopWatching = null, stopPageWatch = null, wasRunning = false, courtOpened =
 let courtReady = false;    // GET /api/game/<stem>/court says the court is marked (the Send to Colab question depends on it)
 let checklist = null;      // GET /api/process/game/<stem>: the five steps and where the game is (see the checklist below)
 let checklistTimer = null;
+let film = null;           // GET /api/training/film/<stem>: a training video (its name, level, where it is), else null
 
 function enc(text) { return encodeURIComponent(text); }
 function slug(text) { return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
@@ -29,8 +30,73 @@ async function scheduledOnly(stem) {
   try { return await api('/api/pipeline/' + enc(stem)); } catch (problem) { return null; }
 }
 
+/* ================================ a training video: its own head, no teams and no score ================================ */
+
+// Training Film (the Model Training Games folder on Google Drive): the same six steps, but the head says the
+// video's name, its date and its level. The process matters here, not the teams.
+async function loadFilm(stem) {
+  try { film = (await api('/api/training/film/' + enc(stem))).film; } catch (problem) { film = null; }
+  return film;
+}
+
+function filmLevelPicker() {
+  const holder = el('span', { class: 'film-level', role: 'group', 'aria-label': 'Level' });
+  ['Varsity', 'MS', 'Other'].forEach(function (level) {
+    holder.appendChild(el('button', { type: 'button', class: film.level === level ? 'on' : null, onclick: async function () {
+      const saved = await tryToast(function () { return putJSON('/api/training/film/' + enc(film.stem), { level: level }); });
+      if (!saved) return;
+      film = saved.film;
+      toast('Level saved: ' + level + '.', 'good');
+      showFilmHead();
+    } }, level));
+  });
+  return holder;
+}
+
+function showFilmHead(extra) {
+  const back = byId('back-link');
+  back.textContent = '← Training Film';
+  back.href = 'random.html';
+  byId('game-title').textContent = film.name;
+  document.title = film.name + ' · Training Film · Hoops Tracker';
+  const facts = [film.date ? fmtDate(film.date) : '', film.bytes ? fmtBytes(film.bytes) : ''].concat(extra || []).filter(Boolean);
+  const line = [facts.join(' · '), facts.length ? ' · ' : '', 'Level ', filmLevelPicker(), ' · ',
+    el('a', { href: '#', onclick: function (event) { event.preventDefault(); byId('film-name').value = film.name; openForm('film-form', 'film-name'); } }, 'Rename')];
+  byId('game-line').replaceChildren.apply(byId('game-line'), line);
+  byId('provisional').hidden = !(summary && summary.stand_in_court);
+}
+
+async function saveFilmName(event) {
+  event.preventDefault();
+  const name = byId('film-name').value.trim();
+  if (!name) { toast('Type a name first.', 'bad'); return; }
+  const saved = await tryToast(function () { return putJSON('/api/training/film/' + enc(film.stem), { name: name }); });
+  if (!saved) return;
+  film = saved.film;
+  closeForms();
+  toast('Renamed.', 'good');
+  showFilmHead(filmFacts());
+  const sideFilm = document.getElementById('side-film');        // the menu's Training Film list (app.js): the new name
+  if (sideFilm) fillSideFilm(sideFilm, film.stem);
+}
+
+// What the head's line says about a training video that is on this computer: its length and where it was processed.
+function filmFacts() {
+  if (!summary) return [film.on_drive ? 'In Model Training Games on Google Drive' : ''];
+  const facts = [fmtLength(summary.seconds)];
+  if (summary.info.processed_on) facts.push('processed on ' + (summary.info.processed_on === 'colab' ? 'Colab' : 'the laptop'));
+  if (film.on_drive) facts.push('kept in Model Training Games on Google Drive');
+  return facts;
+}
+
 function showScheduled(stem, game) {
   fillGameTabs(stem, 'pipeline');
+  if (film) {
+    // On Drive, not on this computer yet: the steps and "what now" (Copy to this computer) show; the rest waits.
+    showFilmHead(['In Model Training Games on Google Drive', 'not on this computer yet']);
+    ['court', 'detections', 'processing', 'model-card'].forEach(function (id) { byId(id).hidden = true; });
+    return;
+  }
   api('/api/branding').catch(function () { return {}; }).then(function (branding) {
     const us = (branding && branding.mascot) || 'Us';
     const typed = game.score_us !== null && game.score_us !== undefined && game.score_them !== null && game.score_them !== undefined;
@@ -49,10 +115,11 @@ function showScheduled(stem, game) {
 async function setup() {
   const asked = urlParam('game');
   if (asked) {
-    const waiting = await scheduledOnly(asked);
+    const [waiting] = await Promise.all([scheduledOnly(asked), loadFilm(asked)]);
     if (waiting) { showScheduled(asked, waiting); return; }
   }
   current = await currentGame();
+  if (current && !asked) await loadFilm(current.name);
   if (!current) {
     byId('game-title').textContent = 'No game chosen';
     byId('game-line').replaceChildren('Choose a game on the ', el('a', { href: 'games.html' }, 'Games'), ' screen first.');
@@ -127,6 +194,7 @@ async function reload() {
 
 function showHead() {
   const info = summary.info, row = summary.row;
+  if (film) { showFilmHead(filmFacts()); return; }
   const back = byId('back-link');
   if (summary.season) {
     back.textContent = '← Games · ' + seasonName(summary.season.name);
@@ -174,13 +242,15 @@ function showHead() {
 }
 
 // Show one of the small forms under the title line (the others close) and put the cursor in its first field.
+const HEAD_FORMS = ['score-form', 'our-team-row', 'opponent-form', 'film-form'];
+
 function openForm(id, field) {
-  ['score-form', 'our-team-row', 'opponent-form'].forEach(function (other) { byId(other).hidden = other !== id; });
+  HEAD_FORMS.forEach(function (other) { byId(other).hidden = other !== id; });
   byId(field).focus();
 }
 
 function closeForms() {
-  ['score-form', 'our-team-row', 'opponent-form'].forEach(function (id) { byId(id).hidden = true; });
+  HEAD_FORMS.forEach(function (id) { byId(id).hidden = true; });
 }
 
 async function saveScore(event) {
@@ -304,9 +374,9 @@ function syncCourtButtons() {
 // The shared sendGameToColab (app.js) asks the question and posts; the server refuses a game whose court is not
 // marked, and this page (where the court is marked) is the one that may offer "Send anyway" ({anyway: true}).
 async function sendToColab(button) {
-  const title = summary && summary.opponent ? 'vs ' + summary.opponent.name : current.name;
+  const title = film ? film.name : summary && summary.opponent ? 'vs ' + summary.opponent.name : current.name;
   button.disabled = true;
-  const reply = await sendGameToColab({ stem: current.name, title: title, court_marked: courtReady }, { allowAnyway: true });
+  const reply = await sendGameToColab({ stem: current.name, title: title, court_marked: courtReady }, { allowAnyway: true, noOpponent: !!film });
   button.disabled = false;
   if (reply) { await reload(); watchProcessing(); loadChecklist(); }
 }
@@ -433,6 +503,7 @@ async function loadCourt() {
     : 'Court marked' + (court.court_source === 'model' ? ', with landmarks the model suggested and you checked' : '') + '. Every position-based number uses it.')
     + (court.ignored !== null && court.ignored !== undefined ? ' Ignored ' + court.ignored.toLocaleString() + ' detections outside the court.' : '');
   byId('court-provisional').hidden = !court.stand_in_court;
+  showCamera(court);
   const holder = byId('court-steps');
   holder.replaceChildren();
   court.steps.forEach(function (step) { holder.appendChild(courtStep(step, court)); });
@@ -445,12 +516,39 @@ async function loadCourt() {
   if (court.open_page) watchClickPage(court.open_page.kind);
 }
 
+// The camera this game was filmed with, picked before the lines are marked: XbotGo or Veo. Each shows the court's
+// lines a little differently, and the words beside the choice say what to watch for when marking. A game with no
+// choice yet waits for it (the steps open once it is made); the last game's camera is said, to pick it in one click.
+function showCamera(court) {
+  const camera = court.camera || { choices: [] };
+  const holder = byId('camera-choices');
+  holder.replaceChildren.apply(holder, camera.choices.map(function (choice) {
+    return el('button', { type: 'button', class: choice.id === camera.camera ? 'on' : null, title: choice.tip, 'aria-pressed': choice.id === camera.camera ? 'true' : 'false',
+                          onclick: function () { pickCamera(choice.id, this); } }, choice.name);
+  }));
+  byId('camera-pick').classList.toggle('todo', !camera.camera);
+  const lastName = (camera.choices.find(function (choice) { return choice.id === camera.last; }) || {}).name;
+  byId('camera-words').textContent = camera.camera ? camera.tip
+    : 'Pick the camera first: XbotGo and Veo show the court\'s lines a little differently.' + (lastName ? ' The last game was filmed with ' + lastName + '.' : '');
+}
+
+async function pickCamera(id, button) {
+  button.disabled = true;
+  const saved = await tryToast(function () { return putJSON('/api/game/' + enc(current.name) + '/camera', { camera: id }); });
+  button.disabled = false;
+  if (!saved) return;
+  toast('Camera saved: ' + (saved.choices.find(function (choice) { return choice.id === id; }) || {}).name + '.', 'good');
+  loadCourt();
+}
+
 function courtStep(step, court) {
   const side = el('div', { class: 'step-side' });
   const open = court.open_page && court.open_page.kind === step.kind;
+  const noCamera = !(court.camera && court.camera.camera);
   const button = el('button', { class: 'btn ' + (step.done ? 'btn-outline' : 'btn-red'), type: 'button', id: 'step-' + step.kind,
+                                title: noCamera ? 'Pick the camera (XbotGo or Veo) first' : null,
                                 onclick: function () { startClickPage(step, this); } }, step.done ? 'Do it again' : 'Open step ' + step.number);
-  button.disabled = !!court.open_page;
+  button.disabled = !!court.open_page || noCamera;
   side.appendChild(button);
   side.appendChild(el('div', { class: 'small muted', id: 'step-word-' + step.kind },
     open ? 'This page is open now.' : (step.done ? 'Done' : (step.number === 3 ? 'Optional' : 'To do'))));
@@ -513,6 +611,8 @@ byId('our-team').addEventListener('change', chooseOurTeam);
 byId('our-team-cancel').addEventListener('click', closeForms);
 byId('opponent-form').addEventListener('submit', saveOpponent);
 byId('opponent-cancel').addEventListener('click', closeForms);
+byId('film-form').addEventListener('submit', saveFilmName);
+byId('film-cancel').addEventListener('click', closeForms);
 byId('court-colab').addEventListener('click', function () { sendToColab(this); });
 byId('process-stop').addEventListener('click', function () { stopProcessing(this); });
 byId('log-toggle').addEventListener('click', function () {

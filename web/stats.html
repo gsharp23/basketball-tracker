@@ -88,6 +88,19 @@
 .st-legend .ring { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--red); display: inline-block; }
 .st-legend .cross { color: #a1a1aa; font-weight: 800; font-size: 14px; line-height: 1; }
 .st-legend .shade { width: 11px; height: 11px; border-radius: 50%; display: inline-block; opacity: 0.6; }
+.st-legend .heat-chip { width: 22px; height: 11px; border-radius: 3px; display: inline-block; }
+.st-heat { padding: 4px 16px 12px; border-top: 1px solid var(--line); }
+.st-heat[hidden] { display: none; }
+.st-heat-title { padding: 10px 0 6px; font: 600 11px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #8b8b92; }
+.st-heat-table { width: 100%; border-collapse: collapse; font: 500 13px var(--font); color: var(--header-text); }
+.st-heat-table th { padding: 5px 8px; text-align: left; font: 600 11px/1 var(--font); letter-spacing: .06em; text-transform: uppercase; color: #8b8b92; border-bottom: 1px solid var(--line); }
+.st-heat-table td { padding: 6px 8px; border-bottom: 1px solid #1d1d21; }
+.st-heat-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.st-heat-table tr.pick { cursor: pointer; }
+.st-heat-table tr.pick:hover td { background: #1b1b1f; }
+.st-heat-table tr.on td { background: #2a1214; color: #ffffff; }
+.st-heat-table tr.total td { font-weight: 700; color: #ffffff; border-bottom: 0; }
+.st-court .heat-fills rect { shape-rendering: crispEdges; }
 .st-note { padding: 0 16px 10px; }
 .st-note:empty { display: none; }
 
@@ -265,6 +278,8 @@
 .gs-btn.red:hover { background: #e52a33; }
 .gs-btn:disabled { opacity: .55; cursor: default; }
 .gs-opp-none { font: 500 13px/1.45 var(--font); color: #a1a1a8; }
+.gs-opp-remind { padding: 9px 12px; border-radius: 7px; border: 1px solid var(--yellow-line); background: var(--yellow-bg); font: 600 12.5px/1.45 var(--font); color: var(--amber-soft); }
+.gs-opp-remind[hidden] { display: none; }
 .gs-opp-none a { color: #f4f4f5; }
 /* The play-by-play, kept under the design's cards. */
 #st-pbp { border-radius: 10px; border-color: #232327; background: #161618; }
@@ -292,7 +307,8 @@
     <select id="game-pick" aria-label="Game"></select>
     <nav class="gs-switch" id="view-tabs" aria-label="Box score or shot chart">
       <button type="button" class="on" id="tab-view-box" data-view="box" title="The box score by quarter and both teams' players">Box score</button>
-      <button type="button" id="tab-view-shots" data-view="shots" title="Every shot on the court (the heat map), with filters and a playlist of clips">Shot chart</button>
+      <button type="button" id="tab-view-shots" data-view="shots" title="Every shot on the court, with filters and a playlist of clips">Shot chart</button>
+      <button type="button" id="tab-view-heat" data-view="heat" title="The court shaded zone by zone by shooting %, for the team or one player, this game or the season">Heat map</button>
     </nav>
     <div class="head-score" id="st-score" hidden></div>
   </div>
@@ -317,7 +333,7 @@
 
   <div class="st-filters" id="st-filters" hidden>
     <div class="st-frow">
-      <div class="fgroup"><span class="lab">View</span><div class="seg boxed" id="f-view"><button type="button" data-v="shots" class="on">Shots</button><button type="button" data-v="zones" title="Zones by FG%">Zones</button></div></div>
+      <div class="fgroup"><span class="lab">View</span><div class="seg boxed" id="f-view"><button type="button" data-v="shots" class="on">Shots</button><button type="button" data-v="zones" title="Zones by FG%">Zones</button><button type="button" data-v="heat" title="The court shaded zone by zone by FG%">Heat map</button></div></div>
       <div class="fgroup" id="g-game" hidden><span class="lab">Game</span><div class="seg boxed" id="f-game"></div></div>
       <div class="fgroup"><span class="lab">Team</span><div class="seg" id="f-team"><button type="button" data-v="us" class="on">Us</button><button type="button" data-v="them">Them</button></div></div>
       <div class="fgroup"><span class="lab">Type</span><div class="seg" id="f-type"><button type="button" data-v="" class="on">All</button><button type="button" data-v="2PT">2PT</button><button type="button" data-v="3PT">3PT</button><button type="button" data-v="FT">FT</button></div></div>
@@ -352,6 +368,8 @@
             <div class="gs-slots-head"><span class="gs-lab">Roster</span><span class="gs-slots-count" id="opp-count"></span></div>
             <div class="gs-slots" id="opp-slots"></div>
           </div>
+          <!-- The reminder before Colab: shown while no jersey number is entered for the opponent. -->
+          <div class="gs-opp-remind" id="opp-remind" hidden>Reminder: enter their jersey numbers before you run Colab. The model reads the numbers against them.</div>
           <div class="gs-opp-foot" id="opp-foot">
             <button class="gs-btn" type="button" id="opp-add">Add slot</button>
             <button class="gs-btn push" type="button" id="opp-save">Save roster</button>
@@ -386,6 +404,8 @@
         </span>
       </div>
       <div class="st-legend" id="st-legend"></div>
+      <!-- The heat map's numbers as a table: every zone's made/attempts, FG%, points and share (stats.js drawHeatTable). -->
+      <div class="st-heat" id="st-heat" hidden></div>
       <div class="small muted st-note" id="st-note"></div>
     </section>
 

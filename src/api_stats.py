@@ -95,6 +95,9 @@ def games(season: str = None):
             continue
         data = dash_common.read_json(config.DATA_DIR / stem / "shots.json", {})
         count = len(data.get("shots", [])) if isinstance(data, dict) else 0
+        marked = [mark for mark in footage.load(stem)["marks"] if mark["kind"] == "shot"]
+        if marked:                      # marked on Game Footage: the game's stats are those marks (stats() below), so
+            count = len(marked)         # its shots count here too, and the season's shot chart and heat map draw them
         found.append({"stem": stem, "opponent": info.get("opponent") or "", "date": info.get("date") or "", "shots": count,
                       "season_id": season_id, "test_clip": bool(info.get("test_clip")),
                       "title": (f"vs {info['opponent']}" if info.get("opponent") else stem) + (f" · {info['date']}" if info.get("date") else "")})

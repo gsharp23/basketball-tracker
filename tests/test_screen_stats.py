@@ -26,7 +26,7 @@ def test_the_page_head_has_the_game_tabs_and_the_box_or_chart_switch():
     assert 'id="game-tabs"' in head and "fillGameTabs(stem, 'stats')" in JS
     sub = HTML.split('id="st-sub"', 1)[1].split('id="st-draft"', 1)[0]
     tabs = sub.split('id="view-tabs"', 1)[1].split("</nav>", 1)[0]
-    assert re.findall(r">([^<>]+)</(?:button|a)>", tabs) == ["Box score", "Shot chart"]
+    assert re.findall(r">([^<>]+)</(?:button|a)>", tabs) == ["Box score", "Shot chart", "Heat map"]
     assert 'data-view="box"' in tabs and 'data-view="shots"' in tabs
     assert 'id="f-scope"' not in HTML and "tab-camera" not in HTML       # the scope pills and the Camera tab are cut
 
@@ -51,7 +51,7 @@ def test_both_views_are_in_the_page_and_the_view_is_kept_in_the_address():
     for ident in ("st-main", "court-card", "court", "st-tiles", "st-filters", "clip-panel", "panel-video", "clip-head", "clip-fix",
                   "clip-open", "pl-title", "playlist", "pl-prev", "pl-next", "pl-count"):
         assert ident in ids(HTML), ident
-    assert "urlParam('view') === 'shots' ? 'shots' : 'box'" in JS
+    assert "urlParam('view') === 'shots' || urlParam('view') === 'heat' ? 'shots' : 'box'" in JS     # the heat map is a view of the chart
     assert "history.replaceState" in JS
     # One layout function swaps the centre.
     for ident in ("gs-box", "st-main", "st-tiles", "st-filters", "st-season"):
@@ -73,7 +73,7 @@ def test_the_five_tiles_are_counted_from_the_filtered_shots():
 def test_the_filters_are_rows_of_pills_and_none_was_lost():
     filters = HTML.split('id="st-filters"', 1)[1].split('id="st-main"', 1)[0]
     assert re.findall(r'<span class="lab">([^<]+)</span>', filters) == ["View", "Game", "Team", "Type", "Half", "Result", "Player"]
-    for ident, values in (("f-view", ["shots", "zones"]), ("f-team", ["us", "them"]), ("f-type", ["", "2PT", "3PT", "FT"]),
+    for ident, values in (("f-view", ["shots", "zones", "heat"]), ("f-team", ["us", "them"]), ("f-type", ["", "2PT", "3PT", "FT"]),
                           ("f-half", ["", "1st", "2nd", "OT"]), ("f-result", ["", "made", "miss"])):
         group = filters.split('id="' + ident + '"', 1)[1].split("</div>", 1)[0]
         assert re.findall(r'data-v="([^"]*)"', group) == values, ident

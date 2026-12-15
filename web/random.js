@@ -1,15 +1,18 @@
-/* Training Film: videos that are not the coach's games, used only to train the detector. Data: GET /api/training/plan
-   ("random" rows, the videos the picker offers). Add and take pictures: POST /api/training/random, which adds the
-   video to the list and starts the Upload screen's picture-taking job on it. Ticks are saved by Use in next build
-   (PUT /api/training/plan). Each video is also a game of its own, with the same six steps as an SCS game
-   (GET /api/training/random/pipeline): its name opens its game page, where it is sent to Colab, its boxes are
-   checked, it is marked on Game Footage and, once Colab's results are back, archived to Google Drive. */
+/* Training Film: videos that are not the coach's games, used only to train the model. Nothing is typed in: the rows
+   come from the Model Training Games folder on Google Drive (GET /api/training/plan "random" rows, each with
+   "on_drive", "local" and "cleaned"; GET /api/training/film says where the folder is and whether Drive is connected).
+   Ticks are saved by Use in next build (PUT /api/training/plan). Each video is also a game of its own, with the same
+   six steps as an SCS game (GET /api/training/random/pipeline): its name opens its page, where it is copied to this
+   computer, its court is marked, it is sent to Colab, its boxes are checked, it is marked on Game Footage and, once
+   Colab's results are back, cleaned up (everything kept on Google Drive, the working copy of the video deleted).
+   Its level (Varsity / MS / Other) is set on its own page. */
 
 renderSidebar('random');
 
 let data = null;
 let ticked = new Set();
 let watching = null;       // stops the polling of a picture-taking job
+let folderWords = '';      // where the Model Training Games folder is on this computer, once read
 let steps = {};            // stem -> its six steps (GET /api/training/random/pipeline), once read
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -39,6 +42,11 @@ async function takePictures(row, button) {
 function statusCell(row) {
   const words = statusOf(row);
   if (words === 'Take pictures') {
+    // On Google Drive only: its page copies it to this computer first (step 1 of its six steps).
+    if (!row.local && (row.on_drive || row.cleaned)) {
+      return el('a', { class: 'mt-state quiet', href: filmLink(row), title: row.cleaned ? 'Cleaned up: everything is kept in Model Training Games on Google Drive' : 'Open it to copy it to this computer' },
+                row.cleaned ? 'Cleaned up' : 'On Google Drive');
+    }
     if (row.missing) return el('span', { class: 'mt-state quiet', title: 'The video is no longer in the clips folder' }, 'Video missing');
     return el('button', { class: 'mt-state todo', type: 'button', style: 'cursor: pointer', title: 'Take ' + data.per_game + ' pictures from it (the Upload screen\'s job)',
       onclick: function () { takePictures(row, this); } }, 'Take pictures');
@@ -60,24 +68,25 @@ function pipelineLine(row) {
   const game = steps[row.stem];
   if (row.missing) return null;
   if (!game) return el('span', { class: 'mt-game-sub' }, 'Reading its steps...');
-  const words = game.archived ? 'On Google Drive' : game.done ? 'All 6 steps done' : 'Step ' + game.current + ' of 6 · ' + (game.progress_words || game.status_label);
+  const words = game.archived ? 'Cleaned up · kept on Google Drive' : game.done ? 'All 6 steps done' : 'Step ' + game.current + ' of 6 · ' + (game.progress_words || game.status_label);
   const parts = [el('span', { class: 'dots' }, game.steps.map(function (step) { return el('i', { class: step.state, title: step.label + ': ' + step.state }); })),
                  el('span', {}, words)];
   if (!game.done && !game.archived && game.next && game.next.url) parts.push(el('a', { href: game.next.url }, game.next.button || game.next.label));
   if (game.results_back && !game.archived) {
-    parts.push(el('button', { class: 'mt-link-btn', type: 'button', title: 'Move its video and heavy results to the Hoops Tracker folder on Google Drive',
-                              onclick: function () { archive(row, this); } }, 'Archive to Drive'));
+    parts.push(el('button', { class: 'mt-link-btn', type: 'button', title: 'Keep everything in Model Training Games on Google Drive, then delete only the working copy of the video from this computer',
+                              onclick: function () { archive(row, this); } }, 'Clean up'));
   }
   return el('span', { class: 'mt-game-sub mt-film-steps' }, parts);
 }
 
 async function archive(row, button) {
-  if (!confirm('Move ' + row.name + ' (its video and heavy results) to Google Drive? Bring it back any time from its game page.')) return;
+  if (!confirm('Clean up ' + row.name + '?\n\nThe video and every result are copied into Model Training Games on Google Drive and checked; they stay there for good. ' +
+               'Only then the working copy of the video is deleted from this computer. The results, marks and labels stay here too.')) return;
   button.disabled = true;
   const reply = await tryToast(function () { return postJSON('/api/archive/' + encodeURIComponent(row.stem), {}); });
   button.disabled = false;
   if (!reply) return;
-  toast('Archiving ' + row.name + ' to Google Drive. Its game page shows how far.', 'good');
+  toast('Cleaning up ' + row.name + '. Its page shows how far.', 'good');
   loadSteps();
 }
 
@@ -86,15 +95,29 @@ async function loadSteps() {
   if (data) show();
 }
 
+function filmLink(row) { return 'game.html?game=' + encodeURIComponent(row.stem); }
+
+// Where the video is: in the Drive folder (kept for good), on this computer (the working copy), or both.
+function whereWords(row) {
+  if (row.cleaned) return 'Google Drive · cleaned up';
+  if (row.on_drive && row.local) return 'Google Drive + this computer';
+  if (row.on_drive) return 'Google Drive';
+  if (row.local) return 'This computer only';
+  return 'Missing';
+}
+
 function videoRow(row) {
-  const name = row.missing ? el('span', { class: 'mt-game', style: 'display: block; text-decoration: none', title: row.video || row.stem }, row.name)
-    : el('a', { class: 'mt-game', style: 'display: block', href: 'game.html?game=' + encodeURIComponent(row.stem), title: 'Open its game page: ' + (row.video || row.stem) }, row.name);
+  const reachable = row.local || row.on_drive || row.cleaned;
+  const name = !reachable ? el('span', { class: 'mt-game', style: 'display: block; text-decoration: none', title: row.video || row.stem }, row.name)
+    : el('a', { class: 'mt-game', style: 'display: block', href: filmLink(row), title: 'Open its page: ' + row.stem }, row.name);
+  const level = row.level ? el('span', { class: 'dim' }, row.level)
+    : reachable ? el('a', { class: 'dim', href: filmLink(row), title: 'Set Varsity or MS on its page' }, 'Set level') : el('span', { class: 'dim' }, '—');
   return el('div', { class: 'mt-grid mt-random-grid', 'data-game': row.stem }, [
     tickBox(row),
     el('span', { style: 'min-width: 0' }, [name, pipelineLine(row),
       row.notes ? el('span', { class: 'mt-game-sub', title: row.notes }, row.notes) : null]),
-    el('span', { class: 'dim' }, row.level || '—'),
-    el('span', { class: 'dim' }, row.source),
+    level,
+    el('span', { class: 'dim' }, whereWords(row)),
     el('span', { class: 'dim' }, shortDate(row.date)),
     el('span', { class: 'num' }, String(row.pictures)),
     el('span', { class: 'num' }, row.confirmed ? row.boxes.toLocaleString() : '—'),
@@ -106,65 +129,50 @@ function show() {
   const rows = data.random;
   const holder = byId('random-rows');
   holder.replaceChildren.apply(holder, rows.length ? rows.map(videoRow)
-    : [el('div', { class: 'mt-empty' }, 'No training videos yet. Put one in the clips folder\'s ' + data.random_folder + ' folder, or add any video above.')]);
+    : [el('div', { class: 'mt-empty' }, 'No training videos yet. Put a video in the Model Training Games folder on Google Drive and it is listed here by itself.')]);
   const pictures = rows.reduce(function (sum, row) { return sum + row.pictures; }, 0);
   const inTraining = rows.filter(function (row) { return statusOf(row) === 'In training'; }).length;
   const left = rows.filter(function (row) { return statusOf(row) === 'Left out'; }).length;
   const facts = [el('span', {}, plural(rows.length, 'training video') + ' · ' + plural(pictures, 'picture')),
     el('span', {}, inTraining + ' in training · ' + left + ' left out')];
   if (data.plan.mix === 'scs') facts.push(el('span', {}, 'Training mix is SCS only: none of these is used'));
+  if (folderWords) facts.push(el('span', { title: 'The list is read from this folder' }, folderWords));
   byId('random-facts').replaceChildren.apply(byId('random-facts'), facts);
   const chosen = rows.filter(function (row) { return ticked.has(row.stem) && row.pictures; });
   byId('random-picked').replaceChildren(el('b', {}, plural(chosen.length, 'video')), ' selected · ' + plural(chosen.reduce(function (sum, row) { return sum + row.pictures; }, 0), 'picture'));
-}
-
-function showPicker() {
-  const pick = byId('add-video');
-  const chosen = pick.value;
-  const inFolder = data.videos.filter(function (v) { return v.in_folder; });
-  const others = data.videos.filter(function (v) { return !v.in_folder; });
-  const groups = [el('option', { value: '' }, data.videos.length ? 'Pick a video' : 'No video left in the clips folder')];
-  if (inFolder.length) groups.push(el('optgroup', { label: data.random_folder + ' folder' }, inFolder.map(function (v) { return el('option', { value: v.video }, v.stem); })));
-  if (others.length) groups.push(el('optgroup', { label: 'Elsewhere in the clips folder' }, others.map(function (v) { return el('option', { value: v.video }, v.video.replace(/^clips\//, '')); })));
-  pick.replaceChildren.apply(pick, groups);
-  pick.value = chosen;
-  byId('add-note').textContent = 'Takes ' + data.per_game + ' pictures and draws first boxes on this laptop. Then open it to send it through Colab like an SCS game.';
 }
 
 function take(reply) {
   data = reply;
   const out = new Set(reply.plan.left_out);
   ticked = new Set(reply.random.filter(function (row) { return !out.has(row.stem); }).map(function (row) { return row.stem; }));
-  showPicker();
   show();
 }
 
-async function reload() { take(await api('/api/training/plan')); loadSteps(); }
+// Where the Drive folder is, and a plain card when Google Drive is not connected (the list then shows only the
+// videos on this computer).
+async function showFolder() {
+  let reply;
+  try { reply = await api('/api/training/film'); } catch (problem) { return; }
+  const card = byId('film-drive');
+  card.hidden = reply.connected;
+  byId('film-drive-note').textContent = reply.connected ? '' : (reply.message || '') + ' Until then only the videos on this computer are listed.';
+  folderWords = reply.connected ? reply.folder || '' : '';
+  if (data) show();
+}
+
+async function reload() { take(await api('/api/training/plan')); showFolder(); loadSteps(); }
 
 // Follow the picture-taking job and refresh the table when it ends.
 function watch(name) {
   if (!name) return;
   if (watching) watching();
-  byId('add-hint').textContent = 'Taking pictures... this page updates when it is done.';
+  byId('film-hint').textContent = 'Taking pictures... this page updates when it is done.';
   watching = pollJob(name, function (info) {
     if (info.running || info.starting) return;
-    byId('add-hint').textContent = 'The pictures are in. Confirm their boxes on the Annotate screen.';
+    byId('film-hint').textContent = 'The pictures are in. Confirm their boxes on the Annotate screen.';
     reload().catch(function () {});
   }, 5000);
-}
-
-async function add(button) {
-  const video = byId('add-video').value;
-  if (!video) { toast('Pick a video first.', 'bad'); return; }
-  const body = { video: video, name: byId('add-name').value.trim(), level: levelPicked(), notes: byId('add-notes').value.trim(), take_pictures: true };
-  button.disabled = true;
-  const reply = await tryToast(function () { return postJSON('/api/training/random', body); });
-  button.disabled = false;
-  if (!reply) return;
-  toast(reply.message, reply.job ? 'good' : '');
-  byId('add-form').reset();
-  await reload();
-  watch(reply.job);
 }
 
 async function save(button) {
@@ -179,18 +187,9 @@ async function save(button) {
   toast('Saved. The next version built on Model Training follows these ticks.', 'good');
 }
 
-byId('add-go').addEventListener('click', function () { add(this); });
 byId('random-save').addEventListener('click', function () { save(this); });
 
 reload().catch(function (problem) {
   toast(problem.message, 'bad');
   byId('random-rows').replaceChildren(el('div', { class: 'mt-empty' }, problem.message));
-});
-
-// Level, as the design's switch: Varsity / MS / Other, Varsity on.
-function levelPicked() { const on = byId('add-level').querySelector('button.on'); return on ? on.dataset.level : 'Varsity'; }
-byId('add-level').addEventListener('click', function (event) {
-  const b = event.target.closest('button');
-  if (!b) return;
-  for (const other of byId('add-level').querySelectorAll('button')) other.classList.toggle('on', other === b);
 });
