@@ -436,7 +436,13 @@ def stand_in_court(video):
 
 
 def shots_count(stem):
-    """How many shots the coach has tagged for this game, and the points they add up to."""
+    """How many shots the coach has marked for this game (on Game Footage; for a game from before, tagged one by
+    one), and the points they add up to."""
+    marks = read_json(config.DATA_DIR / stem / "footage_marks.json", {})
+    marks = marks.get("marks") if isinstance(marks, dict) else None
+    if marks:           # marked on Game Footage: those marks are the game's shots (footage.py)
+        shots = [mark for mark in marks if isinstance(mark, dict) and mark.get("kind") == "shot"]
+        return len(shots), sum(int(mark.get("worth") or 0) for mark in shots if mark.get("made"))
     saved = read_json(config.DATA_DIR / stem / "shots.json", {})
     shots = saved.get("shots", []) if isinstance(saved, dict) else []
     points = sum(int(shot.get("worth") or 0) for shot in shots if shot.get("made"))

@@ -1,4 +1,4 @@
-/* Model Training (improve.html), SCS Training (scs.html) and Random Games (random.html), as the design draws them
+/* Model Training (improve.html, with the coach's games of the next build) and Training Film (random.html), as the design draws them
    (04 · Model Training). The values are the design's own; every class starts with mt-. */
 
 .mt-main { padding: 28px 44px 36px; gap: 20px; }
@@ -118,8 +118,8 @@ select.mt-red-pill option { background: #161618; color: #e6e6e8; }
 .mt-grid { display: grid; gap: 14px; align-items: center; padding: 13px 20px; border-bottom: 1px solid #1d1d21; font: 500 14px var(--font); color: #e6e6e8; }
 .mt-grid:last-child { border-bottom: 0; }
 .mt-grid.head { padding: 12px 20px; font: 600 11px/1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: #8b8b92; border-bottom: 1px solid #232327; align-items: end; }
-.mt-scs-grid { grid-template-columns: 28px minmax(0, 1fr) 120px 90px 90px 110px 90px 170px; }
-.mt-random-grid { grid-template-columns: 28px minmax(0, 1fr) 80px 150px 110px 80px 80px 90px 130px; }
+.mt-scs-grid { grid-template-columns: 64px minmax(0, 1fr) 120px 90px 90px 110px 90px 170px; }
+.mt-random-grid { grid-template-columns: 64px minmax(0, 1fr) 80px 150px 110px 80px 80px 90px 130px; }
 .mt-grid .dim { color: #a1a1a8; }
 .mt-grid .num { text-align: right; }
 .mt-grid.head .num { text-align: right; }
@@ -146,6 +146,11 @@ select.mt-red-pill option { background: #161618; color: #e6e6e8; }
 .mt-foot-words { font: 500 14px var(--font); color: #a1a1a8; }
 .mt-foot-words b { color: #f4f4f5; }
 .mt-foot .mt-btn-red { margin-left: auto; }
+.mt-foot-saved { margin-left: auto; font: 500 13px var(--font); color: #8b8b92; }
+.mt-foot-saved.bad { color: #ff5c63; }
+/* A row whose box is ticked is left out of training: its words go quiet. A video being worked on says so. */
+.mt-grid.left-out .mt-game, .mt-grid.left-out .num { color: #8b8b92 !important; }
+.mt-working { display: inline-block; margin: 3px 0 0; padding: 2px 8px; border-radius: 9px; background: rgba(47, 191, 90, .14); color: #2fbf5a; font: 600 11px var(--font); }
 
 /* Random Games: Add a training video */
 .mt-form { display: grid; grid-template-columns: minmax(0, 1.2fr) 220px minmax(0, 1.6fr); gap: 14px 16px; align-items: end; }

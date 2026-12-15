@@ -142,7 +142,7 @@ def test_the_menu_is_home_games_training_and_stats_left_it():
     tabs = app[app.index("const SIDEBAR_TABS"):app.index("const GAME_STEPS")]
     assert "'home.html'" in tabs and "'games.html'" in tabs and "'improve.html'" in tabs and "stats.html" not in tabs
     assert tabs.index("'home.html'") < tabs.index("'games.html'") < tabs.index("'improve.html'")
-    assert (WEB / "game.html").is_file() and (WEB / "tag.html").is_file()   # the game pages stay
+    assert (WEB / "game.html").is_file() and (WEB / "footage.html").is_file()   # the game pages stay
     assert pipeline.step_url("downloads", "x") == "games.html"
 
 

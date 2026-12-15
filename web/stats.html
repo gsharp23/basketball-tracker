@@ -292,7 +292,7 @@
 
 <main class="page page-wide gm-main" id="st-page" data-view="box" data-scope="game">
   <!-- The page head as the design draws it: back to the games, the title, one line (opponent · date · home or away),
-       and the six tabs of the game at the right. Under it the game picker and the Box score / Shot chart switch
+       and the tabs of the game at the right. Under it the game picker and the Box score / Shot chart switch
        (the shot chart with its filters and clips is the second view of this page: stats.html?view=shots). -->
   <div class="gm-head" id="st-head">
     <div class="gm-head-words">
@@ -300,7 +300,7 @@
       <h1 class="gm-title">Game stats</h1>
       <span class="gm-line" id="st-line">Tagged shots</span>
     </div>
-    <nav class="game-tabs" id="game-tabs" aria-label="The six tabs of this game"></nav>
+    <nav class="game-tabs" id="game-tabs" aria-label="The tabs of this game"></nav>
   </div>
 
   <div class="gs-sub" id="st-sub">
@@ -400,7 +400,7 @@
         <span class="cap idle" id="cap-words"></span>
         <span class="push">
           <button class="btn btn-outline btn-sm" type="button" id="cap-watch" hidden>Watch clip</button>
-          <a class="btn btn-red btn-sm" id="cap-camera" href="camera.html" hidden>Open in Shot Review</a>
+          <a class="btn btn-red btn-sm" id="cap-camera" href="footage.html" hidden>Open in Game Footage</a>
         </span>
       </div>
       <div class="st-legend" id="st-legend"></div>
@@ -419,8 +419,7 @@
       <div class="clip-head idle" id="clip-head"></div>
       <div class="clip-window" id="clip-window"></div>
       <div class="clip-actions" id="clip-actions" hidden>
-        <a class="btn btn-outline btn-sm" id="clip-fix" href="tag.html" title="Open shot tagging at this shot, to move its spot or change the jersey number">Fix spot / #</a>
-        <a class="btn btn-outline btn-sm" id="clip-open" href="camera.html" title="Open Shot Review at this shot">Open in Shot Review</a>
+        <a class="btn btn-outline btn-sm" id="clip-open" href="footage.html" title="Open Game Footage at this shot, to watch it or to change its spot, jersey number or make/miss">Open in Game Footage</a>
         <button class="btn btn-outline btn-sm" type="button" id="clip-replay">Replay</button>
       </div>
       <div class="pl-head" id="pl-title">Playlist</div>
@@ -442,7 +441,7 @@
       <span class="cap" id="clip-cap"></span>
       <div class="push">
         <button class="btn btn-outline btn-sm" type="button" id="clip-again">Replay</button>
-        <a class="btn btn-outline btn-sm" id="clip-camera" href="camera.html">Open in Shot Review</a>
+        <a class="btn btn-outline btn-sm" id="clip-camera" href="footage.html">Open in Game Footage</a>
         <button class="btn btn-red btn-sm" type="button" id="clip-close">Close</button>
       </div>
     </div>

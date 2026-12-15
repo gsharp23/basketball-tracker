@@ -1,7 +1,9 @@
 /* Training Film: videos that are not the coach's games, used only to train the model. Nothing is typed in: the rows
    come from the Model Training Games folder on Google Drive (GET /api/training/plan "random" rows, each with
-   "on_drive", "local" and "cleaned"; GET /api/training/film says where the folder is and whether Drive is connected).
-   Ticks are saved by Use in next build (PUT /api/training/plan). Each video is also a game of its own, with the same
+   "on_drive", "local", "cleaned" and "working"; GET /api/training/film says where the folder is and whether Drive is
+   connected). The videos being worked on come first (the server's order). Every video is in the next build unless
+   its box is ticked: a tick LEAVES THE VIDEO OUT, and is saved at once (PUT /api/training/plan "left_out"); there
+   is no button to press. Each video is also a game of its own, with the same
    six steps as an SCS game (GET /api/training/random/pipeline): its name opens its page, where it is copied to this
    computer, its court is marked, it is sent to Colab, its boxes are checked, it is marked on Game Footage and, once
    Colab's results are back, cleaned up (everything kept on Google Drive, the working copy of the video deleted).
@@ -10,7 +12,8 @@
 renderSidebar('random');
 
 let data = null;
-let ticked = new Set();
+let leftOut = new Set();          // the videos whose box is ticked: left out of the next build
+let saving = Promise.resolve();   // one save at a time, in the order the boxes were ticked
 let watching = null;       // stops the polling of a picture-taking job
 let folderWords = '';      // where the Model Training Games folder is on this computer, once read
 let steps = {};            // stem -> its six steps (GET /api/training/random/pipeline), once read
@@ -22,10 +25,10 @@ function shortDate(text) {
   return match ? MONTH_NAMES[Number(match[2]) - 1] + ' ' + Number(match[3]) + ', ' + match[1] : '—';
 }
 
-// The status as it will be once the page's ticks are saved.
+// The status as the page's ticks say it.
 function statusOf(row) {
   if (!row.pictures) return 'Take pictures';
-  if (!ticked.has(row.stem) || (data && data.plan.mix === 'scs')) return 'Left out';
+  if (leftOut.has(row.stem) || (data && data.plan.mix === 'scs')) return 'Left out';
   if (row.unchecked) return 'Needs confirming';
   return 'In training';
 }
@@ -55,11 +58,13 @@ function statusCell(row) {
   return el('span', { class: 'mt-state' + (words === 'Left out' ? ' quiet' : '') }, words);
 }
 
+// The box of one video: empty = in the next build (as every video is until told otherwise), ticked = left out.
+// A click saves at once.
 function tickBox(row) {
-  const on = ticked.has(row.stem);
-  return el('button', { class: 'mt-tick' + (on ? ' on' : ''), type: 'button', role: 'checkbox', 'aria-checked': on ? 'true' : 'false',
-    'aria-label': 'Use ' + row.name + ' in the next build',
-    onclick: function () { if (ticked.has(row.stem)) ticked.delete(row.stem); else ticked.add(row.stem); show(); } }, on ? '✓' : '');
+  const out = leftOut.has(row.stem);
+  return el('button', { class: 'mt-tick' + (out ? ' on' : ''), type: 'button', role: 'checkbox', 'aria-checked': out ? 'true' : 'false',
+    'aria-label': 'Leave ' + row.name + ' out of the next build', title: out ? 'Left out of training. Click to use it again.' : 'In training. Tick to leave it out.',
+    onclick: function () { if (leftOut.has(row.stem)) leftOut.delete(row.stem); else leftOut.add(row.stem); show(); save(); } }, out ? '✓' : '');
 }
 
 // The six steps under the name, as the SCS games have them: "Step 3 of 6 · Through Colab", the dots, and Archive to
@@ -112,9 +117,9 @@ function videoRow(row) {
     : el('a', { class: 'mt-game', style: 'display: block', href: filmLink(row), title: 'Open its page: ' + row.stem }, row.name);
   const level = row.level ? el('span', { class: 'dim' }, row.level)
     : reachable ? el('a', { class: 'dim', href: filmLink(row), title: 'Set Varsity or MS on its page' }, 'Set level') : el('span', { class: 'dim' }, '—');
-  return el('div', { class: 'mt-grid mt-random-grid', 'data-game': row.stem }, [
+  return el('div', { class: 'mt-grid mt-random-grid' + (leftOut.has(row.stem) ? ' left-out' : '') + (row.working ? ' working' : ''), 'data-game': row.stem }, [
     tickBox(row),
-    el('span', { style: 'min-width: 0' }, [name, pipelineLine(row),
+    el('span', { style: 'min-width: 0' }, [name, row.working ? el('span', { class: 'mt-working', title: 'Its working copy is on this computer' }, 'Working on it') : null, pipelineLine(row),
       row.notes ? el('span', { class: 'mt-game-sub', title: row.notes }, row.notes) : null]),
     level,
     el('span', { class: 'dim' }, whereWords(row)),
@@ -138,14 +143,16 @@ function show() {
   if (data.plan.mix === 'scs') facts.push(el('span', {}, 'Training mix is SCS only: none of these is used'));
   if (folderWords) facts.push(el('span', { title: 'The list is read from this folder' }, folderWords));
   byId('random-facts').replaceChildren.apply(byId('random-facts'), facts);
-  const chosen = rows.filter(function (row) { return ticked.has(row.stem) && row.pictures; });
-  byId('random-picked').replaceChildren(el('b', {}, plural(chosen.length, 'video')), ' selected · ' + plural(chosen.reduce(function (sum, row) { return sum + row.pictures; }, 0), 'picture'));
+  const chosen = rows.filter(function (row) { return !leftOut.has(row.stem) && row.pictures; });
+  const out = rows.filter(function (row) { return leftOut.has(row.stem); }).length;
+  byId('random-picked').replaceChildren(el('b', {}, plural(chosen.length, 'video')), ' in the next build · ' + plural(chosen.reduce(function (sum, row) { return sum + row.pictures; }, 0), 'picture') +
+    (out ? ' · ' + out + ' left out' : ''));
 }
 
 function take(reply) {
   data = reply;
-  const out = new Set(reply.plan.left_out);
-  ticked = new Set(reply.random.filter(function (row) { return !out.has(row.stem); }).map(function (row) { return row.stem; }));
+  const mine = new Set(reply.random.map(function (row) { return row.stem; }));
+  leftOut = new Set(reply.plan.left_out.filter(function (stem) { return mine.has(stem); }));
   show();
 }
 
@@ -175,19 +182,26 @@ function watch(name) {
   }, 5000);
 }
 
-async function save(button) {
-  const mine = new Set(data.random.map(function (row) { return row.stem; }));
-  const others = data.plan.left_out.filter(function (stem) { return !mine.has(stem); });
-  const body = { left_out: others.concat(data.random.filter(function (row) { return !ticked.has(row.stem); }).map(function (row) { return row.stem; })) };
-  button.disabled = true;
-  const reply = await tryToast(function () { return putJSON('/api/training/plan', body); });
-  button.disabled = false;
-  if (!reply) return;
-  take(reply);
-  toast('Saved. The next version built on Model Training follows these ticks.', 'good');
+// Save the ticks as they are now. left_out also holds the coach's own games (Model Training): those are kept as
+// they are, only the training videos' ticks change here. Saves run one after another, so the last tick wins.
+function save() {
+  const note = byId('random-saved');
+  note.textContent = 'Saving...';
+  note.classList.remove('bad');
+  saving = saving.then(async function () {
+    const mine = new Set(data.random.map(function (row) { return row.stem; }));
+    const others = data.plan.left_out.filter(function (stem) { return !mine.has(stem); });
+    try {
+      const reply = await putJSON('/api/training/plan', { left_out: others.concat(Array.from(leftOut)) });
+      data.plan = reply.plan;
+      note.textContent = 'Saved';
+    } catch (problem) {
+      note.textContent = 'Not saved: ' + problem.message;
+      note.classList.add('bad');
+    }
+  });
+  return saving;
 }
-
-byId('random-save').addEventListener('click', function () { save(this); });
 
 reload().catch(function (problem) {
   toast(problem.message, 'bad');

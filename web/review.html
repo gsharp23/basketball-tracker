@@ -8,7 +8,8 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 <style>
-/* AI review (01e in the design): compare (worked out on this computer), mark (a dot per flag on the video's
+/* AI review (01e in the design), the tab after Game Footage: compare the coach's marks with the AI (worked out on
+   this computer), mark (a dot per flag on the video's
    timeline, with a short reason), correct (the coach steps through and resolves each one; the AI decides nothing).
    The design's values: a red dot ring and red words for an open flag, grey for a resolved one. */
 #ai-page { max-width: none; margin: 0; }
@@ -40,6 +41,8 @@
 .ai-flags-title { margin: 0 auto 0 0; font: 700 18px var(--font); color: #f4f4f5; letter-spacing: 0; text-transform: none; }
 .ai-btn { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #3a3a40; border-radius: 6px; background: transparent; color: #f4f4f5; font: 600 13px var(--font); cursor: pointer; }
 .ai-btn:hover { border-color: #6b6b73; }
+.ai-bulk { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-bulk[hidden] { display: none; }
 .ai-list { display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow-y: auto; }
 .ai-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; align-items: center; text-align: left; background: #1b1b1e; border: 1px solid #2a2a2e; border-radius: 6px; padding: 9px 12px; color: #e6e6e8; font: inherit; cursor: pointer; }
 .ai-row:hover { border-color: #3a3a40; }
@@ -60,14 +63,15 @@
     <div class="gm-head-words">
       <a href="home.html" class="gm-back" id="back-link">← Games</a>
       <h1 class="gm-title">AI review</h1>
-      <span class="gm-line" id="ai-line">Checking your tags against the model...</span>
+      <span class="gm-line" id="ai-line">Lining your marks up with the AI...</span>
     </div>
-    <nav class="game-tabs" id="game-tabs" aria-label="The six tabs of this game"></nav>
+    <nav class="game-tabs" id="game-tabs" aria-label="The tabs of this game"></nav>
   </div>
 
-  <!-- The summary: worked out on this computer from the flags (no outside service), and the gate. -->
+  <!-- The summary: worked out on this computer from the flags (no outside service), and the gate. The flags are
+       where the coach's Game Footage marks and the AI's shots, steals, turnovers and assists disagree. -->
   <section class="ai-summary" id="ai-summary">
-    <div class="words" id="ai-words">Reading the tags...</div>
+    <div class="words" id="ai-words">Reading your marks...</div>
     <div class="ai-kinds" id="ai-kinds"></div>
     <div class="ai-gate" id="ai-gate"></div>
   </section>
@@ -91,6 +95,8 @@
         <button class="ai-btn" type="button" id="ai-prev">◀ Previous</button>
         <button class="ai-btn" type="button" id="ai-next">Next open ▶</button>
       </div>
+      <!-- The AI's own steals, turnovers and assists come many at a time: one button turns down a whole kind. -->
+      <div class="ai-bulk" id="ai-bulk" hidden></div>
       <div class="ai-list" id="ai-list"></div>
     </section>
   </div>

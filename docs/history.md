@@ -1379,3 +1379,27 @@ Settings › Add a game (`POST /api/pipeline/add`), and a game's video is downlo
 (`src/downloader.py`, the "download_script" setting; see docs/workflow.md, "The download step"). `dashboard.html`
 and `process.html` redirect (Home, the game's page); `games.html#add` opens Settings › Add a game. The rows above
 that describe the old Dashboard and Process a game screens are history.
+
+## 2026-12-15: one way to review a game (Game Footage → AI Review → Final Review)
+
+A game has five tabs now: Game stats, Pipeline, Game footage, AI review, Final review. Shot Review (`camera.html`)
+and Tags (`tag.html`) are gone; an old link to either lands on Game Footage at the same game and moment.
+
+- **Game Footage** is where the coach's calls are made: every shot, steal, turnover, assist and rebound is a mark
+  (`data/<game>/footage_marks.json`, `src/footage.py`). The player has jump buttons (5, 10, 30 s), frame steps, slow
+  motion (1/2, 1/4), keys for all of them, Undo last mark, and the score above the video.
+- **AI Review** lines the marks up with the AI (`src/ai_review.py`): a shot the AI saw that is not marked, made or
+  missed, the shooter, 2 or 3, and the steals, turnovers and assists only the AI saw. "The AI is right" makes the one
+  change in the marks; "Mine is right" leaves them. A shot the coach marked that the AI missed needs no decision.
+- **Final Review** (`src/final_review.py`) is the last check of every shot, then the stats are locked: that is what
+  finishes pipeline step 5.
+- The season totals, the players' lines, the shot chart and the made/missed and shot-finder training all read the
+  marks (`library.shots_of`, `shot_outcome.py`, `tag_learning.py`, `ball_possession.py`).
+- A game tagged before (it has `shots.json` and no marks) keeps working everywhere; it opens on Game Footage with
+  its tagged shots as marks, and the first change there keeps them. Play tagging (possessions, sets) has no screen
+  any more; its API (`src/api_tag.py`) stays for the old data.
+
+Training: SCS Training is not a screen any more. "Your games in the next build" (leave a game out, hold one back as
+the test game) is a card on Model Training (`web/improve_games.js`). On Training Film a tick means "leave this video
+out" and saves by itself, and the videos being worked on come first. A training video's Game Stats shows two teams
+with jersey numbers only (the numbers the model read and the ones marked), never the season's roster.

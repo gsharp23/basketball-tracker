@@ -48,7 +48,7 @@ def test_both_views_are_in_the_page_and_the_view_is_kept_in_the_address():
     assert box.index('id="gs-quarters"') < box.index('id="gs-us"') < box.index('id="gs-them"') < box.index('id="opp-card"') < box.index('id="st-pbp"')
     assert "showPlayerShots(p.number)" in JS                              # a player's line opens that player's shots
     # Shot chart: the tiles, the filters, the court and the clip panel.
-    for ident in ("st-main", "court-card", "court", "st-tiles", "st-filters", "clip-panel", "panel-video", "clip-head", "clip-fix",
+    for ident in ("st-main", "court-card", "court", "st-tiles", "st-filters", "clip-panel", "panel-video", "clip-head",
                   "clip-open", "pl-title", "playlist", "pl-prev", "pl-next", "pl-count"):
         assert ident in ids(HTML), ident
     assert "urlParam('view') === 'shots' || urlParam('view') === 'heat' ? 'shots' : 'box'" in JS     # the heat map is a view of the chart
@@ -87,18 +87,16 @@ def test_the_court_says_what_it_shows_and_what_to_do_when_it_is_empty():
     assert "'Half court'" in JS and "plural(fg.length, 'field-goal attempt')" in JS
     assert "'Made'" in JS and "'Missed (X)'" in JS and "Zone view shades the court by FG%" in JS
     assert 'id="court-empty"' in HTML
-    assert "'No shots tagged yet'" in JS and "'Review shots in Shot Review'" in JS and "withParams('camera.html', { game: stem })" in JS
+    assert "'No shots marked yet'" in JS and "'Mark shots on Game Footage'" in JS and "withParams('footage.html', { game: stem })" in JS
     assert "'No shot matches'" in JS and "'Clear the filters'" in JS
 
 
 def test_the_clip_panel_links_and_the_playlist():
-    # Fix spot / # opens Tags at the shot; Open in Shot Review opens Shot Review at it (both take "shot" and "t").
-    assert ">Fix spot / #</a>" in HTML and ">Open in Shot Review</a>" in HTML
-    assert "withParams('tag.html', { game: stemOf(row), shot: String(row.id), t: shotAt(row).toFixed(2) })" in JS
-    assert "withParams('camera.html', { game: stemOf(row), shot: String(row.id), t: at.toFixed(2) })" in JS
-    for page, words in (("tag.js", ("urlParam('t')", "urlParam('shot')")), ("camera.js", ("urlParam('t')", "urlParam('shot')"))):
-        text = (WEB / page).read_text(encoding="utf-8")
-        assert all(word in text for word in words), page
+    # Open in Game Footage opens the whole game a few seconds before the shot, its mark lit ("t" and "mark").
+    assert ">Open in Game Footage</a>" in HTML and "Shot Review" not in HTML and "tag.html" not in HTML
+    assert "withParams('footage.html', { game: stemOf(row), t: at.toFixed(2), mark: isShot(row) ? String(row.id) : null })" in JS
+    footage_js = (WEB / "footage.js").read_text(encoding="utf-8")
+    assert "urlParam('t')" in footage_js and "urlParam('mark')" in footage_js
     assert "Previous</button>" in HTML and ">Next" in HTML
     assert "(at + 1) + ' of ' + list.length" in JS
     assert "const BEFORE = 4, AFTER = 2;" in JS and "d.watch.url" in JS       # the clip is played from the game's own video

@@ -17,7 +17,8 @@ def test_the_menu_is_the_designs_home_schedule_library_training_settings():
     assert "const GAME_STEPS = ['Downloads', 'Mark the court', 'Colab processing', 'Check detections', 'Reviewed', 'Stats'];" in app
     assert "[['home', 'Home', 'home.html'], ['library', 'Game Library', 'games.html']" in app
     assert "['training', 'Model Training', 'improve.html']" in app
-    assert "[['scs', 'SCS Training', 'scs.html'], ['random', 'Training Film', 'random.html']]" in app
+    # SCS Training is not a screen any more: its two controls are on Model Training
+    assert "const TRAINING_SUBS = [['random', 'Training Film', 'random.html']];" in app and "'SCS Training'" not in app
     # Under Home: the season's games, each opening its Game Stats tab, the open game lit.
     assert "function fillSideSchedule(list, season, openStem)" in app and "withParams('stats.html', { game: game.stem })" in app
     assert "'/api/pipeline/side'" in app and "game.stem === openStem" in app
@@ -41,7 +42,7 @@ def test_the_menu_schedule_comes_from_the_cheap_side_answer(tmp_path):
 
 def test_the_six_steps_match_the_pipeline():
     assert [pipeline.step_url(key, "x").split("?")[0].split("#")[0] for key in ("downloads", "court", "colab", "detections", "reviewed", "stats")] == \
-        ["games.html", "game.html", "game.html", "game.html", "camera.html", "stats.html"]
+        ["games.html", "game.html", "game.html", "game.html", "footage.html", "stats.html"]
     assert pipeline.BUTTONS["downloads"] == "Open Games"
 
 

@@ -196,12 +196,14 @@ def test_an_unknown_result_needs_made_or_missed(game, monkeypatch):
         suggestions.act(STEM, VIDEO, "shot:1", "accept")
 
 
-def test_the_camera_page_lists_the_suggestions():
-    page = (ROOT / "web" / "camera.html").read_text(encoding="utf-8")
-    script = (ROOT / "web" / "camera.js").read_text(encoding="utf-8")
-    assert 'id="s-items"' in page and 'id="s-reject-rest"' in page
-    assert "/suggestion'" in script and "reject_rest" in script
-    assert "—" not in page and "—" not in script
+def test_the_ai_review_page_asks_about_the_ais_plays():
+    # Shot Review is gone: the AI's shots, steals, turnovers and assists are accepted or left out on AI Review,
+    # one by one or a whole kind at once.
+    page = (ROOT / "web" / "review.html").read_text(encoding="utf-8")
+    script = (ROOT / "web" / "review.js").read_text(encoding="utf-8")
+    assert 'id="ai-bulk"' in page and "/resolve-all'" in script
+    assert "'Yes, add it'" in script and "'No, leave it out'" in script
+    assert not (ROOT / "web" / "camera.js").exists() and "footage.html" in (ROOT / "web" / "camera.html").read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------- the ball on the court view

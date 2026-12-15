@@ -1,4 +1,5 @@
-"""SCS Training and Training Film (web/scs.html, random.html), and the Training mix of Model Training (improve.html).
+"""Training Film (web/random.html), and on Model Training (improve.html) the Training mix and "Your games in the
+next build" (which of the coach's own games are left out, and the game kept for testing).
 
 The work is done by training_plan.py; this file only answers the pages. Everything is under /api/training:
 
@@ -22,7 +23,7 @@ The work is done by training_plan.py; this file only answers the pages. Everythi
     GET  /api/training/film              the training videos, listed from the Model Training Games folder on Google
                                          Drive (training_film.films()): {"films", "folder", "connected", "message"}
     GET  /api/training/film/side         the same list, short, for the menu's Training Film tree: {"films": [{"stem",
-                                         "name", "date", "date_words"}]}
+                                         "name", "date", "date_words", "working"}]} (the ones being worked on first)
     GET  /api/training/film/{stem}       one training video and its copy from Drive: {"film", "copy"}; {"film": null}
                                          when the game is not a training video
     PUT  /api/training/film/{stem}       body any of {"level": "Varsity" | "MS" | "Other", "name", "notes"}: kept in the plan
@@ -120,12 +121,14 @@ def with_drive_films(randoms, labels, plan):
                    "status": plan_file.random_status(film["stem"], mine, plan), "missing": False}
         row.update(name=film["name"], level=film["level"], date=film["date"], date_words=film["date_words"],
                    on_drive=film["on_drive"], local=film["local"], cleaned=film["cleaned"], bytes=film["bytes"],
+                   working=film["working"],
                    source=training_film.FILM_FOLDER if film["on_drive"] else row.get("source", ""))
         if film["on_drive"] or film["cleaned"]:
             row["missing"] = False          # not on this computer, but kept on Drive: it can be copied back
         rows.append(row)
     for row in by_stem.values():            # (never happens: films() lists every one of them)
-        rows.append(dict(row, on_drive=False, local=bool(row.get("video")), cleaned=False, bytes=None, date_words=""))
+        rows.append(dict(row, on_drive=False, local=bool(row.get("video")), cleaned=False, bytes=None, date_words="",
+                         working=bool(row.get("video"))))
     return rows
 
 
@@ -140,8 +143,8 @@ def film_list():
 
 @router.get("/film/side")
 def film_side():
-    return {"films": [{"stem": row["stem"], "name": row["name"], "date": row["date"], "date_words": row["date_words"]}
-                      for row in training_film.films()]}
+    return {"films": [{"stem": row["stem"], "name": row["name"], "date": row["date"], "date_words": row["date_words"],
+                       "working": row["working"]} for row in training_film.films()]}
 
 
 @router.get("/film/{stem}")

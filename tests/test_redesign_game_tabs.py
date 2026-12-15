@@ -29,8 +29,8 @@ def read(name):
 # ---------------------------------------------------------------- the five tabs on every game page
 
 @pytest.mark.parametrize("page,script,tab", [("stats.html", "stats.js", "stats"), ("game.html", "game.js", "pipeline"),
-                                             ("camera.html", "camera.js", "review"), ("tag.html", "tag.js", "tags"),
-                                             ("review.html", "review.js", "ai")])
+                                             ("footage.html", "footage.js", "footage"),
+                                             ("review.html", "review.js", "ai"), ("final.html", "final.js", "final")])
 def test_every_game_page_has_the_five_tabs_with_its_own_lit(page, script, tab):
     assert 'id="game-tabs"' in read(page)
     assert re.search(r"fillGameTabs\([\w.]+, ?'" + tab + "'\\)", read(script)), script
@@ -46,8 +46,11 @@ def test_no_page_says_capture_or_tag_shots_and_plays_any_more():
     for path in WEB.glob("*.html"):
         text = path.read_text(encoding="utf-8")
         assert ">Capture<" not in text and "<title>Tag shots and plays" not in text, path.name
-    assert "<title>Tags · Hoops Tracker</title>" in read("tag.html") and '<h1 class="gm-title">Tags</h1>' in read("tag.html")
-    assert "<title>Shot Review" in read("camera.html")
+    # Shot Review and Tags are gone: an old link to either lands on Game Footage, at the same game and moment
+    for old in ("tag.html", "camera.html"):
+        assert "location.replace('footage.html'" in read(old) and "['game', 't']" in read(old), old
+    for gone in ("tag.js", "tag.css", "camera.js", "camera.css"):
+        assert not (WEB / gone).exists(), gone
 
 
 def test_every_game_opens_on_game_stats_from_the_schedule_and_the_menu():
@@ -160,9 +163,9 @@ def test_the_ai_review_page_steps_through_the_flags_and_lets_the_coach_decide():
     html, js = read("review.html"), read("review.js")
     for ident in ("ai-words", "ai-kinds", "ai-gate", "video", "ai-track", "ai-now", "ai-list", "ai-prev", "ai-next"):
         assert f'id="{ident}"' in html, ident
-    assert "'My tag is right'" in js and "'Model is right'" in js and "'Fix in Tags'" in js
+    assert "'Mine is right'" in js and "'AI is right'" in js and "'Open in Game Footage'" in js
     assert "if (flag.fix) actions.push" in js                             # the model's way only where there is one change
-    assert "from: 'review'" in js and "const BEFORE = 4, AFTER = 2;" in js
+    assert "withParams('footage.html'" in js and "const BEFORE = 4, AFTER = 2;" in js
     assert "/resolve'" in js and "choice: choice" in js
 
 
@@ -183,14 +186,8 @@ def test_possessions_are_started_from_who_held_the_ball():
     assert possessions.auto_starts([], fps) == []
 
 
-def test_the_tags_page_has_the_dots_the_scrub_bar_and_the_suggested_possessions():
-    html, js = read("tag.html"), read("tag.js")
-    assert 'class="train-main gm-main tg-main"' in html and '<link rel="stylesheet" href="tag.css">' in html     # the design's Tags (01d)
-    assert html.index('id="scrub"') < html.index('id="undecided"') < html.index('id="u-line"')   # the scrub bar stays
-    assert 'id="auto-wrap"' in html and 'id="auto-list"' in html and "corrections only" in html
-    assert "base() + '/possessions/suggested'" in js and "'Use'" in js and "'Skip'" in js
-    assert "'Next undecided ▶'" in js and "u-dot' + (flag.resolved ? '' : ' open')" in js
-    assert "urlParam('from') === 'review'" in js and "'← Back to AI Review'" in js
+def test_the_suggested_possessions_are_still_served():
+    # The Tags page is gone (play tagging was not used); its API stays for the games tagged before.
     api = (ROOT / "src" / "api_tag.py").read_text(encoding="utf-8")
     assert '@router.get("/{stem}/possessions/suggested")' in api
 

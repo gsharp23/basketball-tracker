@@ -7,15 +7,22 @@
                  Enter. A 2 or a 3 then shows the court picture: click where it was taken, or Enter to skip.
      S T A R     steal, turnover, assist, rebound: the video pauses, then the jersey number and Enter.
      Tab         switch the team being marked (Us / Them), also in the middle of a mark.
-     Z           undo the last mark.   Q  next quarter.   Space  play or pause.   ← →  5 seconds.   Esc  cancel.
-   The video carries on by itself after a mark if it was playing. A click on a mark in the list jumps to it. */
+     Z           undo the last mark.   Q  next quarter.   Esc  cancel.
+   The player, by key or by the buttons under the video, at any time (also in the middle of a mark, to look again):
+     Space       play or pause.        ← →  5 seconds back or on.   Shift + ← →  10 seconds.   ↓ ↑  30 seconds.
+     , .         one frame back or on (the video pauses).           - =  slower or faster: 1×, ½, ¼.
+   The score of the marks so far is at the top of the screen, over the video.
+   The video carries on by itself after a mark if it was playing. A click on a mark in the list jumps to it.
+   footage.html?game=<stem>&t=<seconds> opens the video at that moment (the links from Game Stats, AI Review and
+   Final Review), and &mark=<id> lights that mark in the list. */
 
 renderHeader('footage');
 
 const FT_KINDS = { S: 'steal', T: 'turnover', A: 'assist', R: 'rebound' };
 const FT_WORDS = { steal: 'Steal', turnover: 'Turnover', assist: 'Assist', rebound: 'Rebound' };
+const FT_SPEEDS = [1, 0.5, 0.25];            // normal, half and quarter speed
 const ft = { stem: urlParam('game') || '', data: null, marks: [], team: 'us', period: '1', pending: null, wasPlaying: false,
-             saving: null, undo: [] };
+             saving: null, undo: [], speed: 1, fps: 30, lit: Number(urlParam('mark')) || null };
 
 function ftVideo() { return byId('ft-video'); }
 function ftClock(seconds) { seconds = Math.max(0, seconds || 0); return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0'); }
@@ -37,18 +44,30 @@ async function ftStart() {
   document.title = 'Game Footage · ' + data.title + ' · Hoops Tracker';
   const info = data.info || {};
   byId('ft-line').textContent = [info.date ? fmtDate(info.date) : '', data.has_video ? 'Press 2, 3 or F for a shot · S T A R for the rest' : 'No video yet'].filter(Boolean).join(' · ');
+  if (data.film) { byId('back-link').textContent = '← Training Film'; byId('back-link').href = 'random.html'; }
+  if (data.from_tags) {
+    byId('ft-saved').textContent = plural(data.from_tags, 'shot') + ' you tagged before · kept as marks with your first change';
+  }
   if (!data.has_video) {
     ftVideo().hidden = true;
     byId('ft-none').hidden = false;
     byId('ft-none').textContent = 'This game has no video yet. Once it is in, watch it here and mark it from the keyboard.';
   } else {
     ftVideo().src = data.watch.url;
+    ft.fps = data.fps || 30;
+    // A link to one moment (from Game Stats, AI Review or Final Review): the video opens there, paused.
+    const at = Number(urlParam('t'));
+    if (at > 0) ftVideo().addEventListener('loadedmetadata', function () { ftVideo().currentTime = at; }, { once: true });
   }
+  byId('ft-transport').hidden = !data.has_video;
   drawPeriods();
   drawTeam();
   drawCourtPicture();
   drawPrompt();
   drawMarks();
+  drawPlayer();
+  const lit = document.querySelector('#ft-list .ft-row.lit');
+  if (lit && lit.scrollIntoView) lit.scrollIntoView({ block: 'center' });
 }
 
 /* ---- the bar: quarter and team ---- */
@@ -56,13 +75,14 @@ async function ftStart() {
 function drawPeriods() {
   const holder = byId('ft-period');
   holder.replaceChildren.apply(holder, ft.data.periods.slice(0, 5).map(function (period) {
-    return el('button', { type: 'button', class: period === ft.period ? 'on' : null, onclick: function () { ft.period = period; drawPeriods(); drawPrompt(); } }, ftPeriodWords(period));
+    return el('button', { type: 'button', class: period === ft.period ? 'on' : null, onclick: function () { ft.period = period; drawPeriods(); drawPrompt(); drawScore(); } }, ftPeriodWords(period));
   }));
 }
 function nextPeriod() {
   const periods = ft.data.periods;
   ft.period = periods[Math.min(periods.indexOf(ft.period) + 1, periods.length - 1)];
   drawPeriods();
+  drawScore();
 }
 
 function drawTeam() {
@@ -166,6 +186,8 @@ document.addEventListener('keydown', function (event) {
   const key = event.key;
   const upper = key.length === 1 ? key.toUpperCase() : key;
   const p = ft.pending;
+  // The player's keys work at any time, also in the middle of a mark (to look again before finishing it).
+  if (playerKey(event)) { event.preventDefault(); return; }
   if (key === 'Tab') { event.preventDefault(); switchTeam(); return; }
   if (key === 'Escape') { if (p) { event.preventDefault(); cancel(); } return; }
   if (p && p.stage === 'result') {
@@ -187,18 +209,93 @@ document.addEventListener('keydown', function (event) {
   if (upper === 'F') { event.preventDefault(); begin({ kind: 'shot', worth: 1 }); return; }
   if (FT_KINDS[upper]) { event.preventDefault(); begin({ kind: FT_KINDS[upper] }); return; }
   if (upper === 'Z') { event.preventDefault(); undoLast(); return; }
-  if (upper === 'Q') { event.preventDefault(); nextPeriod(); drawPrompt(); return; }
-  const video = ftVideo();
-  if (key === ' ') { event.preventDefault(); if (video.paused) video.play().catch(function () {}); else video.pause(); return; }
-  if (key === 'ArrowLeft') { event.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 5); return; }
-  if (key === 'ArrowRight') { event.preventDefault(); video.currentTime = video.currentTime + 5; }
+  if (upper === 'Q') { event.preventDefault(); nextPeriod(); drawPrompt(); }
 });
 
+/* ---- the player: play or pause, jump back or on, one frame at a time, slow motion ---- */
+
+function togglePlay() {
+  const video = ftVideo();
+  if (video.paused) video.play().catch(function () {}); else video.pause();
+}
+
+function jump(seconds) {
+  const video = ftVideo();
+  const end = isFinite(video.duration) ? video.duration : Infinity;
+  video.currentTime = Math.min(end, Math.max(0, video.currentTime + seconds));
+}
+
+// One frame back or on: the video pauses, so the moment can be looked at picture by picture.
+function stepFrame(frames) {
+  const video = ftVideo();
+  video.pause();
+  jump(frames / (ft.fps || 30));
+}
+
+function setSpeed(speed) {
+  ft.speed = speed;
+  ftVideo().playbackRate = speed;
+  byId('ft-speed').querySelectorAll('button').forEach(function (button) { button.classList.toggle('on', Number(button.dataset.speed) === speed); });
+}
+// - one step slower (1× to ½ to ¼), = one step faster.
+function changeSpeed(steps) {
+  const at = FT_SPEEDS.indexOf(ft.speed);
+  setSpeed(FT_SPEEDS[Math.min(FT_SPEEDS.length - 1, Math.max(0, at + steps))]);
+}
+
+// A key of the player: true when it was one (the key is then used up).
+function playerKey(event) {
+  const key = event.key;
+  if (key === ' ') { togglePlay(); return true; }
+  if (key === 'ArrowLeft') { jump(event.shiftKey ? -10 : -5); return true; }
+  if (key === 'ArrowRight') { jump(event.shiftKey ? 10 : 5); return true; }
+  if (key === 'ArrowDown') { jump(-30); return true; }
+  if (key === 'ArrowUp') { jump(30); return true; }
+  if (key === ',' || key === '<') { stepFrame(-1); return true; }
+  if (key === '.' || key === '>') { stepFrame(1); return true; }
+  if (key === '-' || key === '_') { changeSpeed(1); return true; }
+  if (key === '=' || key === '+') { changeSpeed(-1); return true; }
+  return false;
+}
+
+function drawPlayer() {
+  const video = ftVideo();
+  byId('ft-play').textContent = video.paused ? '▶ Play' : '❚❚ Pause';
+  byId('ft-time').textContent = ftClock(video.currentTime) + (isFinite(video.duration) && video.duration ? ' / ' + ftClock(video.duration) : '');
+}
+
+// The buttons under the video. A button gives the keyboard back at once (blur), so Space after a click is still
+// play or pause and not the button again.
+byId('ft-transport').addEventListener('click', function (event) {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.dataset.jump) jump(Number(button.dataset.jump));
+  else if (button.dataset.frame) stepFrame(Number(button.dataset.frame));
+  else if (button.dataset.speed) setSpeed(Number(button.dataset.speed));
+  else if (button.id === 'ft-play') togglePlay();
+  else if (button.id === 'ft-undo') undoLast();
+  button.blur();
+});
+['play', 'pause', 'timeupdate', 'loadedmetadata', 'seeked'].forEach(function (name) { ftVideo().addEventListener(name, drawPlayer); });
+// A new video (or the browser's own speed menu) must not undo the chosen speed.
+ftVideo().addEventListener('loadedmetadata', function () { ftVideo().playbackRate = ft.speed; });
+
+// Undo: the last mark made on this visit that is still there, else the last mark of the game.
 function undoLast() {
-  const last = ft.undo.pop() || ft.marks[ft.marks.length - 1];
+  let last = null;
+  while (ft.undo.length && !last) {
+    const mark = ft.undo.pop();
+    if (ft.marks.indexOf(mark) >= 0) last = mark;       // one already taken away with × is skipped
+  }
+  last = last || ft.marks.slice().sort(function (a, b) { return a.time_s - b.time_s; }).pop();
   if (!last) { toast('Nothing to undo.', ''); return; }
-  ft.marks = ft.marks.filter(function (mark) { return mark !== last; });
+  removeMark(last);
   toast('Took away: ' + markWords(last) + '.', '');
+}
+
+function removeMark(mark) {
+  ft.marks = ft.marks.filter(function (m) { return m !== mark; });
+  ft.undo = ft.undo.filter(function (m) { return m !== mark; });
   save();
   drawMarks();
 }
@@ -258,22 +355,31 @@ function drawMarks() {
   byId('ft-list-title').textContent = 'Marks · ' + sorted.length;
   list.replaceChildren.apply(list, sorted.length ? sorted.slice().reverse().map(function (mark) {
     const remove = el('button', { class: 'x', type: 'button', title: 'Take this mark away', 'aria-label': 'Take this mark away',
-                                  onclick: function (event) { event.stopPropagation(); ft.marks = ft.marks.filter(function (m) { return m !== mark; }); save(); drawMarks(); } }, '×');
-    return el('div', { class: 'ft-row', role: 'button', tabindex: '-1', title: 'Jump to ' + ftClock(mark.time_s),
+                                  onclick: function (event) { event.stopPropagation(); removeMark(mark); } }, '×');
+    return el('div', { class: 'ft-row' + (ft.lit && mark.id === ft.lit ? ' lit' : ''), role: 'button', tabindex: '-1', title: 'Jump to ' + ftClock(mark.time_s),
                        onclick: function () { const video = ftVideo(); video.currentTime = Math.max(0, mark.time_s - 3); video.play().catch(function () {}); } }, [
       el('span', { class: 'when' }, ftPeriodWords(mark.period) + ' ' + ftClock(mark.time_s)),
       el('span', { class: mark.team === 'us' ? 'us-mark' : 'them' }, [(mark.team === 'us' ? 'Us · ' : 'Them · ') + markWords(mark),
         jerseyOutOfRange(mark.number) ? el('span', { class: 'jersey-flag ft-check', title: JERSEY_FLAG_WORDS }, 'check #') : null]),
       remove]);
   }) : [el('div', { class: 'ft-empty' }, 'No marks yet. Play the game and press 2, 3 or F when a shot goes up.')]);
-  const us = pointsOf('us'), them = pointsOf('them');
-  byId('ft-score').replaceChildren(el('span', { class: 'us' }, String(us)), ' – ', String(them));
+  drawScore();
+  byId('ft-undo').disabled = !ft.marks.length;
   const count = function (kind, team) { return ft.marks.filter(function (mark) { return mark.kind === kind && mark.team === team; }).length; };
   const shotsOf = function (team) { const shots = ft.marks.filter(function (mark) { return mark.kind === 'shot' && mark.team === team && mark.worth !== 1; }); return shots.filter(function (m) { return m.made; }).length + '/' + shots.length; };
   byId('ft-counts').replaceChildren(
     el('span', {}, ['Us FG ', el('b', {}, shotsOf('us')), ' · REB ', el('b', {}, String(count('rebound', 'us'))), ' · AST ', el('b', {}, String(count('assist', 'us'))),
                     ' · STL ', el('b', {}, String(count('steal', 'us'))), ' · TO ', el('b', {}, String(count('turnover', 'us')))]),
     el('span', {}, ['Them FG ', el('b', {}, shotsOf('them')), ' · REB ', el('b', {}, String(count('rebound', 'them'))), ' · TO ', el('b', {}, String(count('turnover', 'them')))]));
+}
+
+// The score at the top of the screen: the points of the shots marked so far, and the quarter being marked.
+function drawScore() {
+  byId('ft-score').replaceChildren(
+    el('span', { class: 'side us' }, 'Us'), el('span', { class: 'pts us' }, String(pointsOf('us'))),
+    el('span', { class: 'dash' }, '–'),
+    el('span', { class: 'pts' }, String(pointsOf('them'))), el('span', { class: 'side' }, 'Them'),
+    el('span', { class: 'quarter', title: 'The quarter being marked (Q for the next one)' }, ftPeriodWords(ft.period)));
 }
 
 /* ---- saving: every change at once, one save at a time ---- */

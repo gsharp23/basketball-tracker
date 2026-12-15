@@ -385,14 +385,14 @@ function brandBlock() {
   return el('a', { class: 'brand', href: 'home.html' }, [emblem, words]);
 }
 
-/* ---- the one menu: Home (with the season's schedule under it), Game Library, Model Training (SCS Training and
-   Training Film under it), Settings at the foot ---- */
+/* ---- the one menu: Home (with the season's schedule under it), Game Library, Model Training (Training Film
+   under it), Settings at the foot ---- */
 
 // [id, words, page]. Home is the season: its numbers, the roster and the schedule; the game screens light Home too.
 const SIDEBAR_TABS = [['home', 'Home', 'home.html'], ['library', 'Game Library', 'games.html'],
                       ['training', 'Model Training', 'improve.html']];
-// Under Model Training: the two kinds of video the detector learns from.
-const TRAINING_SUBS = [['scs', 'SCS Training', 'scs.html'], ['random', 'Training Film', 'random.html']];
+// Under Model Training: Training Film. (The coach's own games in the next build are on Model Training itself.)
+const TRAINING_SUBS = [['random', 'Training Film', 'random.html']];
 // The six steps of a game (the workflow page and the Pipeline tab name them).
 const GAME_STEPS = ['Downloads', 'Mark the court', 'Colab processing', 'Check detections', 'Reviewed', 'Stats'];
 // Which menu item a screen lights: the game screens light Home (and their game in the Schedule list), the option
@@ -417,7 +417,7 @@ function staticTrim() {
   // Hidden, not removed: the pages' scripts still find their buttons and forms by id and carry on quietly.
   document.querySelectorAll('button, form, select:not(#season-pick):not(.season-pick), input:not([type=search]), .edit-only, .card-dashed').forEach(function (node) { node.classList.add('static-hidden'); });
   document.querySelectorAll('a[href="#"]').forEach(function (node) { node.classList.add('static-hidden'); });     // Edit links
-  document.querySelectorAll('a[href^="game.html"], a[href^="tag.html"], a[href^="report.html"], a[href^="games.html"], a[href^="process.html"], a[href^="index.html"], a[href^="seasons.html"], a[href$="#roster"]').forEach(function (node) {
+  document.querySelectorAll('a[href^="game.html"], a[href^="footage.html"], a[href^="report.html"], a[href^="games.html"], a[href^="process.html"], a[href^="index.html"], a[href^="seasons.html"], a[href$="#roster"]').forEach(function (node) {
     if (node.dataset.staticDone) return;
     node.dataset.staticDone = '1';
     node.removeAttribute('href');
@@ -469,20 +469,21 @@ function renderHeader(active, options) {
   renderSidebar(active);
 }
 
-/* ---- the six tabs of one game, the same bar on each of its screens ---- */
+/* ---- the five tabs of one game, the same bar on each of its screens ---- */
 
-// [id, words, page]. Game Footage (watch the whole game and mark it from the keyboard) follows Pipeline. Game Stats is first: the score sits in the middle of it by default. Final Review is the last
-// step: the coach's decisions matched against the AI's, then the stats are locked.
+// [id, words, page]. Game Stats is first: the score sits in the middle of it by default. Then the game is worked
+// from left to right: Pipeline (court, Colab, detections), Game Footage (watch the whole game and mark it from the
+// keyboard), AI Review (the marks lined up with the AI's calls: settle each difference) and Final Review (the last
+// check, then the stats are locked). Shot Review and Tags are gone: the marks of Game Footage took their place.
 const GAME_TABS = [['stats', 'Game stats', 'stats.html'], ['pipeline', 'Pipeline', 'game.html'], ['footage', 'Game footage', 'footage.html'],
-                   ['review', 'Shot review', 'camera.html'],
-                   ['tags', 'Tags', 'tag.html'], ['ai', 'AI review', 'review.html'], ['final', 'Final review', 'final.html']];
+                   ['ai', 'AI review', 'review.html'], ['final', 'Final review', 'final.html']];
 
 // The on/off switch for a temporary hold: the tabs named here are greyed out with a "paused while training" note,
-// and opening one of their pages goes to Pipeline instead. Empty the list ([]) to turn them all back on.
-const PAUSED_GAME_TABS = ['review', 'tags', 'ai', 'final'];
+// and opening one of their pages goes to Pipeline instead. Empty ([]): every tab is on.
+const PAUSED_GAME_TABS = [];
 const PAUSED_WORDS = 'Paused while training';
 
-// Fill <nav id="game-tabs"> (or the holder given) with the six tabs of this game, `active` lit. AI Review carries
+// Fill <nav id="game-tabs"> (or the holder given) with the tabs of this game, `active` lit. AI Review carries
 // the number of flags still open, read from GET /api/ai-review/<stem> (nothing shows when that cannot be read).
 function fillGameTabs(stem, active, holder) {
   holder = holder || document.getElementById('game-tabs');
@@ -557,7 +558,7 @@ function fillSideFilm(list, openStem, onKnown) {
 }
 
 // Fill <aside id="side-bar"> as the design draws it: the emblem with the names and the fold button, the season
-// picker, Home with the Schedule under it, Game Library, Model Training with SCS Training and Training Film under it,
+// picker, Home with the Schedule under it, Game Library, Model Training with Training Film under it,
 // and Settings at the foot. `active` names the screen (an alias is fine: 'annotate' lights Model Training).
 function renderSidebar(active) {
   const aside = document.getElementById('side-bar');

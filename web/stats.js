@@ -1,4 +1,4 @@
-/* Game stats, the first of a game's six tabs (pipeline step 6). GET /api/stats/games for the game picker,
+/* Game stats, the first of a game's tabs (pipeline step 6). GET /api/stats/games for the game picker,
    GET /api/stats/<game> for one game, GET /api/stats/season/<id> for the season totals (stats.html?scope=season; the
    season's numbers are on Home now). Two views, switched by Box score / Shot chart under the page head, which swaps
    only the middle of the page, kept in the address (stats.html?game=<stem>&view=shots):
@@ -9,7 +9,7 @@
                that player's shots.
    Shot chart  five tiles (FG, 2PT, 3PT, FT, eFG%) of exactly the shots that pass the filters, the filters as rows of
                pills, the court (made dots and missed crosses, or the zones by FG%), and the clip panel: the shot that
-               was clicked, Fix spot / # and Open in Shot Review, and the playlist with Previous and Next. In the season
+               was clicked, Open in Game Footage, and the playlist with Previous and Next. In the season
                scope the shots of the season's counted games are put on one court, with a pill per game.
 
    Clicking a shot plays its clip from 4 seconds before to 2 after. Every number comes from the replies; a number the
@@ -66,14 +66,12 @@ function headline(row) {
           periodWords(row.period), 'video ' + clock(shotAt(row))].filter(Boolean).join(' · ');
 }
 function stemOf(row) { return row.stem || (st.data ? st.data.stem : ''); }
-// Camera opens at the shot (its "shot" address; "t" is the same moment, used when the shot is no longer there).
-function cameraLink(row) {
-  const at = shotAt(row);
-  return isShot(row) ? withParams('camera.html', { game: stemOf(row), shot: String(row.id), t: at.toFixed(2) })
-                     : withParams('camera.html', { game: stemOf(row), t: String(Math.floor(at)) });
+// Game Footage opens a few seconds before the shot with its mark lit: the one place a shot is watched in the whole
+// game and its spot, jersey number or make/miss is changed.
+function footageLink(row) {
+  const at = Math.max(0, shotAt(row) - BEFORE);
+  return withParams('footage.html', { game: stemOf(row), t: at.toFixed(2), mark: isShot(row) ? String(row.id) : null });
 }
-// Shot tagging at this shot, its editor open: the one place a shot's spot and jersey number are set (as Camera's Fix).
-function fixLink(row) { return withParams('tag.html', { game: stemOf(row), shot: String(row.id), t: shotAt(row).toFixed(2) }); }
 
 // The season the screen is about (the sidebar's picker, remembered) and what it shows: one game, or the season totals.
 // stats.html?scope=season opens the season (the older stats.html?view=season still does).
@@ -88,9 +86,12 @@ async function start() {
     if (st.data) drawGameHead();
   }).catch(function () {});
   scope.season = await pickedSeason();
-  // A link to one game (?game=) opens that game's season.
+  // A link to one game (?game=) opens that game's season. A training video is no season's game, and neither is a
+  // game the list does not know (a training video that is only on Google Drive so far): the picker shows it for as
+  // long as it is the game asked for, and never another game in its place.
   const linked = scope.games.find(function (g) { return g.stem === urlParam('game'); });
-  if (linked && linked.season_id !== scope.season) {
+  if (urlParam('game') && !linked) scope.games.push({ stem: urlParam('game'), title: urlParam('game'), shots: 0, season_id: null, film: true });
+  if (linked && !linked.film && linked.season_id !== scope.season) {
     scope.season = linked.season_id;
     rememberSeason(scope.season);
     document.querySelectorAll('select.season-pick').forEach(function (select) { select.value = scope.season; });
@@ -117,7 +118,9 @@ async function start() {
 function fillGames() {
   const pick = byId('game-pick');
   const fromUrl = urlParam('game');
-  const games = scope.games.filter(function (g) { return g.season_id === scope.season && (!g.test_clip || g.stem === fromUrl); });
+  const games = scope.games.filter(function (g) {
+    return g.film ? g.stem === fromUrl : g.season_id === scope.season && (!g.test_clip || g.stem === fromUrl);
+  });
   const wanted = (games.find(function (g) { return g.stem === fromUrl; }) || games.find(function (g) { return g.shots; }) || games[0] || {}).stem;
   pick.replaceChildren.apply(pick, games.map(function (g) {
     return el('option', { value: g.stem, selected: g.stem === wanted }, g.title + (g.shots ? ' · ' + g.shots + ' shots' : ''));
@@ -299,11 +302,15 @@ async function load(stem) {
     byId('st-score').replaceChildren();          // not the score of the game shown before
     byId('st-line').textContent = '';
     address();
-    empty(problem.message + ' Stats come from the shots reviewed on Shot Review and tagged on Tags, after the game is processed.');
+    empty(problem.message + ' Stats come from the shots you mark on Game Footage.');
     return;
   }
   if (scope.mode !== 'game' || byId('game-pick').value !== stem) return;      // the coach moved on while it loaded
   st.data = d;
+  // A training video: its own name in the picker, and no roster & colors card (its players are not the coach's).
+  const option = Array.from(byId('game-pick').options).find(function (o) { return o.value === stem; });
+  if (option && d.film) option.textContent = d.title + (d.shots.length ? ' · ' + d.shots.length + ' shots' : '');
+  byId('opp-card').hidden = !!d.film;
   st.editingScores = false;
   st.player = ''; st.game = ''; st.zone = ''; st.picked = null;
   cur.rows = d.shots.map(function (row) { return Object.assign({ stem: d.stem, watch_url: d.watch.url }, row); });
@@ -330,7 +337,7 @@ function drawDraft(stem) {
   api('/api/ai-review/' + enc(stem)).then(function (reply) {
     if (!st.data || st.data.stem !== stem || !reply.open) return;
     box.replaceChildren(el('b', {}, 'Draft: ' + plural(reply.open, 'flag') + ' left. '),
-      'Your tags and the model disagree in ' + (reply.open === 1 ? 'one place' : reply.open + ' places') + '. Final stats wait until each one is resolved. ',
+      'Your marks and the model disagree in ' + (reply.open === 1 ? 'one place' : reply.open + ' places') + '. Final stats wait until each one is resolved. ',
       el('a', { href: withParams('review.html', { game: stem }) }, 'Resolve them in AI Review →'));
     box.hidden = false;
   }).catch(function () {});
@@ -352,10 +359,17 @@ function drawGameHead() {
   byId('st-score').replaceChildren(
     el('div', { class: 'side us' }, [el('span', { class: 'name' }, st.ourName || 'Our team'), el('span', { class: 'sub' }, [squad, from].filter(Boolean).join(' · '))]),
     el('div', { class: 'points' }, [points(us), el('span', { class: 'dash' }, TO), points(them)]),
-    el('div', { class: 'side' }, [el('span', { class: 'name' }, info.opponent || 'Opponent'), el('span', { class: 'sub' }, fmtDate(info.date))]));
+    el('div', { class: 'side' }, [el('span', { class: 'name' }, d.film ? 'Opponent' : info.opponent || 'Opponent'), el('span', { class: 'sub' }, fmtDate(info.date))]));
   // The line under the title, as the design writes it: vs Opponent · 17 Nov 2026 · Home, then how many shots are tagged.
   const where = info.home === true ? 'Home' : info.home === false ? 'Away' : '';
-  byId('st-line').textContent = [d.title, fmtDate(info.date), where, d.no_video ? 'No video yet' : plural(d.shots.length, 'tagged shot')].filter(Boolean).join(' · ');
+  byId('st-line').textContent = [d.title, fmtDate(info.date), where,
+    d.no_video ? (d.film ? 'Training Film · not on this computer yet' : 'No video yet')
+               : (d.film ? 'Training Film · ' : '') + plural(d.shots.length, d.from === 'footage' ? 'marked shot' : 'tagged shot')].filter(Boolean).join(' · ');
+  if (d.film) {
+    byId('back-link').textContent = '← Training Film';
+    byId('back-link').href = 'random.html';
+    return;
+  }
   const season = scope.season && scope.season !== ALL_VIDEOS ? scope.season : null;
   byId('back-link').textContent = '← Games' + (season && seasonNames[season] ? ' · ' + seasonNames[season] : '');
   byId('back-link').href = withParams('games.html', { season: season });
@@ -570,13 +584,13 @@ function drawCourtEmpty(rows, placed) {
   } else if (!cur.rows.length && scope.mode === 'season') {
     const early = scope.totals && scope.totals.early ? scope.totals.early.count : 0;
     big = 'No tagged shots in this season yet';
-    why = 'A game counts here once its shots are reviewed on Shot Review. Open a game from Home, review its shots, and they land on this court.' +
+    why = 'A game counts here once its shots are marked on Game Footage. Open a game from Home, mark its shots, and they land on this court.' +
           (early ? ' ' + plural(early, 'game') + ' with early stats ' + (early === 1 ? 'is' : 'are') + ' not counted yet.' : '');
     action = el('a', { class: 'btn btn-red btn-sm', href: 'home.html' }, 'Open Home');
   } else if (!cur.rows.length) {
-    big = 'No shots tagged yet';
-    why = 'Review this game on Shot Review: accept or fix each shot the reader found, and add the ones it missed. They land on this court.';
-    action = el('a', { class: 'btn btn-red btn-sm', id: 'empty-camera', href: withParams('camera.html', { game: stem }) }, 'Review shots in Shot Review');
+    big = 'No shots marked yet';
+    why = 'Watch this game on Game Footage and mark each shot from the keyboard. They land on this court.';
+    action = el('a', { class: 'btn btn-red btn-sm', id: 'empty-camera', href: withParams('footage.html', { game: stem }) }, 'Mark shots on Game Footage');
   } else if (!rows.length) {
     big = 'No shot matches';
     if (st.tab === 'shots') {
@@ -834,7 +848,7 @@ function pauseClips() { byId('panel-video').pause(); byId('clip-video').pause();
 
 function playClip(row) {
   byId('clip-cap').textContent = rowWords(row) + ' · ' + clock(shotAt(row));
-  byId('clip-camera').href = cameraLink(row);
+  byId('clip-camera').href = footageLink(row);
   byId('clip').hidden = false;
   playIn(byId('clip-video'), row);
 }
@@ -853,14 +867,14 @@ document.addEventListener('keydown', function (event) { if (event.key === 'Escap
 function drawPanel() {
   const list = playlist(), row = st.picked, at = list.indexOf(row);
   byId('clip-idle').hidden = !!row && !st.videoProblem;
-  byId('clip-idle').textContent = st.videoProblem && row ? 'The video of this game did not load here. Open in Shot Review to watch the shot.'
+  byId('clip-idle').textContent = st.videoProblem && row ? 'The video of this game did not load here. Open in Game Footage to watch the shot.'
     : 'Click a shot on the court, or one in the list, to watch it here.';
   byId('clip-head').textContent = row ? headline(row) : (list.length ? 'No shot chosen yet.' : '');
   byId('clip-head').classList.toggle('idle', !row);
   byId('clip-window').replaceChildren.apply(byId('clip-window'), row
     ? ['Clip ', el('b', {}, clock(Math.max(0, shotAt(row) - BEFORE)) + ' ' + TO + ' ' + clock(shotAt(row) + AFTER)), ' of the video · 4s before the shot, 2s after'] : []);
   byId('clip-actions').hidden = !row;
-  if (row) { byId('clip-fix').href = fixLink(row); byId('clip-open').href = cameraLink(row); }
+  if (row) byId('clip-open').href = footageLink(row);
   // PLAYLIST · LEFT WING · 11 SHOTS
   const title = byId('pl-title');
   title.replaceChildren.apply(title, ['Playlist · ' + (st.zone ? (HEAT_NAMES[st.zone] || st.zone) + ' · ' : '') + plural(list.length, 'shot'),
@@ -873,7 +887,7 @@ function drawPanel() {
       el('span', { class: 'what' }, (shot.made ? 'MADE' : 'MISS') + ' · ' + (kindOf(shot) + ' ' + spotWords(shot)).trim()),
       el('span', { class: 'who' }, [whoWords(shot), periodWords(shot.period), clock(shotAt(shot)), shot.game].filter(Boolean).join(' · '))]);
   }) : [el('div', { class: 'pl-none' }, cur.note || (cur.rows.length ? 'No shot passes these filters.'
-    : scope.mode === 'season' ? 'No tagged shots in this season\'s counted games yet.' : 'No shots tagged yet. They come from the review on Shot Review.'))]);
+    : scope.mode === 'season' ? 'No tagged shots in this season\'s counted games yet.' : 'No shots marked yet. They come from your marks on Game Footage.'))]);
   // Keep the list where it was, and the chosen shot in sight.
   holder.scrollTop = scrolled;
   const on = holder.querySelector('.pl-row.on');
@@ -905,7 +919,7 @@ function drawCaption() {
   byId('st-caption').hidden = st.tab === 'shots' || !words.textContent;
   byId('cap-watch').hidden = !row;
   byId('cap-camera').hidden = !row;
-  if (row) byId('cap-camera').href = cameraLink(row);
+  if (row) byId('cap-camera').href = footageLink(row);
 }
 byId('cap-watch').addEventListener('click', function () { if (st.picked) playClip(st.picked); });
 
@@ -971,7 +985,7 @@ function drawQuarters() {
   else if (typed && tagged && (score.us !== score.typed_us || score.them !== score.typed_them)) {
     note = 'The quarters add up the tagged shots (' + score.us + TO + score.them + ') unless typed in; the final is the score typed in.';
   } else if (!typed && tagged) note = 'From the tagged shots: no final score has been typed in yet.';
-  const edit = STATIC ? el('span', {}, '') : editing
+  const edit = STATIC || (st.data.film && st.data.no_video) ? el('span', {}, '') : editing
     ? el('span', { class: 'gs-q-actions' }, [
         el('button', { class: 'gs-btn red', type: 'button', id: 'q-save', onclick: function () { saveScores(this); } }, 'Save'),
         el('button', { class: 'gs-btn', type: 'button', id: 'q-cancel', onclick: function () { st.editingScores = false; drawQuarters(); } }, 'Cancel')])
@@ -980,7 +994,7 @@ function drawQuarters() {
   holder.replaceChildren.apply(holder, [
     el('div', { class: 'gs-q-row head' }, [el('span', { class: 'gs-q-headline' }, ['Box score', edit])].concat(periods.map(function (p) { return el('span', {}, quarterWords(p)); }), [el('span', {}, 'Final')])),
     row('us', st.ourShort || st.ourName || 'Our team', st.ourSchool || 'Us'),
-    row('them', info.opponent || 'Opponent', 'Opponent')].concat(note ? [el('div', { class: 'gs-q-note' }, note)] : []));
+    row('them', st.data.film ? 'Opponent' : info.opponent || 'Opponent', 'Opponent')].concat(note ? [el('div', { class: 'gs-q-note' }, note)] : []));
   if (editing) {
     holder.querySelectorAll('input').forEach(function (input) {
       input.addEventListener('keydown', function (event) {
@@ -1022,7 +1036,8 @@ async function saveScores(button) {
 // the Shot chart on that player's shots.
 function boxCard(side) {
   const box = st.data.box[side];
-  const name = side === 'us' ? (st.ourShort || st.ourName || 'Our team') : (st.data.info.opponent || 'Opponent');
+  const film = !!st.data.film;       // a training video: two teams and jersey numbers only, no roster names
+  const name = side === 'us' ? (st.ourShort || st.ourName || 'Our team') : (film ? 'Opponent' : st.data.info.opponent || 'Opponent');
   const line = function (cells, cls, extra) { return el('div', Object.assign({ class: 'gs-line' + (cls ? ' ' + cls : '') }, extra || {}), cells); };
   const players = box.players;                                  // the roster's players, then anyone else with a tagged shot
   const shot = players.some(function (p) { return p.fga || p.fta; });
@@ -1033,13 +1048,14 @@ function boxCard(side) {
     const known = p.number && p.number !== '?';
     const flagged = known && jerseyOutOfRange(p.number);
     parts.push(line([el('span', { class: 'no' + (flagged ? ' jersey-flag' : ''), title: flagged ? JERSEY_FLAG_WORDS : null }, known ? p.number : '?'),
-      el('span', { class: 'nm' + (p.name ? '' : ' unknown') }, p.name || (known ? 'Unknown' : 'Number not read')),
+      el('span', { class: 'nm' + (p.name ? '' : ' unknown') }, p.name || (film && known ? '' : known ? 'Unknown' : 'Number not read')),
       el('span', { class: 'pts' }, String(p.pts)), el('span', {}, p.fgm + TO + p.fga), el('span', {}, p.tpm + TO + p.tpa), el('span', {}, p.ftm + TO + p.fta)],
       'player', { title: 'Show this player\'s shots on the Shot chart', onclick: function () { st.team = side; showPlayerShots(p.number); } }));
   });
   if (!players.length) {
-    parts.push(el('div', { class: 'gs-box-empty' }, side === 'us' ? 'No players yet: add the roster on Home (Edit roster).'
-      : 'No shots tagged for this team yet. Type their numbers in the roster card below.'));
+    parts.push(el('div', { class: 'gs-box-empty' }, film ? 'No jersey numbers yet: they show here once the model has read them, or once you mark shots.'
+      : side === 'us' ? 'No players yet: add the roster on Home (Edit roster).'
+      : 'No shots marked for this team yet. Type their numbers in the roster card below.'));
   }
   const t = box.totals;
   parts.push(line([el('span', {}), el('span', {}, 'Team'), el('span', {}, shot ? String(t.pts) : NONE),

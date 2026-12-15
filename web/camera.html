@@ -2,131 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shot Review · Hoops Tracker</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;0,800;1,700;1,800&display=swap">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="app.css">
-<link rel="stylesheet" href="camera.css">
+<title>Game Footage · Hoops Tracker</title>
+<!-- Shot Review is not a screen any more: a game is watched and marked on Game Footage, and the marks are checked against
+     the AI on AI Review and Final Review. An old link lands on Game Footage, at the same game and moment. -->
+<script>
+(function () {
+  var from = new URLSearchParams(location.search), to = new URLSearchParams();
+  ['game', 't'].forEach(function (key) { if (from.get(key)) to.set(key, from.get(key)); });
+  if (!to.get('game') && from.get('name')) to.set('game', from.get('name'));
+  var query = to.toString();
+  location.replace('footage.html' + (query ? '?' + query : ''));
+})();
+</script>
 </head>
-<body class="area-analysis">
-<header class="site-header" id="site-header"></header>
-
-<!-- Shot review (01c in the design; step 5, Reviewed). The head: back link, title and line, the final score, the
-     six game tabs. Under it one card: the video with its playback bar, and the review queue on the right (hidden
-     and shown with the side-panel button). Fix and + Made / + Miss open the Tags tab (tag.html), the one place a
-     shot's spot and jersey are set; it comes back here. The page's styles are in camera.css. -->
-<main class="train-main gm-main sr-main">
-  <div class="sr-head" id="cam-head">
-    <div class="sr-words">
-      <a href="home.html" class="gm-back" id="back-link">← Game</a>
-      <div class="sr-title-row">
-        <h1 class="sr-title">Shot review</h1>
-        <span class="sr-line" id="cam-line">Shot review · Accept, or Fix opens Tags</span>
-      </div>
-    </div>
-    <div class="sr-score" id="head-score" title="The score of this game">
-      <div class="sr-side us"><span class="sr-name" id="score-us-name">Our team</span><span class="sr-sub" id="score-us-sub"></span></div>
-      <span class="sr-points"><span id="score-us"></span><span class="sr-dash">–</span><span id="score-them"></span></span>
-      <div class="sr-side"><span class="sr-name" id="score-them-name">Opponent</span><span class="sr-sub" id="score-them-sub"></span></div>
-    </div>
-    <!-- The six tabs of a game (app.js fillGameTabs); this is Shot review. -->
-    <nav class="game-tabs" id="game-tabs" aria-label="The six tabs of this game"></nav>
-  </div>
-
-  <section class="gm-card" id="not-ready" hidden>
-    <div class="sr-not-ready" id="not-ready-text"></div>
-  </section>
-
-  <div class="sr-card" id="cam">
-    <div class="sr-left">
-      <div class="sr-video" id="stage">
-        <video id="video" preload="metadata" playsinline></video>
-        <div class="sr-boxes" id="boxes"></div>
-        <span class="sr-state loading" id="cam-state">Loading the video…</span>
-        <span class="sr-frame" id="cam-frame"></span>
-        <div class="sr-caption" id="caption"></div>
-      </div>
-      <div class="sr-bar" id="bar">
-        <div class="sr-track" id="track" title="Click or drag to move through the video · each dot is a shot or a suggestion (red: still to review)">
-          <div class="rail"></div><div class="played" id="played"></div><div id="marks"></div><div class="head" id="head"></div>
-        </div>
-        <div class="sr-controls" id="controls">
-          <button class="sr-btn" type="button" id="back5" title="Back 5 seconds (←)">-5s</button>
-          <button class="sr-btn" type="button" id="frame-back" title="One frame back (,)">◀ Frame</button>
-          <button class="sr-play" type="button" id="play" title="Play or pause (Space)" aria-label="Play or pause">▶</button>
-          <button class="sr-btn" type="button" id="frame-fwd" title="One frame forward (.)">Frame ▶</button>
-          <button class="sr-btn" type="button" id="fwd5" title="Forward 5 seconds (→)">+5s</button>
-          <span class="sr-gap"></span>
-          <button class="sr-btn" type="button" id="prev-shot" title="Previous shot or suggestion (P)">◀ Prev</button>
-          <button class="sr-btn" type="button" id="next-shot" title="Next shot or suggestion (N)">Next ▶</button>
-          <span class="sr-gap"></span>
-          <div class="sr-speed" id="speed" role="group" aria-label="Speed">
-            <button type="button" data-v="0.5">0.5×</button><button type="button" data-v="1" class="on">1×</button><button type="button" data-v="1.5">1.5×</button><button type="button" data-v="2">2×</button>
-          </div>
-          <span class="sr-clock" id="clock">0:00 / 0:00</span>
-          <button class="sr-icon-btn" type="button" id="full-screen" title="Full screen" aria-label="Full screen"><span class="sr-screen"></span></button>
-          <button class="sr-icon-btn" type="button" id="panel-show" title="Show the review queue" aria-label="Show the review queue" hidden><span class="sr-panel-mark hollow"><span></span></span></button>
-        </div>
-        <div class="sr-keys" id="keys">
-          <span><span class="kbd">Space</span>play/pause</span>
-          <span><span class="kbd">←</span><span class="kbd">→</span>5 seconds</span>
-          <span><span class="kbd">,</span><span class="kbd">.</span>one frame</span>
-          <span><span class="kbd">P</span><span class="kbd">N</span>previous/next shot</span>
-          <span><span class="kbd">A</span>accept</span>
-          <span><span class="kbd">F</span>fix opens Tags</span>
-          <span><span class="kbd">R</span>reject</span>
-        </div>
-      </div>
-    </div>
-
-    <aside class="sr-queue" id="queue">
-      <div class="sr-q-head">
-        <h2 class="sr-q-title">Review queue</h2><span class="sr-pill" id="q-count">…</span>
-        <button class="sr-icon-btn sr-hide" type="button" id="panel-hide" title="Hide the review queue: the video takes the whole card" aria-label="Hide the review queue"><span class="sr-panel-mark"><span></span></span></button>
-      </div>
-      <div class="sr-q-body">
-        <div class="sr-now" id="q-card">
-          <span class="sr-eyebrow" id="q-eyebrow">Current shot</span>
-          <span class="sr-what" id="q-what">Choose a shot</span>
-          <span class="sr-why" id="q-sub"></span>
-          <div class="sr-three">
-            <button class="sr-big sr-red" type="button" id="accept" title="Accept it as it is (A)">Accept</button>
-            <button class="sr-big sr-white" type="button" id="fix" title="Open shot tagging at this moment (F)">Fix</button>
-            <button class="sr-big sr-hollow" type="button" id="reject" title="It is not right: take it out (R)">Reject</button>
-          </div>
-          <span class="sr-fix-label" id="q-fix-label">Fix in place:</span>
-          <div class="sr-chips" id="q-fix">
-            <div class="sr-seg" id="ed-made"><button type="button" data-v="1">Made</button><button type="button" data-v="0">Miss</button></div>
-            <div class="sr-seg" id="ed-kind"><button type="button" data-v="2">2PT</button><button type="button" data-v="3">3PT</button><button type="button" data-v="ft">FT</button></div>
-            <div class="sr-seg" id="ed-period"></div>
-          </div>
-        </div>
-        <div class="sr-add">
-          <span class="sr-add-words"><b>Fix opens Tags</b> → shot tagging at this moment, for the shot spot and the jersey, then it comes back here. Same for + Made and + Miss.</span>
-          <div class="sr-two">
-            <button class="sr-big sr-red" type="button" id="add-made">+ Made</button>
-            <button class="sr-big sr-hollow" type="button" id="add-miss">+ Miss</button>
-          </div>
-        </div>
-        <div class="sr-list-head">
-          <div class="sr-list-line">
-            <span class="sr-list-label">Shots · chronological</span>
-            <span id="s-box" hidden><button class="sr-btn" type="button" id="s-reject-rest" title="Reject every suggestion that is still waiting">Reject the rest</button></span>
-          </div>
-          <span class="sr-note" id="s-items" hidden></span>
-        </div>
-        <div class="sr-list" id="q-items"></div>
-      </div>
-      <div class="sr-foot">
-        <button class="sr-done" type="button" id="mark-done">Mark the game reviewed</button>
-        <span class="sr-done-words" id="done-words"></span>
-      </div>
-    </aside>
-  </div>
-</main>
-
-<script src="app.js"></script>
-<script src="camera.js"></script>
-</body>
+<body><a href="footage.html">Watch and mark the game on Game Footage</a></body>
 </html>

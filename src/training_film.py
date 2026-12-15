@@ -17,7 +17,8 @@ into the Drive folder, checks the copy, and only then deletes the working copy o
 marks, labels) and the results stay on this computer too, so nothing that counts is lost.
 
     films()            every training video: [{"stem", "name", "date", "date_words", "level", "notes", "on_drive",
-                       "local", "video", "bytes", "cleaned"}], in date order
+                       "local", "video", "bytes", "cleaned", "working"}]: the ones being worked on first, then
+                       the ones not started, then the ones cleaned up, each group in date order
     film(stem)         one of them, or None
     is_film(stem, video=None)   True for a training video (cheap: the plan and the folder name, no Drive)
     save(stem, ...)    the name, the level (Varsity / MS / Other) and the notes of one video
@@ -120,8 +121,8 @@ def cleaned(stem):
 
 
 def films():
-    """Every training video, in date order (no date last): the Drive folder's videos, the working copies in the
-    Training Videos folder and the videos added by hand in the past."""
+    """Every training video: the Drive folder's videos, the working copies in the Training Videos folder and the
+    videos added by hand in the past. The ones being worked on first (see being_worked_on), in date order."""
     plan = plan_file.load_plan()
     added = {row["stem"]: row for row in plan["random"]}
     on_drive = drive_videos()
@@ -146,8 +147,21 @@ def films():
                      "notes": mine["notes"] if mine else "", "on_drive": drive is not None, "local": stem in local,
                      "video": local.get(stem, ""), "bytes": drive["bytes"] if drive else None,
                      "drive_file": drive["file"] if drive else "", "cleaned": bool(marker and marker.get("film"))})
-    rows.sort(key=lambda row: (not row["date"], row["date"] or "", row["name"].lower(), row["stem"]))
+    for row in rows:
+        row["working"] = being_worked_on(row)
+    # The videos being worked on come first (the working copy is on this computer, or it is being copied here now),
+    # then the ones not started, in date order; the ones already cleaned up come last.
+    rows.sort(key=lambda row: (not row["working"], row["cleaned"], not row["date"], row["date"] or "", row["name"].lower(), row["stem"]))
     return rows
+
+
+def being_worked_on(row):
+    """True for a training video the coach is working on: its working copy is on this computer (court, Colab,
+    Game Footage), or it is being copied here from Drive right now. One that was cleaned up is finished."""
+    if row.get("cleaned"):
+        return False
+    job = _jobs.get(row["stem"])
+    return bool(row.get("local")) or bool(job and job["state"] == "copying")
 
 
 def film(stem):

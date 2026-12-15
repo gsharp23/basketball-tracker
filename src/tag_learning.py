@@ -59,7 +59,12 @@ def labels_of(stem, video):
     """The coach's labels for one game: Game Footage marks, else the coach's own tagged shots. (labels, source)."""
     marks = footage.load(stem)["marks"]
     if marks:
-        return [dict(mark, stem=stem, video=video, source="footage", frame=None) for mark in marks], "footage"
+        # The frame of the game video the mark is at, when Colab told the video's frames a second (so a model
+        # trained on these labels can find the moment); None for a game Colab has not looked at.
+        fps = read(config.DATA_DIR / stem / "shot_proposals.json", {}).get("fps")
+        return [dict(mark, stem=stem, video=video, source="footage",
+                     frame=int(round(mark["time_s"] * fps)) if isinstance(fps, (int, float)) and fps > 0 else None)
+                for mark in marks], "footage"
     data = read(config.DATA_DIR / stem / "shots.json", {})
     who = None
     found = []
@@ -87,8 +92,9 @@ def proposals_of(stem):
 
 
 def match(shots, proposals, cut=0.0):
-    """Pair each marked shot with the nearest unused proposal within SAME_SHOT_SECONDS (proposals under `cut` left
-    out). Returns (pairs [(shot, proposal)], unmatched shots, unmatched proposals)."""
+    """Pair each marked shot with the nearest unused proposal within SAME_SHOT_SECONDS (a Game Footage mark: within
+    footage.same_shot's window, since the key is pressed a moment after the shot); proposals under `cut` are left
+    out. Returns (pairs [(shot, proposal)], unmatched shots, unmatched proposals)."""
     kept = sorted([p for p in proposals if p["confidence"] >= cut], key=lambda p: p["time_s"])
     used, pairs, missed = set(), [], []
     for shot in sorted(shots, key=lambda s: s["time_s"] or 0):
@@ -97,7 +103,9 @@ def match(shots, proposals, cut=0.0):
             if index in used:
                 continue
             gap = abs(proposal["time_s"] - (shot["time_s"] or 0))
-            if gap <= SAME_SHOT_SECONDS and (best is None or gap < best[0]):
+            # A Game Footage mark is made a moment after the shot (the key press): footage.same_shot allows for it.
+            near = footage.same_shot(shot["time_s"], proposal["time_s"]) if shot.get("source") == "footage" else gap <= SAME_SHOT_SECONDS
+            if near and (best is None or gap < best[0]):
                 best = (gap, index)
         if best is None:
             missed.append(shot)

@@ -12,21 +12,21 @@
 <body class="area-games">
 <div class="train-shell">
   <aside class="side-bar" id="side-bar"></aside>
-  <!-- Final Review as the design draws it (01f · Game — Final review): the coach's tags matched against the AI's
-       shots one moment at a time, a decision for each difference, then the final stats are locked. -->
+  <!-- Final Review as the design draws it (01f · Game — Final review): the coach's Game Footage marks matched
+       against the AI's shots one moment at a time, a decision for each difference, then the final stats are locked. -->
   <main class="train-main gm-main">
     <div class="gm-head">
       <div class="gm-head-words">
         <a href="games.html" class="gm-back" id="back-link">← Games</a>
         <h1 class="gm-title">Final review</h1>
-        <span class="gm-line" id="fr-line">Matching your tags with the AI's shots...</span>
+        <span class="gm-line" id="fr-line">Matching your marks with the AI's shots...</span>
       </div>
-      <nav id="game-tabs" aria-label="The six tabs of this game"></nav>
+      <nav id="game-tabs" aria-label="The tabs of this game"></nav>
     </div>
 
     <!-- The counts, and the lock: it opens once every difference has a decision. -->
     <section class="gm-card fr-bar" id="fr-bar">
-      <span class="fr-words" id="fr-words">Reading the tags...</span>
+      <span class="fr-words" id="fr-words">Reading the marks...</span>
       <button class="fr-lock" type="button" id="fr-lock" disabled>Lock final stats</button>
     </section>
 
@@ -44,7 +44,7 @@
         <span class="fr-title" id="fr-title">—</span>
         <div class="fr-sides">
           <div class="fr-side">
-            <span class="fr-side-label">Your tag</span>
+            <span class="fr-side-label">Your mark</span>
             <span class="fr-side-big" id="fr-mine-big">—</span>
             <span class="fr-side-small" id="fr-mine-small"></span>
           </div>
@@ -57,7 +57,7 @@
         <div class="fr-choices">
           <button class="fr-btn" type="button" id="fr-use-mine">Use mine</button>
           <button class="fr-btn" type="button" id="fr-use-ai">Use AI</button>
-          <a class="fr-btn" id="fr-fix" href="tag.html">Fix in Tags</a>
+          <a class="fr-btn" id="fr-fix" href="footage.html">Fix on Game Footage</a>
         </div>
         <span class="fr-note" id="fr-note"></span>
         <div class="fr-steps">
@@ -69,7 +69,7 @@
 
     <!-- Every moment of the game. -->
     <section class="gm-card fr-table" id="fr-table">
-      <div class="fr-row fr-row-head"><span>Time</span><span>Type</span><span>Your tag</span><span>AI decision</span><span>Status</span><span class="fr-right">Final</span></div>
+      <div class="fr-row fr-row-head"><span>Time</span><span>Type</span><span>Your mark</span><span>AI decision</span><span>Status</span><span class="fr-right">Final</span></div>
       <div id="fr-rows"></div>
     </section>
   </main>
