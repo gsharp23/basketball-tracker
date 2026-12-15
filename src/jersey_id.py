@@ -347,18 +347,34 @@ def votes_needed(number):
     return MIN_VOTES_TWO_DIGITS if len(number) == 2 else MIN_VOTES_ONE_DIGIT
 
 
+def in_range(number):
+    """True for a number a jersey in this league can carry: 0 ("0" or "00") up to config.MAX_JERSEY_NUMBER."""
+    try:
+        return 0 <= int(number) <= config.MAX_JERSEY_NUMBER
+    except (TypeError, ValueError):
+        return False
+
+
 def vote(readings, on_roster):
     """Combine one ID's readings into the jerseys.json entry for that ID.
 
     readings is a list of (number, confidence). Only confident readings vote.
+    A confident reading above the league's highest number (config.MAX_JERSEY_NUMBER) never votes: no jersey carries
+    it, so it is a misread. It is kept under "out_of_range" ({number: looks}) so the pages can show it for review.
     """
     votes = {}
     confs = {}
+    outside = {}
     for number, conf in readings:
         if number is not None and conf >= MIN_READ_CONF:
+            if not in_range(number):
+                outside[number] = outside.get(number, 0) + 1
+                continue
             votes[number] = votes.get(number, 0) + 1
             confs.setdefault(number, []).append(conf)
     result = {"number": None, "confidence": 0.0, "votes": votes}
+    if outside:
+        result["out_of_range"] = outside
 
     weights = {number: float(count) for number, count in votes.items()}
     # A "12" is sometimes read as just "1" or "2", but a digit is never added.
@@ -526,6 +542,13 @@ def print_summary(done, seconds):
     unsure = [track_id for track_id, result in done.items() if not result["number"] and result["votes"]]
     print(f"\nPlayer IDs: {len(done)}.  With a number: {len(numbered)}.  "
           f"Something was read but not convincing: {len(unsure)}.  Nothing readable: {len(done) - len(numbered) - len(unsure)}.")
+    outside = {}
+    for result in done.values():
+        for number in result.get("out_of_range") or {}:
+            outside[number] = outside.get(number, 0) + 1
+    if outside:
+        print(f"Read above {config.MAX_JERSEY_NUMBER} (no jersey goes that high, so no player got these; flagged for review): " +
+              ",  ".join(f"{number} on {count} ID{'s' if count != 1 else ''}" for number, count in sorted(outside.items(), key=lambda item: int(item[0]))))
     by_number = {}
     for track_id in sorted(numbered):
         by_number.setdefault(numbered[track_id]["number"], []).append(track_id)

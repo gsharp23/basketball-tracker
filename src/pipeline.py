@@ -33,6 +33,7 @@ import downloader
 import drive_link
 import library
 import main
+import training_film
 
 STEPS = [("downloads", "Downloads"), ("court", "Mark the court"), ("colab", "Colab processing"),
          ("detections", "Check detections"), ("reviewed", "Reviewed"), ("stats", "Stats")]
@@ -150,6 +151,9 @@ def steps_of(row, video, drive):
             else:
                 detail = video["message"]
                 button = "Try again" if video["state"] == "failed" else ("Add the video" if video["state"] in ("waiting", "missing") and not video.get("script_set") else "Open Games")
+                if video.get("film"):
+                    # A training video in Model Training Games on Drive: step 1 is the copy to this computer.
+                    button = "Copying..." if video["state"] == "downloading" else "Copy to this computer"
         elif key == "court" and state == "done":
             detail = api_process.court_words(stem) or "Court marked"
         elif key == "colab":
@@ -172,6 +176,8 @@ def steps_of(row, video, drive):
         url = step_url(key, stem) if stem else "settings.html#add-game"
         if key == "downloads" and state != "done" and video["state"] in ("waiting", "missing", "failed") and not video.get("script_set"):
             url = "settings.html#add-game"
+        if key == "downloads" and video.get("film"):
+            url = f"game.html?game={video.get('film_stem') or stem}"
         steps.append({"key": key, "number": number, "label": label, "state": state, "detail": detail, "url": url, "button": button})
     return steps
 
@@ -183,6 +189,10 @@ def status_of(steps, video, drive):
         return "Stats ready", "green", 7
     key = current["key"]
     if key == "downloads":
+        if video.get("film") and video["state"] == "downloading":
+            return "Copying from Drive", "amber", 1
+        if video.get("film") and video["state"] == "drive":
+            return "On Google Drive", "grey", 1
         if video["state"] == "downloading":
             return "Downloading", "amber", 1
         if video["state"] == "failed":
@@ -210,7 +220,8 @@ def status_of(steps, video, drive):
 PROGRESS_WORDS = {"Scheduled": "Scheduled", "Waiting on video": "Waiting on video", "Downloading": "Downloading",
                   "Download failed": "Download failed", "Needs court": "Needs court", "Send to Colab": "Ready for Colab",
                   "On Colab": "In Colab", "Colab stopped": "Colab stopped", "Needs detection check": "Check detections",
-                  "Shots to review": "Needs review", "Stats pending": "Stats pending", "Stats ready": "Stats ready"}
+                  "Shots to review": "Needs review", "Stats pending": "Stats pending", "Stats ready": "Stats ready",
+                  "On Google Drive": "On Google Drive", "Copying from Drive": "Copying from Drive"}
 
 
 def model_of(stem):
@@ -236,7 +247,11 @@ def one(row, drive=None):
     if marker:
         # The video is on Google Drive with the rest of the game's heavy files: it is in, just not here.
         video = dict(video, state="done", words="On Google Drive", message="The video is on Google Drive with this game's results.")
-    if not row.get("stem") and video["state"] == "missing" and is_future(row.get("date")):
+    pending_film = row.get("film") if not row.get("stem") else None
+    if pending_film:
+        # A training video that is in Model Training Games on Drive and not on this computer yet.
+        video = dict(training_film.video_view(stem, video), film_stem=stem)
+    if not row.get("stem") and not pending_film and video["state"] == "missing" and is_future(row.get("date")):
         # A fixture for a game not played yet: nothing to download until then.
         video = dict(video, scheduled=True, words="Scheduled", message="Not played yet: the video comes after the game")
     steps = steps_of(row, video, drive)
@@ -245,6 +260,11 @@ def one(row, drive=None):
     result = row.get("result")
     score = f"{row.get('score_us')}–{row.get('score_them')}" if row.get("score_us") is not None and row.get("score_them") is not None else ""
     title = (row.get("title") or api_process.game_title(row)) if row.get("stem") else f"vs {row.get('opponent') or '?'}"
+    # A training video (training_film.py): its own name in place of the teams; the pages drop the score head for it.
+    film = ({"name": pending_film["name"], "level": pending_film["level"], "date": pending_film["date"]} if pending_film
+            else training_film.light(row.get("stem"), row.get("video")))
+    if film:
+        title = film["name"]
     return {"stem": row.get("stem"), "pending_stem": stem if not row.get("stem") else None, "title": title,
             "opponent": row.get("opponent") or "", "opponent_id": row.get("opponent_id"), "date": row.get("date") or "",
             "date_words": fmt_day(row.get("date")), "date_is_guess": bool(row.get("date_is_guess")), "home": row.get("home"),
@@ -254,7 +274,7 @@ def one(row, drive=None):
             "unattached": unattached_of(row),
             "result": result, "score": score, "result_words": f"{result} {score}".strip() if result else "",
             "season_id": row.get("season_id"), "season_name": row.get("season_name") or "", "squad": row.get("squad") or "",
-            "archived": marker,
+            "archived": marker, "film": film,
             "steps": steps, "current": current, "done": current == 7, "early": early_of(row.get("stem")) if current != 7 else None, "status_label": label, "status_kind": kind,
             "video": video, "next": {"label": step["label"], "button": step["button"], "url": step["url"], "detail": step["detail"]},
             "length_words": row.get("length_words") or "", "size_words": video.get("size_words") or row.get("size_words") or "",
@@ -279,7 +299,8 @@ def game_pipeline(stem):
     for pending in pending_rows(groups):
         if pending["pending_stem"] == stem:
             return one(pending)
-    return None
+    film = training_film.pending_row(stem)
+    return one(film) if film else None
 
 
 def pending_rows(groups):

@@ -103,9 +103,21 @@ function cancel() {
 
 function teamWord(team) { return team === 'us' ? 'Us' : 'Them'; }
 
+// The legend beside the video: the group of keys the mark is waiting for is lit (a shot to start, then made or
+// missed, then the number), so the next key is always in sight.
+function drawLegend() {
+  const p = ft.pending;
+  const stage = !p ? 'start' : p.stage === 'result' ? 'result' : 'number';
+  document.querySelectorAll('#ft-legend .ft-key-group').forEach(function (group) {
+    const on = group.dataset.stage === stage;
+    group.querySelectorAll('.ft-key-row').forEach(function (row) { row.classList.toggle('next', on); });
+  });
+}
+
 function drawPrompt() {
   const box = byId('ft-prompt');
   const p = ft.pending;
+  drawLegend();
   box.classList.toggle('waiting', !!p);
   byId('ft-court-holder').hidden = !(p && p.stage === 'spot');
   if (!p) {
@@ -115,7 +127,11 @@ function drawPrompt() {
   const what = p.kind === 'shot' ? (p.worth === 1 ? 'Free throw' : p.worth + '-pointer') : FT_WORDS[p.kind];
   const head = teamWord(p.team) + ' · ' + what + ' at ' + ftClock(p.time_s) + ' · ' + ftPeriodWords(p.period) + (p.kind === 'shot' && p.made !== undefined ? (p.made ? ' · made' : ' · missed') : '') + ' — ';
   if (p.stage === 'result') box.replaceChildren(head, el('kbd', {}, 'M'), ' made or ', el('kbd', {}, 'X'), ' missed?');
-  else if (p.stage === 'number') box.replaceChildren(head, 'jersey number', el('span', { class: 'ft-number' }, p.number || '#'), ' then ', el('kbd', {}, 'Enter'), ' (Enter alone: number not seen)');
+  else if (p.stage === 'number') {
+    const high = jerseyOutOfRange(p.number);      // above the league's highest jersey number: amber, to look again
+    box.replaceChildren(head, 'jersey number', el('span', { class: 'ft-number' + (high ? ' jersey-flag' : ''), title: high ? JERSEY_FLAG_WORDS : null }, p.number || '#'),
+      ' then ', el('kbd', {}, 'Enter'), high ? ' · above ' + MAX_JERSEY + ', check the number' : ' (Enter alone: number not seen)');
+  }
   else box.replaceChildren(head, '#' + (p.number || '?') + ' · click the spot on the court, or ', el('kbd', {}, 'Enter'), ' to skip');
 }
 
@@ -246,7 +262,8 @@ function drawMarks() {
     return el('div', { class: 'ft-row', role: 'button', tabindex: '-1', title: 'Jump to ' + ftClock(mark.time_s),
                        onclick: function () { const video = ftVideo(); video.currentTime = Math.max(0, mark.time_s - 3); video.play().catch(function () {}); } }, [
       el('span', { class: 'when' }, ftPeriodWords(mark.period) + ' ' + ftClock(mark.time_s)),
-      el('span', { class: mark.team === 'us' ? 'us-mark' : 'them' }, (mark.team === 'us' ? 'Us · ' : 'Them · ') + markWords(mark)),
+      el('span', { class: mark.team === 'us' ? 'us-mark' : 'them' }, [(mark.team === 'us' ? 'Us · ' : 'Them · ') + markWords(mark),
+        jerseyOutOfRange(mark.number) ? el('span', { class: 'jersey-flag ft-check', title: JERSEY_FLAG_WORDS }, 'check #') : null]),
       remove]);
   }) : [el('div', { class: 'ft-empty' }, 'No marks yet. Play the game and press 2, 3 or F when a shot goes up.')]);
   const us = pointsOf('us'), them = pointsOf('them');

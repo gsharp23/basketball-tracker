@@ -10,7 +10,7 @@
    is "—", never a guess. */
 (function () {
   let stem = urlParam('game');
-  let timer = null, refreshTimer = null, lastChecklistStep = null, lastRefresh = 0;
+  let timer = null, refreshTimer = null, lastChecklistStep = null, lastRefresh = 0, filmTimer = null;
   const known = { game: null, check: null, drive: null, summary: null, checklist: null };
 
   // The stages in the order main.py runs them (main.STAGES); a stage the server names that is not here is added after.
@@ -50,7 +50,12 @@
       where.textContent = problem.message;
       return;
     }
+    const wasPending = known.game && !known.game.stem && known.game.film;
     known.game = game;
+    // A training video that was being copied from Drive has arrived: the whole page reads itself again.
+    if (wasPending && game.stem) { location.reload(); return; }
+    clearTimeout(filmTimer);
+    if (game.film && !game.stem && game.video && game.video.state === 'downloading') filmTimer = setTimeout(loadStrip, 4000);
     where.textContent = game.done ? 'All six steps done' : 'Now: ' + game.next.label + ' · ' + game.status_label;
     where.hidden = true;        // the pill of the panel under the steps says it
     strip.replaceChildren.apply(strip, game.steps.map(function (step) {
@@ -64,6 +69,37 @@
     }));
     showNow();
     showCheckin();
+    showJerseyReminder();
+  }
+
+  /* ================================ the reminder before Colab: the opponent's jersey numbers ================================ */
+
+  // Colab reads the jersey numbers against the opponent's roster, so the numbers go in before the game is sent.
+  // GET /api/stats/<stem>/opponent gives the team and its saved roster (typed on Game stats, in the roster card
+  // beside "Save roster" and "Save and run Colab"). Shown until Colab's results are back; never for a training video.
+  let opponentAsked = null;
+
+  function showJerseyReminder() {
+    const holder = byId('jersey-reminder'), game = known.game;
+    if (!game || game.film || game.archived || game.current > 3) { holder.hidden = true; return; }
+    if (!opponentAsked) opponentAsked = api('/api/stats/' + encodeURIComponent(stem) + '/opponent').catch(function () { return null; });
+    opponentAsked.then(function (reply) {
+      if (!reply) { holder.hidden = true; return; }
+      const team = reply.team, count = team ? Object.keys(team.roster || {}).length : 0;
+      const link = withParams('stats.html', { game: stem }) + '#opp-card';
+      holder.classList.toggle('ok', count > 0);
+      if (!team) {
+        holder.replaceChildren(el('span', {}, [el('b', {}, 'Opponent jerseys · before Colab: '), 'name the opponent, then enter their jersey numbers. Colab reads the numbers against them.']),
+                               el('a', { class: 'btn btn-outline btn-sm', href: link }, 'Enter opponent jerseys'));
+      } else if (!count) {
+        holder.replaceChildren(el('span', {}, [el('b', {}, 'Opponent jerseys · before Colab: '), 'no jersey numbers are entered for ' + team.name + ' yet. Enter them first, so Colab reads the numbers against them.']),
+                               el('a', { class: 'btn btn-red btn-sm', href: link }, 'Enter opponent jerseys'));
+      } else {
+        holder.replaceChildren(el('span', {}, [el('b', {}, 'Opponent jerseys: '), plural(count, 'number') + ' entered for ' + team.name + '. Check them before Colab if their roster changed.']),
+                               el('a', { class: 'btn btn-outline btn-sm', href: link }, 'Check or change'));
+      }
+      holder.hidden = false;
+    });
   }
 
   /* ================================ what now: the current step ================================ */
@@ -136,17 +172,32 @@
     const marker = game.archived;
     if (job && job.state === 'copying') {
       view.kind = 'blue';
-      view.pill = job.kind === 'archive' ? 'Archiving to Google Drive' : 'Bringing back from Google Drive';
-      view.title = job.kind === 'archive' ? 'Moving this game to Google Drive' : 'Copying this game back to the laptop';
+      const isFilm = !!(known.game && known.game.film);
+      view.pill = job.kind === 'archive' ? (isFilm ? 'Cleaning up' : 'Archiving to Google Drive') : 'Bringing back from Google Drive';
+      view.title = job.kind === 'archive' ? (isFilm ? 'Copying everything to Model Training Games on Google Drive' : 'Moving this game to Google Drive')
+        : 'Copying this game back to the laptop';
       view.words = [job.words, el('div', { class: 'progress progress-blue' }, el('span', { style: 'width: ' + Math.round(job.how_far * 100) + '%' }))];
       view.primary = el('span', { class: 'small muted' }, 'Keep this page open until it is done.');
       return true;
     }
     if (!marker) return false;
     view.kind = 'grey';
+    const when = archiveWhen(marker);
+    if (marker.film) {
+      // Clean up of a training video: everything is kept on Drive for good; only the working copy of the video left.
+      view.pill = 'Cleaned up · kept on Google Drive';
+      view.title = 'This training video is cleaned up';
+      view.words = ['The video and every result (' + fmtBytes(marker.bytes) + ') are kept for good in Model Training Games on Google Drive' +
+                    (when ? ', checked on ' + when : '') + '. Only the working copy of the video was deleted from this computer: ' +
+                    'its results, marks and training labels are still here, so nothing that counts changed. ' +
+                    'Bring the video back to mark the court again, check detections or watch it on Game Footage.',
+                    el('div', { class: 'small muted' }, marker.drive_folder || '')];
+      view.primary = archiveButton('Bring the video back', '/api/archive/' + encodeURIComponent(stem) + '/back', 'Bring back', 'primary');
+      if (job && job.state === 'failed') view.words.push(el('div', { class: 'callout' }, job.message));
+      return true;
+    }
     view.pill = 'On Google Drive';
     view.title = 'This game is archived on Google Drive';
-    const when = archiveWhen(marker);
     view.words = ['Its video and heavy results (' + fmtBytes(marker.bytes) + ') moved to the Hoops Tracker folder on Google Drive' +
                   (when ? ' on ' + when : '') + '. The box score and play-by-play still count. ' +
                   'Bring it back to watch, tag or review it again; the copy on Drive stays as a backup.',
@@ -154,6 +205,43 @@
     view.primary = archiveButton('Bring back', '/api/archive/' + encodeURIComponent(stem) + '/back', 'Bring back', 'primary');
     if (job && job.state === 'failed') view.words.push(el('div', { class: 'callout' }, job.message));
     return true;
+  }
+
+  // Clean up, for a training video whose results are back: every result and the video are copied into Model
+  // Training Games on Google Drive and checked; then only the working copy of the video is deleted from this computer.
+  function cleanUpButton() {
+    return el('button', { type: 'button', class: 'btn btn-outline btn-sm', title: 'Keep everything in Model Training Games on Google Drive, then delete only the working copy of the video from this computer',
+      onclick: function () {
+        if (!window.confirm('Clean up this training video?\n\n' +
+          '1. The video and every result are copied into Model Training Games on Google Drive and each copy is checked. They stay there for good.\n' +
+          '2. Only then the working copy of the video is deleted from the videos drive on this computer.\n\n' +
+          'The results, stats, marks and training labels stay on this computer, so no number changes. ' +
+          'Check detections and Game Footage need the video: Bring the video back copies it from Drive again.')) return;
+        this.disabled = true;
+        archiveAction('/api/archive/' + encodeURIComponent(stem), {}, 'Clean up');
+      } }, 'Clean up');
+  }
+
+  // Step 1 of a training video that is on Google Drive only: copy it to this computer (POST .../bring), then watch it.
+  async function bringFilm(button) {
+    button.disabled = true;
+    const reply = await tryToast(function () { return postJSON('/api/training/film/' + encodeURIComponent(stem) + '/bring', {}); });
+    if (!reply) { button.disabled = false; return; }
+    toast('Copying the video from Google Drive. This page follows it.', 'good');
+    loadStrip();
+  }
+
+  function filmCopyView(view, game) {
+    const video = game.video || {};
+    view.pill = video.state === 'downloading' ? 'Copying from Google Drive' : video.state === 'failed' ? 'The copy stopped' : 'On Google Drive';
+    view.kind = video.state === 'failed' ? 'red' : video.state === 'downloading' ? 'amber' : 'grey';
+    view.title = video.state === 'downloading' ? 'Copying this video to this computer'
+      : video.state === 'failed' ? 'The copy from Google Drive stopped' : 'Copy this training video to this computer';
+    view.words = [video.message || '',
+      video.state === 'downloading' ? el('div', { class: 'progress progress-blue' }, el('span', { style: 'width: ' + Math.max(2, video.percent || 0) + '%' }))
+        : el('div', { class: 'small muted' }, 'A working copy goes into the Training Videos folder on the videos drive. The original stays in Model Training Games on Google Drive, always.')];
+    view.primary = video.state === 'downloading' ? el('span', { class: 'small muted' }, 'Keep Hoops Tracker open until it is done.')
+      : el('button', { class: 'btn btn-red btn-big', type: 'button', onclick: function () { bringFilm(this); } }, video.state === 'failed' ? 'Try again' : 'Copy to this computer');
   }
 
   // "Re-mark court" and "Mark the court" go to the court card at the foot of the page; a folded card opens.
@@ -274,6 +362,8 @@
     if (archiveView(view, game)) {
       // On Drive (or a copy going on): the stats still open; nothing else runs until the files are back.
       if (stepOf('stats').state === 'done') view.others.push(outline('Open stats', stepOf('stats').url));
+    } else if (current === 1 && game.film && !game.stem) {
+      filmCopyView(view, game);
     } else if (current === 1) {
       const video = game.video || {};
       view.title = video.state === 'downloading' ? 'The game video is downloading' : video.state === 'failed' ? 'The video download failed' : 'This game is waiting for its video';
@@ -304,8 +394,10 @@
       view.words = ['Every step is done: the box score and play-by-play are ready.'];
       view.primary = primary('Open stats', stepOf('stats').url);
       // Finished: its video and heavy results can move to Google Drive to free this laptop (the stats stay).
-      view.others.push(archiveButton('Archive to Drive', '/api/archive/' + encodeURIComponent(stem), 'Archive to Drive', 'outline'));
+      if (!game.film) view.others.push(archiveButton('Archive to Drive', '/api/archive/' + encodeURIComponent(stem), 'Archive to Drive', 'outline'));
     }
+    // A training video whose results are back from Colab: Clean up keeps it all on Drive and frees the videos drive.
+    if (game.film && game.stem && !game.archived && stepOf('colab').state === 'done') view.others.push(cleanUpButton());
     // The small buttons on the left: the other places of this game that are open already.
     const others = [];
     const archived = !!game.archived || !!(archiveState.job && archiveState.job.state === 'copying');
@@ -360,7 +452,11 @@
     if (stage === 'teams' && summary && summary.teams.labels.length >= 2) return 'Two teams: ' + summary.teams.labels.join(' and ');
     if (stage === 'jerseys' && summary) {
       const read = (summary.players.us || []).length + (summary.players.them || []).length;
-      if (read) return plural(read, 'jersey number') + ' read';
+      // Reads above the league's highest jersey number: no player got them; said here so they are looked at.
+      const flags = summary.jersey_flags || {}, aside = Object.keys(flags.set_aside || {}), kept = flags.kept || [];
+      const flagWords = aside.length ? ' · read above ' + flags.max + ' and set aside for review: ' + aside.join(', ')
+        : kept.length ? ' · above ' + flags.max + ' from an older run, check: ' + kept.join(', ') : '';
+      if (read || flagWords) return (read ? plural(read, 'jersey number') + ' read' : what) + flagWords;
     }
     return what;
   }

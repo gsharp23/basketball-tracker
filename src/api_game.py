@@ -6,7 +6,9 @@ and the court set-up panel (the three click pages).
 
     GET  /api/game/{stem}/summary      library.game_summary(stem) plus what this screen adds (see summary())
     GET  /api/game/{stem}/positions    the compact positions table the live court follows (format below)
-    GET  /api/game/{stem}/court        the court set-up: the three steps, which are done, the check pictures
+    GET  /api/game/{stem}/court        the court set-up: the three steps, which are done, the check pictures, and
+                                       "camera" (the camera picked for this game, the choices and their marking tips)
+    PUT  /api/game/{stem}/camera       body {"camera": "xbotgo" | "veo"}: which camera filmed this game (camera.json)
 
 Starting and stopping the processing and the click pages go through the shared job routes
 (POST /api/jobs/start with kind "run", "court_pictures", "court_landmarks" or "hoops"). The final
@@ -79,6 +81,43 @@ COURT_STEPS = [
 ]
 
 
+# What to watch for when marking the court, by camera: each shows the court's lines a little differently.
+CAMERA_TIPS = {
+    "xbotgo": "XbotGo turns to follow the play, so one picture shows only part of the court. In step 1 keep pictures "
+              "that show the left end, the middle and the right end; in step 2 click landmarks on each of them. "
+              "Its lines stay straight, so a landmark anywhere in the picture is fine.",
+    "veo": "Veo films the whole court from one spot with a very wide picture, and that bends the lines near the "
+           "left and right edges. In step 2 click landmarks in the middle two thirds of each picture and skip the "
+           "ones at the very edge; prefer pictures where the camera is zoomed in on one end. The veo mark in the "
+           "corner is left out by itself.",
+}
+
+
+def camera_file(stem):
+    return config.DATA_DIR / stem / config.CAMERA_FILE
+
+
+def last_camera_file():
+    return dash_common.DASH_DIR / "camera_last.json"
+
+
+def camera_of(stem):
+    """The camera picked for this game ("xbotgo" | "veo"), or None when none is picked yet."""
+    saved = dash_common.read_json(camera_file(stem), {})
+    camera = saved.get("camera") if isinstance(saved, dict) else None
+    return camera if camera in config.CAMERAS else None
+
+
+def camera_view(stem):
+    """What the court set-up shows about the camera: the choice, the choices, the tip, and the camera of the last
+    game (offered first for a game that has none yet)."""
+    camera = camera_of(stem)
+    last = dash_common.read_json(last_camera_file(), {})
+    last = last.get("camera") if isinstance(last, dict) and last.get("camera") in config.CAMERAS else None
+    return {"camera": camera, "last": last, "tip": CAMERA_TIPS.get(camera, ""),
+            "choices": [{"id": key, "name": name, "tip": CAMERA_TIPS[key]} for key, name in config.CAMERAS.items()]}
+
+
 def need_game(stem):
     """The game's video as "clips/<file>", or a plain 400 when the stem is not a video in the clips folder."""
     video = library.video_of(stem)
@@ -146,6 +185,30 @@ def who_is_who(stem):
         players[str(key)] = {"team": labels[index] if index is not None and index < len(labels) else None,
                              "number": str(number) if number is not None else None}
     return players
+
+
+def jersey_flags(stem):
+    """The jersey reads to review: {"max": 50, "set_aside": {"73": 2} (numbers read above the league's highest, by how
+    many player tags; no player got them), "ids": how many player tags, "kept": ["64"] (numbers above the highest
+    that an older run gave to a player before the rule: they show in the stats until the game is run again)}."""
+    jerseys = library.read_file(config.DATA_DIR / stem / "jerseys.json", {})
+    tracks = jerseys.get("tracks", {}) if isinstance(jerseys, dict) else {}
+    set_aside, ids, kept = {}, 0, set()
+    for entry in tracks.values() if isinstance(tracks, dict) else []:
+        if not isinstance(entry, dict):
+            continue
+        outside = entry.get("out_of_range") if isinstance(entry.get("out_of_range"), dict) else {}
+        if outside:
+            ids += 1
+        for number in outside:
+            set_aside[str(number)] = set_aside.get(str(number), 0) + 1
+        number = entry.get("number")
+        try:
+            if number is not None and int(number) > config.MAX_JERSEY_NUMBER:
+                kept.add(str(number))
+        except (TypeError, ValueError):
+            pass
+    return {"max": config.MAX_JERSEY_NUMBER, "set_aside": set_aside, "ids": ids, "kept": sorted(kept, key=int)}
 
 
 def count_sprints(path, stride, fps):
@@ -266,6 +329,7 @@ def summary(stem: str):
     result["positions_ready"] = cached is not None
     result["estimate"] = laptop_estimate(result["seconds"])
     result["ball"] = ball_line(stem)
+    result["jersey_flags"] = jersey_flags(stem)                      # reads above the league's highest jersey number
     result["archived"] = dash_common.archived_games().get(stem)      # on Google Drive (archive.py): the page offers Bring back
     return result
 
@@ -301,4 +365,20 @@ def court_setup(stem: str):
             "ignored": ignored.get("dropped"),            # detections outside the court, moved out of the way
             "stand_in_court": dash_common.stand_in_court(video),
             "court_check_url": f"/files/outputs/{stem}/court_check.jpg" if (out / "court_check.jpg").is_file() else None,
+            "camera": camera_view(stem),                  # XbotGo or Veo: picked before the lines are marked
             "open_page": {"kind": page["kind"], "video": page["video"], "address": page["address"]} if page else None}
+
+
+@router.put("/{stem}/camera")
+def set_camera(stem: str, body: dict):
+    """Keep which camera filmed this game: body {"camera": "xbotgo" | "veo"}. Returns the court set-up's "camera"."""
+    need_game(stem)
+    camera = body.get("camera") if isinstance(body, dict) else None
+    if camera not in config.CAMERAS:
+        raise HTTPException(400, "The camera is XbotGo or Veo.")
+    folder = config.DATA_DIR / stem
+    folder.mkdir(exist_ok=True)
+    config.save_json(camera_file(stem), {"camera": camera, "name": config.CAMERAS[camera]}, indent=2)
+    dash_common.DASH_DIR.mkdir(parents=True, exist_ok=True)
+    config.save_json(last_camera_file(), {"camera": camera}, indent=2)
+    return camera_view(stem)

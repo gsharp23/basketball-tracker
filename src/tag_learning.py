@@ -130,9 +130,13 @@ def score(games, cut):
 def learn(say=print):
     """Collect the labels, check the shot finder, learn the cut-off. Writes and returns the result."""
     games, labels = [], []
-    for path in dash_common.video_files():
-        stem = path.stem
-        video = dash_common.clip_name(path)
+    # Every video in the videos folder, then every game whose video has left this computer (archived, or a training
+    # video that was cleaned up): its marks are still here, and they keep counting as labels.
+    wanted = [(path.stem, dash_common.clip_name(path)) for path in dash_common.video_files()]
+    here = {stem for stem, _ in wanted}
+    wanted += [(stem, marker.get("video") or f"clips/{stem}.mp4") for stem, marker in sorted(dash_common.archived_games().items())
+               if stem not in here]
+    for stem, video in wanted:
         rows, source = labels_of(stem, video)
         if not rows:
             continue

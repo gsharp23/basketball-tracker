@@ -88,7 +88,8 @@ function hideDriveCard() { if (driveCard) { driveCard.remove(); driveCard = null
 // The Games list, the game page and Process a game all call this: the same question, the same call
 // (POST /api/drive/send/<stem>, which refuses a game whose court is not set up) and the same words.
 //   game     {stem, title ("vs Opponent D · 24 Jan 2026" or the video's name), court_marked}
-//   options  allowAnyway: the court is not marked but the coach may send regardless ({anyway: true}, the one way
+//   options  noOpponent: a training video (no opponent, so no jersey reminder).
+//            allowAnyway: the court is not marked but the coach may send regardless ({anyway: true}, the one way
 //            round the server's gate; the game page's court card offers it). onNotConnected(message): what the
 //            page does when Drive is not connected (the shared Drive card has already been shown).
 // Returns the server's reply, or null when the coach said no or the send failed (the problem is a toast).
@@ -107,6 +108,15 @@ async function sendGameToColab(game, options) {
   } else {
     toast(title + ' was not sent: mark the court first.', 'bad');
     return null;
+  }
+  // The reminder before Colab: the opponent's jersey numbers. With none entered the question says so first (a
+  // training video has no opponent: options.noOpponent).
+  if (!options.noOpponent) {
+    const opponent = await api('/api/stats/' + encodeURIComponent(game.stem) + '/opponent').catch(function () { return null; });
+    if (opponent && !(opponent.team && Object.keys(opponent.team.roster || {}).length)) {
+      question = 'REMINDER: no opponent jersey numbers are entered yet' + (opponent.team ? ' for ' + opponent.team.name : '') +
+        '. Colab reads the numbers against them. Press Cancel to enter them first (Game stats, the opponent roster card), or OK to send without them.\n\n' + question;
+    }
   }
   if (!window.confirm(question)) return null;
   try {
@@ -529,6 +539,23 @@ function fillSideSchedule(list, season, openStem) {
   }).catch(function () { list.replaceChildren(el('span', { class: 'side-game-none' }, 'The schedule could not be read')); });
 }
 
+// The Training Film list under Model Training: every training video ("Feb 11  Team A vs Team B"), in date order,
+// each opening its own Pipeline page (the same six steps as a game). Read from GET /api/training/film/side, which
+// lists the Model Training Games folder on Google Drive. onKnown(true) when the page's game is one of them.
+function fillSideFilm(list, openStem, onKnown) {
+  if (STATIC) return;
+  api('/api/training/film/side').then(function (info) {
+    const films = info.films || [];
+    list.replaceChildren.apply(list, films.length ? films.map(function (film) {
+      const on = film.stem === openStem;
+      return el('a', { class: 'side-game' + (on ? ' active' : ''), href: withParams('game.html', { game: film.stem }),
+                       title: film.name + (film.date ? ' · ' + fmtDate(film.date) : ''), 'aria-current': on ? 'page' : null },
+                [el('span', { class: 'side-game-date' }, film.date_words || ''), el('span', { class: 'side-game-name' }, film.name)]);
+    }) : [el('span', { class: 'side-game-none' }, 'No training videos yet')]);
+    if (onKnown) onKnown(!!openStem && films.some(function (film) { return film.stem === openStem; }));
+  }).catch(function () { list.replaceChildren(el('span', { class: 'side-game-none' }, 'The training videos could not be read')); });
+}
+
 // Fill <aside id="side-bar"> as the design draws it: the emblem with the names and the fold button, the season
 // picker, Home with the Schedule under it, Game Library, Model Training with SCS Training and Training Film under it,
 // and Settings at the foot. `active` names the screen (an alias is fine: 'annotate' lights Model Training).
@@ -567,19 +594,42 @@ function renderSidebar(active) {
     return el('a', { href: link[2], class: 'side-item' + (extra ? ' ' + extra : '') + (link[0] === current ? ' active' : ''),
                      'aria-current': link[0] === current ? 'page' : null }, [link[0] === 'home' ? houseIcon() : null, link[1]]);
   }
+  // Training Film has its own list under it, as Home has the Schedule: the caret folds it (remembered).
+  const film = el('div', { class: 'side-schedule-list', id: 'side-film' });
+  const filmOpen = remembered('menu-film') !== '0';
+  film.hidden = !filmOpen;
   const subs = el('div', { class: 'side-tree' }, TRAINING_SUBS.map(function (link) {
-    return el('a', { href: link[2], class: 'side-sub-item' + (link[0] === active ? ' active' : ''),
-                     'aria-current': link[0] === active ? 'page' : null }, link[1]);
+    const isFilm = link[0] === 'random';
+    const caret = isFilm ? el('span', { class: 'side-caret' }, filmOpen ? '▼' : '▶') : null;
+    if (caret) caret.addEventListener('click', function (event) {
+      event.preventDefault();
+      const open = film.hidden;
+      film.hidden = !open;
+      caret.textContent = open ? '▼' : '▶';
+      remember('menu-film', open ? '1' : '0');
+    });
+    return el('a', { href: link[2], class: 'side-sub-item' + (link[0] === active ? ' active' : ''), id: 'side-sub-' + link[0],
+                     'aria-current': link[0] === active ? 'page' : null }, [caret, link[1]]);
   }));
+  subs.appendChild(film);
+  const home = item(SIDEBAR_TABS[0], 'side-home'), training = item(SIDEBAR_TABS[2]);
   const body = el('div', { class: 'side-body' }, [
     picker,
-    item(SIDEBAR_TABS[0], 'side-home'),
+    home,
     el('div', { class: 'side-tree' }, [scheduleHead, schedule]),
     item(SIDEBAR_TABS[1]),
-    item(SIDEBAR_TABS[2]),
+    training,
     subs,
     el('div', { class: 'side-foot' }, [item(['settings', 'Settings', 'settings.html'])]),
   ]);
+  // A training video's own page belongs to Model Training > Training Film, not to Home and its Schedule.
+  fillSideFilm(film, openStem, function (isFilm) {
+    if (!isFilm) return;
+    home.classList.remove('active'); home.removeAttribute('aria-current');
+    training.classList.add('active');
+    film.hidden = false;
+    document.body.classList.add('is-film');
+  });
   aside.replaceChildren(top, body);
   aside.classList.toggle('folded', menuFolded());
   fold.title = menuFolded() ? 'Show side panel' : 'Hide side panel';
@@ -654,6 +704,14 @@ function undrawnNote(marks) {
   notes.push('Both ends of the court are shown as one, hoop at the top');
   return notes.join('. ') + '.';
 }
+
+/* ---- jersey numbers: the league's highest ---- */
+
+// No jersey in the coach's league goes above this (config.MAX_JERSEY_NUMBER on the Python side: the number reader
+// never gives a player a higher number). A higher number typed or left over from an older run is highlighted.
+const MAX_JERSEY = 50;
+function jerseyOutOfRange(number) { return /^\d+$/.test(String(number || '')) && Number(number) > MAX_JERSEY; }
+const JERSEY_FLAG_WORDS = 'Above ' + MAX_JERSEY + ': no jersey in this league goes that high. Check this number.';
 
 /* ---- formatting ---- */
 

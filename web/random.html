@@ -13,39 +13,28 @@
 <div class="train-shell">
   <aside class="side-bar" id="side-bar"></aside>
   <!-- Training Film (04b · Model Training — Training Film): videos that are not the coach's games, used to train the
-       detector only. Add one and its pictures are taken at once (the Upload screen's job); tick the ones the next
-       build uses. -->
+       model. Nothing is typed in: the list is read from the Model Training Games folder on Google Drive (and the
+       Training Videos folder on this computer). Each video opens its own page with the same six steps as a game; its
+       level (Varsity / MS) is set there. -->
   <main class="train-main mt-main">
     <div class="mt-head bottom">
       <div class="mt-head-text">
         <a href="improve.html" class="mt-back">← Model Training</a>
         <h1 class="mt-title">Training Film</h1>
-        <span class="mt-sub">Videos that are not your games, used only for training: more gyms, kits and cameras. Each one goes through the same six steps as an SCS game (open it to send it to Colab and mark it on Game Footage). They are never in a test score and never in your stats.</span>
+        <span class="mt-sub">Every video in your <b>Model Training Games</b> folder on Google Drive is listed here by itself: put a video in that folder and it shows up. Each one goes through the same six steps as an SCS game (open it to copy it to this computer, mark the court, send it to Colab and mark it on Game Footage). They are never in a test score and never in your stats.</span>
       </div>
       <div class="mt-facts" id="random-facts"><span>Reading...</span></div>
     </div>
 
-    <section class="mt-card" id="add-card">
+    <div class="mt-card" id="film-drive" hidden>
       <div class="mt-card-line">
-        <h2 class="mt-card-title">Add a training video</h2>
-        <span class="mt-card-note" id="add-note"></span>
+        <h2 class="mt-card-title" id="film-drive-title">Google Drive is not connected</h2>
+        <span class="mt-card-note" id="film-drive-note"></span>
       </div>
-      <form class="mt-form" id="add-form" autocomplete="off">
-        <label class="mt-field"><span>Name</span><input class="mt-input" id="add-name" maxlength="80" placeholder="Team A vs Team B, varsity"></label>
-        <label class="mt-field"><span>Level</span>
-          <div class="mt-seg mt-seg-field" id="add-level" role="group" aria-label="Level"><button type="button" data-level="Varsity" class="on">Varsity</button><button type="button" data-level="MS">MS</button><button type="button" data-level="Other">Other</button></div>
-        </label>
-        <label class="mt-field"><span>Video</span><select class="mt-input" id="add-video"><option value="">Reading the clips folder...</option></select></label>
-        <label class="mt-field wide"><span>Notes</span><textarea class="mt-input" id="add-notes" maxlength="400" placeholder="Where it came from, the gym, the camera..."></textarea></label>
-      </form>
-      <div class="mt-form-foot">
-        <span class="mt-hint" id="add-hint">Pick a video from the clips folder. Put new ones in its Training Videos folder first.</span>
-        <button class="mt-btn mt-btn-red mt-btn-big" type="button" id="add-go">Add and take pictures</button>
-      </div>
-    </section>
+    </div>
 
     <div class="mt-table-card" id="random-table">
-      <div class="mt-grid mt-random-grid head"><span></span><span>Video</span><span>Level</span><span>Source</span><span>Date</span><span class="num">Pictures</span><span class="num">Boxes</span><span>Used in</span><span>Status</span></div>
+      <div class="mt-grid mt-random-grid head"><span></span><span>Video</span><span>Level</span><span>Where</span><span>Date</span><span class="num">Pictures</span><span class="num">Boxes</span><span>Used in</span><span>Status</span></div>
       <div id="random-rows"><div class="mt-empty">Reading the videos...</div></div>
     </div>
 
@@ -53,7 +42,7 @@
       <span class="mt-foot-words" id="random-picked"></span>
       <button class="mt-btn mt-btn-red mt-btn-big" type="button" id="random-save">Use in next build</button>
     </div>
-    <span class="mt-hint">Ticked videos go into the next version built on Model Training (step 3), when the Training mix there is Both or Other only. Confirm their boxes on the Annotate screen like any other pictures.</span>
+    <span class="mt-hint" id="film-hint">Ticked videos go into the next version built on Model Training (step 3), when the Training mix there is Both or Other only. Confirm their boxes on the Annotate screen like any other pictures.</span>
   </main>
 </div>
 <script src="app.js"></script>

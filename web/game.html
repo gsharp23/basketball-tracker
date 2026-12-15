@@ -132,6 +132,22 @@
 .model-row #model-note { font: 500 13px/1.4 var(--font); color: #a1a1a8; }
 .game-head { padding-bottom: 0; border-bottom: 0; }
 .model-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+/* A training video's head: the level switch in the line under its name. */
+.film-level { display: inline-flex; gap: 3px; padding: 3px; margin: 0 2px; border-radius: 8px; background: #0f0f11; border: 1px solid #2a2a2e; vertical-align: middle; }
+.film-level button { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #a1a1a8; font: 600 12.5px var(--font); cursor: pointer; }
+.film-level button.on { background: #f4f4f5; color: #111; }
+/* The reminder before Colab (the opponent's jersey numbers) and the camera choice of the court set-up. */
+.jersey-reminder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--yellow-line); background: var(--yellow-bg); font-size: 14px; color: var(--header-text); }
+.jersey-reminder.ok { border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.08); }
+.jersey-reminder b { color: #ffffff; }
+.jersey-reminder .btn { margin-left: auto; }
+.camera-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.camera-pick .label { font: 600 12px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #a1a1a8; }
+.camera-pick .choices { display: inline-flex; gap: 4px; padding: 3px; border-radius: 9px; background: #0f0f11; border: 1px solid #2a2a2e; }
+.camera-pick .choices button { height: 34px; padding: 0 16px; border: 0; border-radius: 7px; background: transparent; color: #a1a1a8; font: 600 14px var(--font); cursor: pointer; }
+.camera-pick .choices button.on { background: var(--red); color: #ffffff; }
+.camera-pick.todo .choices { border-color: var(--yellow-line); }
+.camera-pick .words { flex: 1 1 320px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
 </style>
 </head>
 <body class="area-analysis">
@@ -166,6 +182,13 @@
         <button class="btn btn-dark btn-sm" type="submit">Save</button>
         <button class="btn btn-light btn-sm" id="opponent-cancel" type="button">Cancel</button>
       </form>
+      <!-- A training video (Training Film): its name, in place of the teams and the score. -->
+      <form class="score-form" id="film-form" hidden>
+        <label for="film-name" class="small muted">Name</label>
+        <input id="film-name" class="input" type="text" maxlength="80" placeholder="What to call this training video" style="width: 340px">
+        <button class="btn btn-dark btn-sm" type="submit">Save</button>
+        <button class="btn btn-light btn-sm" id="film-cancel" type="button">Cancel</button>
+      </form>
     </div>
     <!-- The six tabs of a game (app.js fillGameTabs): Game stats, Pipeline (this page), Shot review, Tags, AI review, Final review. -->
     <nav class="game-tabs head-side" id="game-tabs" aria-label="The six tabs of this game"></nav>
@@ -176,6 +199,10 @@
     <ol class="pipe-strip" id="game-strip"></ol>
     <div class="card-note" id="pipeline-where">Reading the steps...</div>
   </section>
+
+  <!-- The reminder before Colab: the opponent's jersey numbers (typed on Game stats, saved to the team). Colab reads
+       numbers against them, so they go in before the game is sent. Drawn by game_pipeline.js while step 3 is not done. -->
+  <div class="jersey-reminder" id="jersey-reminder" hidden></div>
 
   <!-- This game's own player-finding model (src/game_model.py): chosen before it goes to Colab, locked once
        detection starts. The usual model (player_detector.pt on Drive) is never replaced by the choice. -->
@@ -269,6 +296,13 @@
     </div>
     <div class="stack" id="court-body" hidden>
       <div class="note">The camera moves, so the tool needs to know where the court is. Each step opens a page in a new tab; press "Save and close" there when you are done.</div>
+      <!-- First: which camera filmed this game. XbotGo and Veo show the court's lines a little differently, so the
+           choice comes before the lines are marked (PUT /api/game/<stem>/camera). -->
+      <div class="camera-pick" id="camera-pick">
+        <span class="label">Camera</span>
+        <span class="choices" id="camera-choices" role="group" aria-label="The camera this game was filmed with"></span>
+        <span class="words" id="camera-words"></span>
+      </div>
       <div class="callout" id="court-provisional" hidden>This game's landmarks are stand-in clicks, not yours: every position is provisional until you do step 2 yourself.</div>
       <div id="court-steps"></div>
       <div class="row">

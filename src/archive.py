@@ -21,6 +21,18 @@ The Game Library lists an archived game under "On Drive" (dash_common.list_games
 offers Bring back, which copies everything back from Drive (the Drive copy stays, as a backup) and removes the marker.
 Both copies run in a thread; status(stem) says how far. Nothing is deleted from the laptop until every file has
 been copied to Drive and its size checked, and a copy that fails leaves the laptop as it was.
+
+Clean up (a training video, training_film.py) is the same copy with its own rule: everything is kept for good in
+the Model Training Games folder on Drive, and only the working copy of the video leaves this computer.
+
+    <Drive folder>/Model Training Games/<stem>.mp4          the video (the coach's original; copied there if missing)
+    <Drive folder>/Model Training Games/<stem>/data/...     all of data/<stem>, the JSON files too
+    <Drive folder>/Model Training Games/<stem>/outputs/...  outputs/<stem>
+    <Drive folder>/Model Training Games/<stem>/crops/...    crops/<stem>
+
+It waits until every stage's results are back, never replaces a different video of the same name on Drive, and
+deletes nothing but the video in the videos folder: the results, the stats, the marks and the labels all stay on
+this computer as well, so no number and no training label changes. The marker says "film": true.
 """
 import os
 import shutil
@@ -39,6 +51,7 @@ from library import Problem
 CHUNK = 8 * 1024 * 1024
 KINDS = ("video", "outputs", "crops", "data")          # what moves; keep=("video",) leaves the video file where it is
 NO_SEASON = "no season"
+FILM_KEEP = ("outputs", "crops", "data")               # Clean up of a training video: everything but the video stays here
 
 _jobs = {}                  # stem -> the copy going on (or the last one): see job_view
 _lock = threading.Lock()
@@ -104,10 +117,25 @@ def archive_plan(stem):
     if not video:
         raise Problem(f"There is no game called {stem} in the videos folder.")
     not_running(stem)
-    label = season_label(stem)
-    games_dir, videos_dir = drive_layout.archive_dirs(top, label, stem)
-    copies = []
+    import training_film            # here, not at the top: training_film uses this file's copy_file
+    film = training_film.is_film(stem, video)
     source = config.video_path(video)
+    if film:
+        label = training_film.FILM_FOLDER
+        games_dir, videos_dir = training_film.clean_up_dirs(stem, video)
+        stages = dash_common.stage_statuses(video)
+        waiting = [stage for stage, state in stages.items() if state != "done"]
+        if waiting:
+            raise Problem(f"Clean up waits until every result of {stem} is back from Colab (still to do: "
+                          f"{', '.join(waiting)}). Nothing was changed.")
+        on_drive = videos_dir / source.name
+        if source.is_file() and on_drive.is_file() and not same_file(source, on_drive):
+            raise Problem(f"A different video called {source.name} is in {label} on Google Drive (not the same size as "
+                          "the one on this computer). Nothing was changed: rename one of them first.")
+    else:
+        label = season_label(stem)
+        games_dir, videos_dir = drive_layout.archive_dirs(top, label, stem)
+    copies = []
     if source.is_file():
         copies.append((source, videos_dir / source.name, "video"))
     copies += folder_copies(config.OUTPUTS_DIR / stem, games_dir / "outputs", "outputs")
@@ -117,8 +145,10 @@ def archive_plan(stem):
         for child in sorted(data.iterdir()):
             if child.is_dir():
                 copies += folder_copies(child, games_dir / "data" / child.name, "data")
+            elif film and child.is_file() and child.name != config.ARCHIVE_FILE and not child.name.endswith(".part"):
+                copies.append((child, games_dir / "data" / child.name, "data"))     # a training video: the JSON files too
     return {"copies": copies, "bytes": sum(size_of(source) for source, _, _ in copies), "video": video,
-            "season": label, "games_dir": games_dir, "videos_dir": videos_dir}
+            "season": label, "games_dir": games_dir, "videos_dir": videos_dir, "film": film}
 
 
 def back_plan(stem):
@@ -259,8 +289,13 @@ def run_job(job, found, keep):
             marker = make_marker(stem, found)
             config.save_json(marker_file(stem), marker, indent=2)
             job["removed"] = remove_sources(found["copies"], keep)
-            job["message"] = (f"{stem} is on Google Drive: {drive_link.fmt_bytes(job['total'])} in {job['files']} file(s). "
-                              "Its stats still count here. Bring back puts the files back on this laptop.")
+            if found.get("film"):
+                job["message"] = (f"{stem} is cleaned up: the video and {job['files'] - 1} result file(s) are kept in "
+                                  f"{found['season']} on Google Drive, and the working copy of the video is off this "
+                                  "computer. Its results, marks and labels are still here. Bring back copies the video again.")
+            else:
+                job["message"] = (f"{stem} is on Google Drive: {drive_link.fmt_bytes(job['total'])} in {job['files']} file(s). "
+                                  "Its stats still count here. Bring back puts the files back on this laptop.")
         else:
             try:
                 marker_file(stem).unlink()
@@ -285,7 +320,9 @@ def make_marker(stem, found):
             "seconds": dash_common.video_seconds(config.video_path(video)),
             "finished": all(state == "done" for state in stages.values()), "stages": stages,
             "court_marked": not court_mapper.setup_missing(video),
-            "bytes": found["bytes"], "files": len(found["copies"])}
+            "bytes": found["bytes"], "files": len(found["copies"]),
+            # A training video (Clean up): only the working copy of the video left this computer.
+            **({"film": True, "kept_here": list(FILM_KEEP)} if found.get("film") else {})}
 
 
 # ---------------------------------------------------------------- the two actions and their status
@@ -295,7 +332,10 @@ def archive_game(stem, keep=(), background=True):
     bad = [kind for kind in keep if kind not in KINDS]
     if bad:
         raise Problem(f"Unknown kind to keep: {', '.join(bad)}.")
-    start(stem, "archive", archive_plan(stem), keep, background)
+    found = archive_plan(stem)
+    if found.get("film"):
+        keep = FILM_KEEP            # Clean up: the results stay on this computer, only the video's working copy goes
+    start(stem, "archive", found, keep, background)
     return status(stem)
 
 

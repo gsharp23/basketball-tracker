@@ -158,6 +158,13 @@ COLAB_TILED_BALL = True
 # full-frame pass already had a ball box in 65% and 76% of the frames of the first two tiled games), but a second
 # ball candidate the tiles would have added on those frames is then not there.
 COLAB_TILE_SKIP_CONF = None
+# The highest jersey number in the coach's league. A number read above it is never given to a player: it is set
+# aside in jerseys.json ("out_of_range") and the pages highlight it for review. HOOPS_MAX_JERSEY overrides it.
+# web/app.js has the same number (MAX_JERSEY) for the pages; tests/test_jersey_range.py keeps the two the same.
+try:
+    MAX_JERSEY_NUMBER = int(os.environ.get("HOOPS_MAX_JERSEY", "").strip() or 50)
+except ValueError:
+    MAX_JERSEY_NUMBER = 50
 # The graphics cards Colab offers, best first for a game: how many frames the detector looks at in one go on each.
 # Colab decides which card a session gets (Runtime > Change runtime type); the code cannot choose, it finds out which
 # one it was given (gpu_tier) and sets itself up for it. A card not in the list is set up by its memory (GPU_BATCH).
@@ -216,6 +223,11 @@ def detector_path():
     return PLAYER_MODEL
 
 
+# data/<video>/camera.json {"camera": "xbotgo" | "veo"}: the camera this game was filmed with, picked in the court
+# set-up before the lines are marked (each shows the court's lines a little differently). Kept with the game and
+# sent to Colab with the court files. It changes the marking guidance; no stage changes its results by it.
+CAMERA_FILE = "camera.json"
+CAMERAS = {"xbotgo": "XbotGo", "veo": "Veo"}
 GAME_DETECTOR_FILE = "detector.json"   # data/<video>/detector.json {"model": "detector_v8.pt"}: this game's own model
 
 
