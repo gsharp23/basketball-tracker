@@ -154,7 +154,7 @@ def points_words(side):
 def mine_words(shot, ours):
     """The coach's side: (in the table, big word, small line)."""
     if shot is None:
-        return "Not tagged", "Not tagged", None
+        return "Not marked", "Not marked", None
     side = mine_of(shot)
     big = " ".join(part for part in (made_word(side["made"]), points_words(side)) if part)
     who = who_words(side, ours)

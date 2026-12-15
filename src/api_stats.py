@@ -108,6 +108,8 @@ def games(season: str = None):
             count = len(marked)         # its shots count here too, and the season's shot chart and heat map draw them
         film = training_film.light(stem, dash_common.clip_name(path), plan)
         title = film["name"] if film else f"vs {info['opponent']}" if info.get("opponent") else stem
+        if film and film.get("date") and info.get("date_is_guess"):
+            info = dict(info, date=film["date"])       # a training video's day is in its name
         found.append({"stem": stem, "opponent": info.get("opponent") or "", "date": info.get("date") or "", "shots": count,
                       "season_id": season_id, "test_clip": bool(info.get("test_clip")),
                       # a training video is not one of the season's games: the picker lists it only when it is open
@@ -169,6 +171,14 @@ def film_of(stem, video=None):
     return {"name": row["name"], "level": row["level"], "date": row["date"]} if row else None
 
 
+def film_info(stem, film):
+    """A training video's game info: the day in its name stands in until a date is typed (not the file's own day)."""
+    info = library.game_info(stem)
+    if film.get("date") and (info.get("date_is_guess") or not info.get("date")):
+        info = dict(info, date=film["date"], date_is_guess=False)
+    return info
+
+
 def film_numbers(stem, who):
     """The jersey numbers the model read on each team of a training video, as box score names with no name:
     {"us": {number: ""}, "them": {number: ""}}. Nothing before Colab has read the jerseys."""
@@ -180,8 +190,7 @@ def film_numbers(stem, who):
 def film_frame(stem, film, has_video):
     """Game stats of a training video with nothing to count yet (not on this computer, or not processed): the
     page's framework with the numbers the model has read so far, never another game's stats."""
-    info = library.game_info(stem)
-    info = dict(info, date=info.get("date") or film.get("date") or "", date_is_guess=False)
+    info = film_info(stem, film)
     numbers = film_numbers(stem, library.sides(stem))
     box = {"us": shot_chart.box_score([], numbers["us"]), "them": shot_chart.box_score([], numbers["them"])}
     for side in box.values():
@@ -336,8 +345,7 @@ def game(stem: str):
 
 def film_game(stem, video, film):
     """Game stats of a training video on this computer: its own marks or tagged shots, two teams, numbers only."""
-    info = library.game_info(stem)
-    info = dict(info, date=info.get("date") or film.get("date") or "")
+    info = film_info(stem, film)
     numbers = film_numbers(stem, library.sides(stem))
     try:
         if footage.has_marks(stem):

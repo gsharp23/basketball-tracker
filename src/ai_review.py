@@ -510,11 +510,11 @@ def summary_words(open_flags, total, ran, facts=None):
         return (f"No disagreements: your {mine} and the model agree." if ran
                 else "The ball track has not run on this game, so only jersey numbers and 2 vs 3 were checked. Nothing to fix.") + tail
     if not open_flags:
-        return f"All {total} flags resolved. The stats are final." + tail
+        return ("The one flag is resolved." if total == 1 else f"All {total} flags resolved.") + " The stats are final." + tail
     counts = {}
     for flag in open_flags:
         counts[flag["kind_words"]] = counts.get(flag["kind_words"], 0) + 1
-    parts = ", ".join(f"{n} {words.lower()}" for words, n in counts.items())
+    parts = ", ".join(f"{n} {words[:1].lower() + words[1:]}" for words, n in counts.items())
     return f"{len(open_flags)} of {total} flags open: {parts}. The stats stay a draft until each one is resolved." + tail
 
 
