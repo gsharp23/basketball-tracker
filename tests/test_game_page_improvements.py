@@ -174,7 +174,7 @@ import tag_learning     # noqa: E402
 
 def test_game_footage_is_the_tab_after_pipeline_with_the_keys_guy_asked_for():
     app, js = read("app.js"), read("footage.js")
-    assert app.index("['pipeline', 'Pipeline', 'game.html']") < app.index("['footage', 'Game footage', 'footage.html']") < app.index("['review',")
+    assert app.index("['pipeline', 'Pipeline', 'game.html']") < app.index("['footage', 'Game footage', 'footage.html']") < app.index("['ai',")
     for key in ("key === '2' || key === '3'", "upper === 'F'", "upper === 'M' || upper === 'X'", "key === 'Tab'", "upper === 'Z'",
                 "S: 'steal', T: 'turnover', A: 'assist', R: 'rebound'", "key === 'Enter'"):
         assert key in js, key

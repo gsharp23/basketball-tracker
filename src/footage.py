@@ -4,7 +4,9 @@ Every mark is kept in data/<stem>/footage_marks.json:
 
     {"marks": [MARK, ...], "next_id": n, "updated": "2026-12-07 18:30:00"}
 
-    MARK  {"id", "kind", "time_s", "period", "team", "number", "made", "worth", "spot", "at"}
+    MARK  {"id", "kind", "time_s", "period", "team", "number", "made", "worth", "spot", "at"} and, on a mark that
+          came from the AI, "ai": the AI's own key for it ("shot:3", "steal:7"), set when the coach said "the AI is
+          right" on AI Review or Final Review (so the mark and the AI's call stay paired)
           kind    "shot", "steal", "turnover", "assist" or "rebound"
           time_s  seconds into the game video
           period  "1" to "4", "OT", "OT2", "OT3"
@@ -17,14 +19,23 @@ Every mark is kept in data/<stem>/footage_marks.json:
           at      when the mark was made
 
 What the marks are for:
-    Game Stats   once a game has marks they are its box score, quarters and play-by-play (api_stats.py): the coach's
-                 own full markup wins over the shots tagged one by one on Tags.
-    Training     every mark is a label: what happened, when, who. tag_learning.py reads them from every game.
+    Game Stats   once a game has marks they are its box score, quarters and play-by-play (api_stats.py), and they
+                 count in the season totals (library.shots_of).
+    AI Review    the marks are lined up with the AI's shots and plays; where the two disagree the coach settles it
+                 (ai_review.py), and "the AI is right" changes or adds a mark here. Final Review locks them.
+    Training     every mark is a label: what happened, when, who. tag_learning.py reads them from every game, and
+                 the made / missed training (shot_outcome.py) reads the shots among them.
+
+The marks are the one place the coach's calls of a game are kept. A game from before Game Footage has its shots in
+shots.json instead (tagged one by one on the Shot Review and Tags tabs, which are gone): source_of() says which.
 
     load(stem)                 {"marks": [...], "next_id", "updated"} (empty when the game has none)
     save(stem, marks)          check every mark and keep them, sorted by time; returns load(stem)
     rows(stem, court, names)   the marks' shots as Game Stats rows (api_stats.rows_of's shape)
     counts(marks)              {("us" | "them", number): {"reb", "ast", "stl", "to"}}
+    source_of(stem)            "footage" (the marks; also a game with nothing yet) or "tags" (shots.json, from before)
+    as_shots(stem, ours, theirs)   the shots among the marks in shots.json's shape, for the code that adds up seasons
+    add_mark(stem, mark) / edit_mark(stem, id, changes) / remove_mark(stem, id)   one mark at a time (AI Review)
 """
 import datetime
 
@@ -38,6 +49,18 @@ PERIODS = ("1", "2", "3", "4", "OT", "OT2", "OT3")
 TEAMS = ("us", "them")
 COUNT_KEYS = {"rebound": "reb", "assist": "ast", "steal": "stl", "turnover": "to"}
 MAX_MARKS = 2000
+# A mark is made when the coach presses the key, which is a moment after the ball left the hand; the AI's shot is
+# timed when the ball starts toward the hoop. So a mark is the same shot as an AI shot when it is at most this long
+# before it, or this long after it (seconds).
+MARK_EARLY_S = 2.0
+MARK_LATE_S = 4.0
+EVENT_SECONDS = 4.0          # a marked steal, turnover or assist this close to the AI's is the same play
+
+
+def same_shot(mark_time, ai_time):
+    """True when a mark at mark_time and an AI shot at ai_time are the same shot (see MARK_EARLY_S)."""
+    gap = float(mark_time or 0) - float(ai_time or 0)
+    return -MARK_EARLY_S <= gap <= MARK_LATE_S
 
 
 class Problem(Exception):
@@ -115,9 +138,12 @@ def check_mark(mark, next_id):
     mark_id = mark.get("id")
     if not isinstance(mark_id, int) or mark_id <= 0:
         mark_id, next_id = next_id, next_id + 1
-    return ({"id": mark_id, "kind": kind, "time_s": time_s, "period": period, "team": team,
-             "number": check_number(mark.get("number")), "made": made, "worth": worth, "spot": spot,
-             "at": str(mark.get("at") or now_text())}, max(next_id, mark_id + 1))
+    row = {"id": mark_id, "kind": kind, "time_s": time_s, "period": period, "team": team,
+           "number": check_number(mark.get("number")), "made": made, "worth": worth, "spot": spot,
+           "at": str(mark.get("at") or now_text())}
+    if isinstance(mark.get("ai"), str) and mark["ai"]:
+        row["ai"] = mark["ai"][:40]           # the AI's call this mark came from (kept through every save)
+    return row, max(next_id, mark_id + 1)
 
 
 def save(stem, marks):
@@ -141,6 +167,124 @@ def save(stem, marks):
 
 def has_marks(stem):
     return bool(load(stem)["marks"])
+
+
+def tagged_shots(stem):
+    """The shots of shots.json (a game from before Game Footage: tagged one by one), [] when there are none."""
+    try:
+        saved = config.load_json(config.DATA_DIR / stem / "shots.json")
+    except (OSError, ValueError, SystemExit):
+        return []
+    found = saved.get("shots") if isinstance(saved, dict) else None
+    return [shot for shot in found or [] if isinstance(shot, dict)]
+
+
+def source_of(stem):
+    """Where the coach's calls of this game are kept: "footage" (the Game Footage marks: every game marked there,
+    and every game with nothing yet) or "tags" (a game from before, with tagged shots in shots.json and no marks)."""
+    if has_marks(stem):
+        return "footage"
+    return "tags" if tagged_shots(stem) else "footage"
+
+
+def shot_marks(stem):
+    return [mark for mark in load(stem)["marks"] if mark["kind"] == "shot"]
+
+
+def as_shots(stem, ours="us", theirs="them"):
+    """The shots among the marks in shots.json's shape (library.shots_of): "team" is the label given for our team
+    or theirs, "kind" is "field goal" or "free throw". The court position is not known in full-court feet (the
+    spot is a click on one half court), so "x_ft" and "y_ft" are None: library.marks_of places them from the spot."""
+    return [{"id": mark["id"], "team": ours if mark["team"] == "us" else theirs, "number": mark["number"] or None,
+             "made": bool(mark["made"]), "worth": 1 if mark["worth"] == 1 else mark["worth"],
+             "kind": "free throw" if mark["worth"] == 1 else "field goal", "period": mark["period"],
+             "time_s": mark["time_s"], "frame": None, "x_ft": None, "y_ft": None, "source": "footage",
+             "spot": mark.get("spot")} for mark in shot_marks(stem)]
+
+
+def marks_from_tags(stem, ours, court):
+    """The shots tagged one by one before Game Footage (shots.json), as marks: Game Footage opens an old game
+    with them, and the first change there keeps them as its marks, so nothing tagged before is lost when the
+    Shot Review and Tags tabs are gone. ours: the colour group that is our team (library.sides)."""
+    found, used = [], set()
+    for shot in sorted(tagged_shots(stem), key=lambda each: each.get("time_s") or 0):
+        try:
+            time_s = max(0.0, round(float(shot.get("time_s") or 0), 2))
+        except (TypeError, ValueError):
+            continue
+        free = shot.get("kind") == "free throw"
+        spot = None
+        if not free and shot.get("x_ft") is not None and court is not None:
+            try:
+                view = shots.judge(shot, court)
+            except (KeyError, TypeError, ValueError):
+                view = None
+            if view:
+                spot = {"across": round(min(max(view["across"], 0), 60), 1),
+                        "from_baseline": round(min(max(view["from_baseline"], 0), 50), 1)}
+        mark_id = shot.get("id") if isinstance(shot.get("id"), int) and shot["id"] > 0 and shot["id"] not in used else None
+        if mark_id is None:
+            mark_id = max(used | {0}) + 1
+        used.add(mark_id)
+        period = str(shot.get("period") or "1")
+        try:
+            number = check_number(shot.get("number"))
+        except Problem:
+            number = ""
+        found.append({"id": mark_id, "kind": "shot", "time_s": time_s, "period": period if period in PERIODS else "1",
+                      "team": "us" if shot.get("team") == ours else "them", "number": number,
+                      "made": bool(shot.get("made")), "worth": 1 if free else 3 if shot.get("worth") == 3 else 2,
+                      "spot": spot, "at": now_text()})
+    return found
+
+
+def find_mark(stem, mark_id):
+    return next((mark for mark in load(stem)["marks"] if mark["id"] == mark_id), None)
+
+
+def add_mark(stem, mark):
+    """Add one mark (checked like any other) and return it as saved."""
+    marks = load(stem)["marks"]
+    wanted = dict(mark)
+    wanted.pop("id", None)
+    before = {row["id"] for row in marks}
+    saved = save(stem, marks + [wanted])["marks"]
+    return next(row for row in saved if row["id"] not in before)
+
+
+def edit_mark(stem, mark_id, changes):
+    """Change one mark (any of "made", "worth", "number", "team", "period", "spot") and return it as saved."""
+    marks = load(stem)["marks"]
+    mark = next((row for row in marks if row["id"] == mark_id), None)
+    if mark is None:
+        raise Problem("That mark is not there any more.")
+    mark.update({key: value for key, value in changes.items() if key in ("made", "worth", "number", "team", "period", "spot")})
+    save(stem, marks)
+    return find_mark(stem, mark_id)
+
+
+def remove_mark(stem, mark_id):
+    marks = load(stem)["marks"]
+    kept = [row for row in marks if row["id"] != mark_id]
+    if len(kept) == len(marks):
+        raise Problem("That mark is not there any more.")
+    save(stem, kept)
+
+
+def period_at(marks, time_s):
+    """The quarter a moment is in, as the marks say it: the quarter of the last mark at or before it ("1" before
+    the first mark)."""
+    earlier = [mark for mark in marks if mark["time_s"] <= time_s]
+    return max(earlier, key=lambda mark: mark["time_s"])["period"] if earlier else (marks[0]["period"] if marks else "1")
+
+
+def spot_worth(mark, court):
+    """What a shot's clicked spot says it is worth, 2 or 3, or None when no spot was clicked or the spot is too
+    near the line to say (a click on the small court picture is not that exact)."""
+    view = view_of(mark.get("spot"), court)
+    if not view or abs(view["outside_three_ft"]) <= shots.NEAR_LINE_FT:
+        return None
+    return 3 if view["outside_three_ft"] > 0 else 2
 
 
 def half_of(period):

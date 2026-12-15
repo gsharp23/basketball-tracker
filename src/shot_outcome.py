@@ -245,13 +245,45 @@ def apply_net_model(video, proposals, hoops_at, reader=None, crops_of=crops_afte
 
 # ---------------------------------------------------------------- how often the coach agreed
 
+def marked_made(stem):
+    """[(time_s, made)] of the field goals the coach marked on Game Footage (footage.py), or None for a game that
+    was not marked there (a game from before, whose shots were tagged one by one: shots.json)."""
+    import footage
+    if not footage.has_marks(stem):
+        return None
+    return [(mark["time_s"], bool(mark["made"])) for mark in footage.shot_marks(stem) if mark["worth"] != 1]
+
+
+def settled_by_marks(stem, proposals, fps, marked):
+    """[(proposal, made)]: each proposal a marked shot covers (footage.same_shot: the key press comes a moment after
+    the ball leaves the hand), and what the coach marked (made or missed). A mark settles one proposal, the nearest."""
+    import footage
+    settled, used = [], set()
+    for time_s, made in sorted(marked):
+        near = [p for p in proposals if p["id"] not in used and footage.same_shot(time_s, p["frame"] / fps)]
+        if near:
+            best = min(near, key=lambda p: abs(p["frame"] / fps - time_s))
+            used.add(best["id"])
+            settled.append((best, made))
+    return settled
+
+
 def agreement_of(stem):
-    """{"reviewed", "agree"} for one game: accepted shot suggestions with a call (review.json "model_said" against
-    the shot as saved), and the coach's own tags that cover a proposal with a call (the proposal's call against
-    the tag)."""
+    """{"reviewed", "agree"} for one game. A game marked on Game Footage: every proposal with a call that a marked
+    shot covers, the proposal's call against the mark. A game from before: accepted shot suggestions with a call
+    (review.json "model_said" against the shot as saved), and the coach's own tags that cover a proposal with a
+    call (the proposal's call against the tag)."""
     import review
     import suggestions
     reviewed = agree = 0
+    marked = marked_made(stem)
+    if marked is not None:
+        found = suggestions.read(config.DATA_DIR / stem / "shot_proposals.json", {})
+        called = [p for p in found.get("proposals") or [] if p.get("made") is not None]
+        for proposal, made in settled_by_marks(stem, called, found.get("fps") or 30, marked):
+            reviewed += 1
+            agree += bool(proposal["made"]) == made
+        return {"reviewed": reviewed, "agree": agree}
     shots = suggestions.read(config.DATA_DIR / stem / "shots.json", {}).get("shots") or []
     made_now = {shot.get("id"): shot.get("made") for shot in shots}
     for key, entry in (review.load(stem).get("suggestions") or {}).items():
@@ -290,10 +322,16 @@ MIN_OWN_SHOTS = 200
 
 
 def reviewed_shots(stem):
-    """[(proposal, made)] of one game: proposals whose made/miss the coach settled (accepted, or tagged by hand)."""
+    """[(proposal, made)] of one game: proposals whose made/miss the coach settled. A game marked on Game Footage:
+    the proposals a marked shot covers, with the mark's made or missed. A game from before: the proposals accepted
+    on Shot Review, or tagged by hand."""
     import review
     import suggestions
     found = suggestions.read(config.DATA_DIR / stem / "shot_proposals.json", {}).get("proposals") or []
+    marked = marked_made(stem)
+    if marked is not None:
+        fps = suggestions.read(config.DATA_DIR / stem / "shot_proposals.json", {}).get("fps") or 30
+        return settled_by_marks(stem, found, fps, marked)
     by_key = {suggestions.key_of("shot", p["id"]): p for p in found}
     shots = suggestions.read(config.DATA_DIR / stem / "shots.json", {}).get("shots") or []
     made_now = {shot.get("id"): shot.get("made") for shot in shots}

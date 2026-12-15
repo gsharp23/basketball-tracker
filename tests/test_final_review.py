@@ -72,7 +72,7 @@ def test_the_page_has_the_designs_parts_and_unlocking_asks_first():
     assert "fillGameTabs(" in JS and "'final'" in JS
     assert "confirm('Unlock the final stats?" in JS
     assert "'/moments/' + enc(moment.key), { use: use" in JS
-    for words in ("Use mine", "Use AI", "Fix in Tags"):
+    for words in ("Use mine", "Use AI", "Fix on Game Footage"):
         assert words in HTML + JS, words
     asked = set(re.findall(r"byId\('([^']+)'\)", JS))
     assert asked <= set(re.findall(r'\bid="([^"]+)"', HTML)), sorted(asked - set(re.findall(r'\bid="([^"]+)"', HTML)))

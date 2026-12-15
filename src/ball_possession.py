@@ -148,13 +148,18 @@ SAME_SHOT_SECONDS = 1.5         # a tagged shot this close to a proposal is the 
 def shots_known(folder, fps=30):
     """The shots the events are worked out around: [{"frame", "made"}], in frame order.
 
-    What the coach says comes first: every shot in shots.json (tagged by hand, or a suggestion accepted on Camera),
-    with the coach's made or missed. A proposal of the ball track counts only while the coach has not dealt with it:
+    What the coach says comes first: every shot marked on Game Footage (footage_marks.json), or for a game from
+    before every shot in shots.json (tagged by hand, or a suggestion accepted), with the coach's made or missed. A proposal of the ball track counts only while the coach has not dealt with it:
     not rejected (review.json), and no tagged shot within SAME_SHOT_SECONDS of it. So a rebound after a shot the
     ball track missed is not a turnover, and no assist is given for a "made" shot the coach rejected or called a miss.
     """
     tagged = [shot for shot in read(folder / "shots.json", {}).get("shots") or []
               if isinstance(shot, dict) and isinstance(shot.get("frame"), (int, float))]
+    marks = read(folder / "footage_marks.json", {}).get("marks") or []
+    if marks:
+        # Marked on Game Footage (footage.py): those marks are the coach's shots, each at its moment of the video.
+        tagged = [{"frame": int(round(float(mark["time_s"]) * fps)), "made": bool(mark.get("made"))} for mark in marks
+                  if isinstance(mark, dict) and mark.get("kind") == "shot" and isinstance(mark.get("time_s"), (int, float))]
     done = read(folder / "review.json", {}).get("suggestions") or {}
     shots = [{"frame": int(shot["frame"]), "made": bool(shot.get("made"))} for shot in tagged]
     for proposal in read(folder / "shot_proposals.json", {}).get("proposals") or []:

@@ -52,6 +52,7 @@ import re
 
 import config
 import dash_common
+import footage
 import main
 import possessions
 import roster_snap
@@ -1092,11 +1093,23 @@ def sides(stem):
         if ours is None and labels:
             ours = labels[0]
     theirs = next((label for label in labels if label != ours), None) if ours else None
+    if ours is None and footage.has_marks(stem):
+        # Marked on Game Footage before Colab found the two colour groups: the marks say "us" and "them" themselves.
+        ours, theirs = "us", "them"
+    elif ours is not None and theirs is None and footage.has_marks(stem):
+        theirs = "them"
     return {"labels": labels, "colours": team_colours(stem), "our_team": ours, "their_team": theirs, "guessed": guessed}
 
 
 def shots_of(stem):
-    """The tagged shots of a game, as shots.json lists them ([] when nothing is tagged)."""
+    """The coach's shots of a game, in shots.json's shape ([] when there are none).
+
+    A game marked on Game Footage (footage.py) gives its marked shots, each on our colour group or theirs as
+    sides() names them, so the season totals, the players' lines and the game rows count them. A game from before
+    Game Footage gives the shots tagged one by one (shots.json)."""
+    if footage.has_marks(stem):
+        who = sides(stem)
+        return footage.as_shots(stem, who["our_team"] or "us", who["their_team"] or "them")
     saved = read_file(config.DATA_DIR / stem / "shots.json", {})
     return [shot for shot in saved.get("shots", []) if isinstance(shot, dict)] if isinstance(saved, dict) else []
 
@@ -1137,7 +1150,17 @@ def court_of(stem):
 
 
 def marks_of(stem, label):
-    """One team's tagged shots folded onto one half court (possessions.shot_marks), [] when it cannot be done."""
+    """One team's shots folded onto one half court (possessions.shot_marks), [] when it cannot be done. A game
+    marked on Game Footage gives its marked shots, placed where the coach clicked on the court picture."""
+    if label and footage.has_marks(stem):
+        who = sides(stem)
+        team = "us" if label == who["our_team"] else "them"
+        court = shots.court_size(f"clips/{stem}")
+        return [{"id": row["id"], "time_s": row["time_s"], "key": row["number"] or "?", "number": row["number"] or None,
+                 "made": row["made"], "worth": row["worth"], "kind": row["kind"], "across": row["across"],
+                 "from_baseline": row["from_baseline"],
+                 "area": row["zone"] or "Position unknown", "game": stem}
+                for row in footage.rows(stem, court, {}) if row["team"] == team]
     video = video_of(stem)
     if not video or not label:
         return []

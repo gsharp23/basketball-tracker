@@ -1,24 +1,26 @@
-"""Final Review, the sixth tab of a game: the coach's tags matched against the AI's shots, one moment at a time.
+"""Final Review, the last tab of a game: the coach's calls matched against the AI's shots, one moment at a time.
 
-A MOMENT is one shot as either side saw it: a shot the coach tagged (shots.json, shots.py) and the ball track's shot
-proposal near it (shot_proposals.json), paired exactly as AI Review pairs them (ai_review.match: the proposal a model
-shot came from, else the nearest within SAME_SHOT_SECONDS). A tag with no proposal near it, or a proposal with no tag
-near it, is a moment with one side missing.
+A MOMENT is one shot as either side saw it: a shot of the coach's and the ball track's shot proposal near it
+(shot_proposals.json), paired exactly as AI Review pairs them (ai_review.match). The coach's shots are the ones
+marked on Game Footage (footage.py); for a game from before Game Footage, the ones tagged one by one (shots.json).
+A proposal with no shot of the coach's near it is a moment with the coach's side missing.
 
 A moment MATCHES when both sides saw the shot and agree on made or missed, on the points (2 or 3; free throws are
 not compared, the AI cannot tell one) and on the shooter when both know who it was. Otherwise it DIFFERS, and the coach
 decides which to keep:
-    "mine"  the coach's tag stays as it is (nothing changes; a shot the coach did not tag stays out)
-    "ai"    the AI's call is used: a shot only the AI saw is added to the coach's tags through Shot Review's accept
-            (suggestions.act, which records it with shots.add_shot, so the stats follow); a tagged shot gets the
-            AI's made / points / shooter (shots.edit_shot). A shot only the coach tagged cannot be given to the AI
-            (that would delete the coach's tag): delete it in Tags to have it gone.
-A decision made earlier counts here too: a proposal rejected on Shot Review, or an AI Review flag resolved as
-"my tag is right", is the coach's "mine" already.
+    "mine"  the coach's call stays as it is (nothing changes; a shot the coach did not mark stays out)
+    "ai"    the AI's call is used: a shot only the AI saw is added to the coach's marks (ai_review.add_ai_shot), a
+            marked shot gets the AI's made / points / shooter (footage.edit_mark), so the stats follow. For a
+            game from before, the tagged shots are changed the same way (suggestions.act, shots.edit_shot).
+A shot the coach marked that the AI did not see is "mine_only": the coach watched the whole game, so there is
+nothing to decide and the mark stands. (For a game from before, with tags, it still asks, as it always did.)
+A decision made earlier counts here too: an AI Review flag settled as "mine is right" (or, for a game from before,
+a proposal rejected on Shot Review) is the coach's "mine" already.
 When the ball track has not run on the game there is nothing to match: the coach's shots are listed "not checked".
 
 Once every difference has a decision the coach LOCKS the final stats. A locked game counts in the season totals even
-while AI Review still has open flags (library.season_summary); unlocking takes it back to ready for review.
+while AI Review still has open flags (library.season_summary), and its step 5, Reviewed, is done (pipeline.py);
+unlocking takes it back to ready for review.
 
 Kept in data/<stem>/final_review.json:
     {"decisions": {moment key: {"use": "mine" | "ai", "at"}}, "locked": bool, "locked_at", "unlocked_at"}
@@ -37,6 +39,7 @@ import math
 
 import ai_review
 import config
+import footage
 import review
 import shots
 import suggestions
@@ -109,59 +112,23 @@ def compare(mine, ai):
     return found
 
 
-def ai_sides(stem, video, proposals):
-    """What the AI says about each of its shots: {proposal id: {"made", "hoop", "confidence", "team", "number", "worth"}}.
-
-    The shooter is the player nearest the ball when the shot started, and the points come from where the shooter stood, the
-    same way Shot Review's accept would record the shot (suggestions.accept_shot, shots.add_shot). Either is None
-    when it cannot be told (no positions, nobody near the ball).
-    """
-    try:
-        moments, teams, court = shots.load_moments(video), shots.load_teams(video), shots.court_size(video)
-    except Exception:                       # not processed far enough: only made / missed can be compared
-        moments = teams = court = None
-    ball = suggestions.read(config.DATA_DIR / stem / "ball.json", {}).get("frames") or []
-    by_frame = {}
-    for point in ball:
-        by_frame.setdefault(point["frame"], point)
-    sides = {}
-    for proposal in proposals:
-        side = {"made": proposal.get("made"), "hoop": proposal.get("hoop"), "confidence": proposal.get("confidence"),
-                "team": None, "number": None, "worth": None}
-        sides[proposal["id"]] = side
-        if moments is None:
-            continue
-        try:
-            index = shots.look_at(moments, proposal["time_s"])
-            near = [by_frame[frame] for frame in range(proposal["frame"] - 6, proposal["frame"] + 7) if frame in by_frame]
-            point = min(near, key=lambda p: abs(p["frame"] - proposal["frame"])) if near else None
-            player = nearest_player(moments, teams, index, (point["x"], point["y"]) if point else None)
-            if not player:
-                continue
-            side["team"], side["number"] = player["team"], player.get("number")
-            spot = shots.find_position(moments, teams, index, player["tag"], player["team"], player.get("number"))
-            view = shots.judge({"x_ft": spot[0], "y_ft": spot[1]}, court) if spot else None
-            side["worth"] = view["worth"] if view else None
-        except Exception:                   # one odd proposal does not stop the others
-            continue
-    return sides
+# What the AI says about each of its shots, and the player nearest the ball: worked out by AI Review (ai_review.py).
+ai_sides = ai_review.ai_sides
+nearest_player = ai_review.nearest_player
 
 
-def nearest_player(moments, teams, index, ball):
-    """suggestions.shooter_near with the game's teams read once (load_teams reads big files on every call):
-    the player with a team whose box is nearest the ball, as {"tag", "team", "number", "box"}, or None."""
-    if ball is None:
-        return None
-    players = []
-    for tag, *box in moments["boxes"][moments["frames"][index]]:
-        team, number = teams["tags"].get(tag, (None, None))
-        if team:
-            players.append({"tag": tag, "team": team, "number": number, "box": box})
+def named_sides(stem, sides):
+    """The AI's sides with its colour labels turned into "us" / "them", as Game Footage marks name the teams (a
+    colour nobody can place becomes None, so the shooter is then not compared)."""
+    names = ai_review.side_names(stem)
+    return {key: dict(side, team=names.get(side.get("team"))) for key, side in sides.items()}
 
-    def distance(player):
-        x1, y1, x2, y2 = player["box"]
-        return math.dist(ball, (min(max(ball[0], x1), x2), min(max(ball[1], y1), y2)))
-    return min(players, key=distance) if players else None
+
+def marked_shots(stem):
+    """The shots marked on Game Footage, in the shape the tagged shots have here."""
+    return [{"id": mark["id"], "time_s": mark["time_s"], "made": mark["made"], "worth": mark["worth"], "team": mark["team"],
+             "number": mark["number"] or None, "kind": "free throw" if mark["worth"] == 1 else "field goal",
+             "suggestion": mark.get("ai"), "spot": mark.get("spot")} for mark in footage.shot_marks(stem)]
 
 
 def mine_of(shot):
@@ -170,10 +137,12 @@ def mine_of(shot):
 
 
 def who_words(side, ours):
-    """"#3", with the team's colour for the other team ("#3 (black)"); "" when the number is not known."""
+    """"#3", with the team's colour for the other team ("#3 (black)", "#3 (Them)" for a Game Footage mark); "" when
+    the number is not known."""
     if not side or not side.get("number"):
         return ""
-    return f"#{side['number']}" + (f" ({side['team']})" if side.get("team") and ours and side["team"] != ours else "")
+    other = "Them" if side.get("team") == "them" else side.get("team")
+    return f"#{side['number']}" + (f" ({other})" if side.get("team") and ours and side["team"] != ours else "")
 
 
 def points_words(side):
@@ -217,28 +186,37 @@ def title_of(shot, side, court):
 # ---------------------------------------------------------------- the moments
 
 def earlier_mine(shot, proposal, rejected, resolved):
-    """Where the coach already said "my tag is right" for this moment: "Shot review", "AI review" or None."""
-    if proposal is not None and shot is None and f"shot:{proposal['id']}" in rejected:
-        return "Shot review"
+    """Where the coach already said "mine is right" for this moment: "AI review", "Shot review" (a game from before)
+    or None."""
     keys = []
     if proposal is not None:
         keys.append(f"missing_tag:p{proposal['id']}")
     if shot is not None:
-        keys += [f"{kind}:s{shot['id']}" for kind in ("missing_model", "made_miss", "shooter")]
+        keys += [f"{kind}:s{shot['id']}" for kind in ("missing_model", "made_miss", "shooter", "two_three")]
     if any((resolved.get(key) or {}).get("choice") == "mine" for key in keys):
         return "AI review"
+    if proposal is not None and shot is None and f"shot:{proposal['id']}" in rejected:
+        return "Shot review"
     return None
 
 
 def work_out(stem, video):
     """Every moment in game order, its status and decision, the counts, and whether the stats are locked."""
-    tagged = shots.load_shots(video).get("shots") or []
+    source = ai_review.source(stem, video)          # "footage": the Game Footage marks; "tags": a game from before
     proposals, ran = ai_review.proposals_of(stem)
-    paired, used = ai_review.match(tagged, proposals)
-    sides = ai_sides(stem, video, proposals) if proposals else {}
+    if source == "footage":
+        tagged = marked_shots(stem)
+        paired, used = ai_review.match(tagged, proposals, footage.same_shot)
+        sides = named_sides(stem, ai_sides(stem, video, proposals)) if proposals else {}
+        ours = "us"
+    else:
+        tagged = shots.load_shots(video).get("shots") or []
+        paired, used = ai_review.match(tagged, proposals)
+        sides = ai_sides(stem, video, proposals) if proposals else {}
+        ours = ai_review.our_team(stem)
     rejected = ai_review.rejected_keys(stem)
     resolved = ai_review.load(stem).get("resolved") or {}
-    ours = ai_review.our_team(stem)
+    mine_word = "marks" if source == "footage" else "tags"
     try:
         court = shots.court_size(video)
     except Exception:
@@ -246,7 +224,13 @@ def work_out(stem, video):
     data = load(stem)
     decisions = data["decisions"]
     pairs = [(shot, paired.get(shot["id"])) for shot in tagged]
-    pairs += [(None, proposal) for proposal in proposals if proposal["id"] not in used]
+    low = None
+    if source == "footage":
+        import tag_learning
+        low = tag_learning.min_confidence()          # as on AI Review: the AI's shots under the learned cut-off are left out
+    pairs += [(None, proposal) for proposal in proposals if proposal["id"] not in used
+              and not (low is not None and float(proposal.get("confidence") or 0) < low
+                       and f"missing_tag:p{proposal['id']}" not in resolved and f"p{proposal['id']}" not in decisions)]
     found = []
     for shot, proposal in pairs:
         side = sides.get(proposal["id"]) if proposal is not None else None
@@ -254,6 +238,10 @@ def work_out(stem, video):
         time_s = proposal["time_s"] if shot is None else (shot.get("time_s") or 0)
         differences = compare(mine_of(shot) if shot else None, side)
         status = "unchecked" if not ran else "differs" if differences else "match"
+        if source == "footage" and ran and shot is not None and side is None:
+            # The coach watched the whole game and marked this shot; the AI did not see it. Nothing to decide:
+            # the mark stands (and teaches the shot finder).
+            status, differences = "mine_only", []
         decision, decided_on = None, None
         own = decisions.get(key) if isinstance(decisions.get(key), dict) else None
         if status == "differs":
@@ -268,7 +256,7 @@ def work_out(stem, video):
                       "type": "Free throw" if shot and shot.get("kind") == "free throw" else "Shot",
                       "title": title_of(shot, side, court), "status": status, "differences": differences,
                       "mine": mine_table, "mine_big": mine_big,
-                      "mine_small": mine_small or f"Nothing in Tags at {ai_review.clock(time_s)}",
+                      "mine_small": mine_small or f"Nothing in your {mine_word} at {ai_review.clock(time_s)}",
                       "ai": ai_table, "ai_big": ai_big, "ai_small": ai_small,
                       "decision": decision, "decided_on": decided_on,
                       # the AI's call was used and the two agree now
@@ -281,6 +269,7 @@ def work_out(stem, video):
     differ = [moment for moment in found if moment["status"] == "differs"]
     decided = [moment for moment in differ if moment["decision"]]
     reply = {"moments": found, "count": len(found), "match": sum(1 for m in found if m["status"] == "match"),
+             "mine_only": sum(1 for m in found if m["status"] == "mine_only"), "source": source,
              "differ": len(differ), "decided": len(decided), "open": len(differ) - len(decided), "ran": ran,
              "locked": bool(data.get("locked")), "locked_at": data.get("locked_at"),
              "can_lock": not data.get("locked") and len(decided) == len(differ)}
@@ -292,12 +281,14 @@ def summary_words(reply):
     if reply["locked"]:
         return (f"The final stats are locked ({reply['locked_at'] or 'date not known'}). "
                 f"{plural(reply['count'], 'moment')} · {reply['match']} match · {reply['differ']} differ, every one decided.")
+    mine = "marks" if reply.get("source") == "footage" else "tags"
     if not reply["count"]:
-        return "No shots yet: nothing in your tags and nothing from the AI. Tag the game first."
+        return f"No shots yet: nothing in your {mine} and nothing from the AI. Mark the game on Game Footage first."
     if not reply["ran"]:
         return (f"{plural(reply['count'], 'moment')}. The AI has not looked at this game (the ball track has not run), "
-                "so there is nothing to match: lock the final stats once your tags are done.")
-    return (f"{plural(reply['count'], 'moment')} · {reply['match']} match · {reply['differ']} differ · "
+                f"so there is nothing to match: lock the final stats once your {mine} are done.")
+    missed = f" · {reply['mine_only']} the AI missed" if reply.get("mine_only") else ""
+    return (f"{plural(reply['count'], 'moment')} · {reply['match']} match{missed} · {reply['differ']} differ · "
             f"{reply['decided']} decided. The stats are final once every difference has a decision.")
 
 
@@ -316,7 +307,7 @@ def decide(stem, video, key, use):
         raise Problem("The final stats are locked. Unlock them first to change a decision.")
     moment = next((m for m in work_out(stem, video)["moments"] if m["key"] == key), None)
     if moment is None:
-        raise Problem("That moment is not there any more (the tags changed). The list is up to date now.")
+        raise Problem("That moment is not there any more (your marks changed). The list is up to date now.")
     if moment["status"] != "differs":
         raise Problem("You and the AI agree on this one: there is nothing to decide.")
     if use == "ai":
@@ -327,18 +318,48 @@ def decide(stem, video, key, use):
     return work_out(stem, video)
 
 
+def use_ai_on_marks(stem, video, moment, proposal):
+    """"Use AI" for a game marked on Game Footage: a shot only the AI saw becomes a mark; a marked shot gets the
+    AI's made / shooter / points."""
+    try:
+        if moment["shot_id"] is None:
+            ai_review.take_back(stem, moment["proposal"])        # turned down earlier: the coach has changed his mind
+            ai_review.add_ai_shot(stem, video, moment["proposal"])
+            return
+        side = named_sides(stem, ai_sides(stem, video, [proposal]))[proposal["id"]]
+        mark = footage.find_mark(stem, moment["shot_id"])
+        if mark is None:
+            raise Problem("That mark is not there any more. Reload the page.")
+        changes = {}
+        if isinstance(side["made"], bool) and side["made"] != mark["made"]:
+            changes["made"] = side["made"]
+        number = str(side["number"] or "")
+        if number.isdigit() and len(number) <= 2 and side["team"] and (side["team"], number) != (mark["team"], mark["number"]):
+            changes.update(team=side["team"], number=number)
+        if mark["worth"] != 1 and side["worth"] in (2, 3) and side["worth"] != mark["worth"]:
+            changes["worth"] = side["worth"]
+        if not changes:
+            raise Problem("The AI is not sure enough here to change your mark: fix it on Game Footage, or keep yours.")
+        footage.edit_mark(stem, moment["shot_id"], changes)
+    except (ai_review.Problem, footage.Problem) as problem:
+        raise Problem(str(problem))
+
+
 def use_ai(stem, video, moment):
-    """Make the coach's tags say what the AI says for one moment."""
+    """Make the coach's marks (or, for a game from before, tags) say what the AI says for one moment."""
     if not moment["can_use_ai"]:
-        raise Problem("The AI saw no shot here. To take your tag out, delete it in Tags.")
+        raise Problem("The AI saw no shot here. To take yours out, remove the mark on Game Footage.")
     proposals, _ = ai_review.proposals_of(stem)
     proposal = next((p for p in proposals if f"shot:{p['id']}" == moment["proposal"]), None)
     if proposal is None:
         raise Problem("The AI's shot is not there any more. Reload the page.")
+    if ai_review.source(stem, video) == "footage":
+        use_ai_on_marks(stem, video, moment, proposal)
+        return
     try:
         if moment["shot_id"] is None:
             if not isinstance(proposal.get("made"), bool):
-                raise Problem("The AI could not tell if this one went in: tag it in Tags instead.")
+                raise Problem("The AI could not tell if this one went in.")
             # A shot only the AI saw: recorded as Shot Review's Accept records it (shots.add_shot), so the stats follow.
             # One the coach rejected there earlier is taken back first: the coach has changed their mind.
             record = review.load(stem)
@@ -358,7 +379,7 @@ def use_ai(stem, video, moment):
         if shot.get("kind") != "free throw" and side["worth"] in (2, 3) and side["worth"] != shot.get("worth"):
             changes["worth"] = side["worth"]
         if not changes:
-            raise Problem("The AI is not sure enough here to change your tag: fix it in Tags, or keep yours.")
+            raise Problem("The AI is not sure enough here to change your tag: keep yours.")
         shots.edit_shot(video, moment["shot_id"], changes)
     except (shots.Problem, review.Problem) as problem:
         raise Problem(str(problem))

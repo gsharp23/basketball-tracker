@@ -27,7 +27,7 @@
 }
 .ft-card { background: #141417; border: 1px solid #232327; border-radius: 12px; }
 .ft-stage { position: relative; background: #000; border-radius: 12px 12px 0 0; overflow: hidden; }
-.ft-stage video { display: block; width: 100%; max-height: calc(100vh - 250px); min-height: 320px; background: #000; }
+.ft-stage video { display: block; width: 100%; max-height: calc(100vh - 372px); min-height: 280px; background: #000; }
 .ft-none { padding: 60px 24px; text-align: center; font: 500 15px var(--font); color: #a1a1a8; }
 .ft-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border-top: 1px solid #232327; }
 .ft-label { font: 600 11px/1 var(--font); letter-spacing: .1em; text-transform: uppercase; color: #8b8b92; }
@@ -35,8 +35,27 @@
 .ft-seg button { min-width: 38px; height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #a1a1a8; font: 600 13px var(--font); cursor: pointer; }
 .ft-seg button.on { background: #f4f4f5; color: #111; }
 .ft-seg button.on.us { background: var(--red); color: #fff; }
-.ft-score { margin-left: auto; font-family: var(--font-condensed); font-weight: 700; font-size: 26px; color: #f4f4f5; }
-.ft-score .us { color: var(--red); }
+/* The score, at the top of the screen over the video: Us on the left in red, Them on the right, the quarter between. */
+.ft-scorebar { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 10px 16px; border-bottom: 1px solid #232327; }
+.ft-scorebar .side { font: 600 12px/1 var(--font); letter-spacing: .12em; text-transform: uppercase; color: #8b8b92; }
+.ft-scorebar .side.us { color: var(--red); }
+.ft-scorebar .pts { min-width: 54px; text-align: center; font-family: var(--font-condensed); font-weight: 800; font-size: 40px; line-height: 1; color: #f4f4f5; font-variant-numeric: tabular-nums; }
+.ft-scorebar .pts.us { color: var(--red); }
+.ft-scorebar .dash { font-family: var(--font-condensed); font-weight: 700; font-size: 28px; color: #5f5f67; }
+.ft-scorebar .quarter { padding: 4px 10px; border-radius: 999px; border: 1px solid #2a2a2e; font: 700 13px var(--font); color: #e6e6e8; }
+.ft-stage { border-radius: 0; }
+/* The player's own buttons under the video: back and on (5, 10, 30 seconds), play or pause, one frame at a time,
+   slow motion, and undo for the last mark. Every one has a key (the Keys panel lists them). */
+.ft-transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; border-top: 1px solid #232327; }
+.ft-transport[hidden] { display: none; }
+.ft-group { display: inline-flex; align-items: center; gap: 4px; }
+.ft-tbtn { height: 34px; min-width: 44px; padding: 0 10px; border: 1px solid #2a2a2e; border-radius: 7px; background: #0f0f11; color: #e6e6e8; font: 600 13px var(--font); cursor: pointer; white-space: nowrap; }
+.ft-tbtn:hover { border-color: #5f5f67; color: #ffffff; }
+.ft-tbtn.play { min-width: 96px; background: #f4f4f5; border-color: #f4f4f5; color: #111; font-weight: 700; }
+.ft-tbtn.undo { margin-left: auto; }
+.ft-tbtn[disabled] { opacity: .45; cursor: default; }
+.ft-time { font: 600 13px var(--font); color: #a1a1a8; font-variant-numeric: tabular-nums; min-width: 96px; }
+.ft-row.lit { background: #2a1214; }
 .ft-prompt { padding: 14px 16px; border-top: 1px solid #232327; font: 600 15px var(--font); color: #f4f4f5; min-height: 22px; }
 .ft-prompt.waiting { background: #2a1214; }
 .ft-prompt kbd, .ft-keys kbd { display: inline-block; min-width: 20px; padding: 1px 6px; margin: 0 2px; border: 1px solid #3a3a40; border-bottom-width: 2px; border-radius: 5px; background: #1b1b1f; font: 700 12px var(--font); color: #f4f4f5; text-align: center; }
@@ -133,15 +152,48 @@
           <div class="ft-key-title">The video</div>
           <div class="ft-key-row" data-keys="Space"><span class="keys"><kbd>Space</kbd></span>Play or pause</div>
           <div class="ft-key-row" data-keys="Arrows"><span class="keys"><kbd>←</kbd><kbd>→</kbd></span>Back or on 5 seconds</div>
-          <div class="ft-key-note">Click a mark in the list to jump to it.</div>
+          <div class="ft-key-row" data-keys="ShiftArrows"><span class="keys"><kbd>Shift</kbd><kbd>←</kbd><kbd>→</kbd></span>10 seconds</div>
+          <div class="ft-key-row" data-keys="UpDown"><span class="keys"><kbd>↓</kbd><kbd>↑</kbd></span>Back or on 30 seconds</div>
+          <div class="ft-key-row" data-keys="Frames"><span class="keys"><kbd>,</kbd><kbd>.</kbd></span>One frame back or on</div>
+          <div class="ft-key-row" data-keys="Speed"><span class="keys"><kbd>-</kbd><kbd>=</kbd></span>Slower or faster (1×, ½, ¼)</div>
+          <div class="ft-key-note">These work in the middle of a mark too: look again, then finish it. Click a mark in the list to jump to it.</div>
         </div>
       </div>
     </aside>
 
     <section class="ft-card">
+      <!-- The score, at the top of the screen: the points of the shots marked so far. -->
+      <div class="ft-scorebar" id="ft-score" aria-label="The score from the marks so far"></div>
       <div class="ft-stage" id="ft-stage">
         <video id="ft-video" controls playsinline preload="metadata"></video>
         <div class="ft-none" id="ft-none" hidden></div>
+      </div>
+      <!-- The player's buttons (footage.js): jump back or on, play or pause, a frame at a time, slow motion, undo. -->
+      <div class="ft-transport" id="ft-transport">
+        <span class="ft-group" role="group" aria-label="Jump back">
+          <button class="ft-tbtn" type="button" data-jump="-30" title="Back 30 seconds (↓)">« 30s</button>
+          <button class="ft-tbtn" type="button" data-jump="-10" title="Back 10 seconds (Shift + ←)">« 10s</button>
+          <button class="ft-tbtn" type="button" data-jump="-5" title="Back 5 seconds (←)">« 5s</button>
+        </span>
+        <button class="ft-tbtn play" type="button" id="ft-play" title="Play or pause (Space)">Play</button>
+        <span class="ft-group" role="group" aria-label="Jump on">
+          <button class="ft-tbtn" type="button" data-jump="5" title="On 5 seconds (→)">5s »</button>
+          <button class="ft-tbtn" type="button" data-jump="10" title="On 10 seconds (Shift + →)">10s »</button>
+          <button class="ft-tbtn" type="button" data-jump="30" title="On 30 seconds (↑)">30s »</button>
+        </span>
+        <span class="ft-group" role="group" aria-label="One frame at a time">
+          <span class="ft-label">Frame</span>
+          <button class="ft-tbtn" type="button" data-frame="-1" title="One frame back (,)">◀ 1</button>
+          <button class="ft-tbtn" type="button" data-frame="1" title="One frame on (.)">1 ▶</button>
+        </span>
+        <span class="ft-group" role="group" aria-label="Speed">
+          <span class="ft-label">Speed</span>
+          <span class="ft-seg" id="ft-speed">
+            <button type="button" data-speed="1" class="on" title="Normal speed">1×</button><button type="button" data-speed="0.5" title="Half speed">½</button><button type="button" data-speed="0.25" title="Quarter speed">¼</button>
+          </span>
+        </span>
+        <span class="ft-time" id="ft-time" title="Where the video is"></span>
+        <button class="ft-tbtn undo" type="button" id="ft-undo" title="Take the last mark away (Z)">↶ Undo last mark</button>
       </div>
       <div class="ft-bar">
         <span class="ft-label">Quarter</span>
@@ -150,7 +202,6 @@
         <div class="ft-seg" id="ft-team" role="group" aria-label="Team">
           <button type="button" data-team="us" class="on us">Us</button><button type="button" data-team="them">Them</button>
         </div>
-        <span class="ft-score" id="ft-score"></span>
       </div>
       <div class="ft-prompt" id="ft-prompt"></div>
       <!-- Shots only, optional: a click on the court picture puts the shot on the shot chart. Enter skips it. -->

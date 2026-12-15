@@ -1,7 +1,8 @@
-"""Which games the next detector version is built from: the SCS Training and Training Film screens. No web code in here.
+"""Which games the next detector version is built from: Model Training's "Your games in the next build" and the
+Training Film screen. No web code in here.
 
 Two kinds of video teach the detector:
-    SCS games       the coach's own games, from the Game Library (web/scs.html)
+    SCS games       the coach's own games, from the Game Library (web/improve.html, improve_games.js)
     random games    videos that are not the coach's games, kept for training only (web/random.html): every video in the
                     clips folder's "Training Videos" folder, and any video the coach adds on the Training Film screen
 

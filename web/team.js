@@ -52,8 +52,8 @@ function showHead() {
   byId('subtitle').textContent = bits.join(' · ');
   const label = byId('label-link');
   if (summary.latest_game) {
-    label.href = withParams('tag.html', { game: summary.latest_game, mode: 'plays' });
-    label.title = 'Label the possessions of the newest game against them';
+    label.href = withParams('footage.html', { game: summary.latest_game });
+    label.title = 'Watch and mark the newest game against them on Game Footage';
   } else {
     label.removeAttribute('href');
     label.classList.add('is-waiting');

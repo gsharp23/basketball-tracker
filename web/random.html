@@ -15,7 +15,7 @@
   <!-- Training Film (04b · Model Training — Training Film): videos that are not the coach's games, used to train the
        model. Nothing is typed in: the list is read from the Model Training Games folder on Google Drive (and the
        Training Videos folder on this computer). Each video opens its own page with the same six steps as a game; its
-       level (Varsity / MS) is set there. -->
+       level (Varsity / MS) is set there. The videos being worked on are listed first. -->
   <main class="train-main mt-main">
     <div class="mt-head bottom">
       <div class="mt-head-text">
@@ -33,16 +33,18 @@
       </div>
     </div>
 
+    <!-- Every video is in the next build unless its box is ticked: a ticked box leaves that video out. A tick is
+         saved at once (PUT /api/training/plan); there is no button to press. The videos being worked on come first. -->
     <div class="mt-table-card" id="random-table">
-      <div class="mt-grid mt-random-grid head"><span></span><span>Video</span><span>Level</span><span>Where</span><span>Date</span><span class="num">Pictures</span><span class="num">Boxes</span><span>Used in</span><span>Status</span></div>
+      <div class="mt-grid mt-random-grid head"><span title="Tick a box to leave that video out of training">Leave out</span><span>Video</span><span>Level</span><span>Where</span><span>Date</span><span class="num">Pictures</span><span class="num">Boxes</span><span>Used in</span><span>Status</span></div>
       <div id="random-rows"><div class="mt-empty">Reading the videos...</div></div>
     </div>
 
     <div class="mt-foot">
       <span class="mt-foot-words" id="random-picked"></span>
-      <button class="mt-btn mt-btn-red mt-btn-big" type="button" id="random-save">Use in next build</button>
+      <span class="mt-foot-saved" id="random-saved" role="status"></span>
     </div>
-    <span class="mt-hint" id="film-hint">Ticked videos go into the next version built on Model Training (step 3), when the Training mix there is Both or Other only. Confirm their boxes on the Annotate screen like any other pictures.</span>
+    <span class="mt-hint" id="film-hint">Every video is used in the next version built on Model Training (step 3), when the Training mix there is Both or Other only. Tick a video's box to leave it out; a tick saves by itself. Confirm their boxes on the Annotate screen like any other pictures.</span>
   </main>
 </div>
 <script src="app.js"></script>

@@ -80,12 +80,18 @@ def test_a_damaged_plan_file_reads_as_the_defaults(training_dir):
 
 def test_the_pages_call_the_plan():
     web = ROOT / "web"
-    for page in ("scs", "random"):
-        html = (web / f"{page}.html").read_text(encoding="utf-8")
-        js = (web / f"{page}.js").read_text(encoding="utf-8")
-        assert "/api/training/plan" in js and "Use in next build" in html + js, page
-        assert f"renderSidebar('{page}')" in js or f"renderHeader('{page}')" in js, page
     random_html = (web / "random.html").read_text(encoding="utf-8")
+    random_js = (web / "random.js").read_text(encoding="utf-8")
+    assert "/api/training/plan" in random_js and ("renderSidebar('random')" in random_js or "renderHeader('random')" in random_js)
+    # No "Use in next build" button: a tick saves by itself, and a tick now means "leave this video out".
+    assert "Use in next build" not in random_html + random_js and 'id="random-save"' not in random_html
+    assert "Leave out" in random_html and "left_out" in random_js
+    # SCS Training is gone: its two controls are a card on Model Training (improve_games.js), an old link lands there.
+    assert not (web / "scs.js").exists() and "improve.html#games" in (web / "scs.html").read_text(encoding="utf-8")
+    games_js = (web / "improve_games.js").read_text(encoding="utf-8")
+    improve_html = (web / "improve.html").read_text(encoding="utf-8")
+    assert "/api/training/plan" in games_js and "left_out" in games_js and "test_game" in games_js
+    assert 'id="games"' in improve_html and 'id="test-game"' in improve_html and '<script src="improve_games.js">' in improve_html
     # Training Film has no "Add a training video" form any more: the list comes from the Drive folder by itself
     # (tests/test_training_film.py), and the level is set on each video's own page.
     assert 'id="add-form"' not in random_html and "Model Training Games" in random_html

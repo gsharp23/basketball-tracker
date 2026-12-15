@@ -1,8 +1,9 @@
-/* Final Review, the sixth tab of a game (?game=<stem>). The coach's tags matched against the AI's shots, one moment
-   at a time (src/final_review.py): GET /api/final/<stem>?watching= gives every moment with its status (match,
-   differs, not checked) and decision; PUT /api/final/<stem>/moments/<key> {use: mine | ai} decides one difference
-   ("Use AI" changes the tags: a shot only the AI saw is added to them); POST .../lock locks the final stats once every
-   difference has a decision, POST .../unlock takes the lock off again. */
+/* Final Review, the last tab of a game (?game=<stem>). The coach's Game Footage marks matched against the AI's shots,
+   one moment at a time (src/final_review.py): GET /api/final/<stem>?watching= gives every moment with its status
+   (match, differs, mine_only: a shot the AI missed, not checked) and decision; PUT /api/final/<stem>/moments/<key>
+   {use: mine | ai} decides one difference ("Use AI" changes the marks: a shot only the AI saw is added to them);
+   POST .../lock locks the final stats once every difference has a decision, POST .../unlock takes the lock off again.
+   A mark is fixed by hand on Game Footage (the link opens it at that moment). */
 
 renderHeader('final');
 
@@ -20,18 +21,20 @@ async function start() {
   fillGameTabs(fr.stem, 'final');
   let setup;
   try {
-    setup = await api('/api/tag/' + enc(fr.stem) + '/setup');
+    setup = await api('/api/footage/' + enc(fr.stem));
   } catch (problem) {
-    empty(problem.message + ' Final review needs the game processed first.');
+    empty(problem.message);
     return;
   }
+  if (!setup.has_video) { empty('This game has no video yet. Once it is in, mark it on Game Footage; the final check with the AI is done here.'); return; }
   const info = setup.info || {};
   fr.watch = setup.watch;
   video.src = setup.watch.url;
-  byId('fr-line').textContent = (info.opponent ? 'vs ' + info.opponent : fr.stem) + (info.date ? ' · ' + fmtDate(info.date) : '') +
-    ' · your decisions matched against the AI\'s, one moment at a time';
-  document.title = 'Final Review · ' + (info.opponent ? 'vs ' + info.opponent : fr.stem) + ' · Hoops Tracker';
-  if (info.season_id) byId('back-link').href = withParams('games.html', { season: info.season_id });
+  byId('fr-line').textContent = setup.title + (info.date ? ' · ' + fmtDate(info.date) : '') +
+    ' · your marks matched against the AI\'s, one moment at a time';
+  document.title = 'Final Review · ' + setup.title + ' · Hoops Tracker';
+  if (setup.film) { byId('back-link').textContent = '← Training Film'; byId('back-link').href = 'random.html'; }
+  else if (info.season_id) byId('back-link').href = withParams('games.html', { season: info.season_id });
   fr.reply = await api(base() + '?watching=' + enc(fr.watch.kind));
   // Open on the first difference still to decide (or the one asked for: ?t= from another tab), else the first moment.
   const wantT = parseFloat(urlParam('t'));
@@ -73,17 +76,20 @@ function drawBar() {
 }
 
 function statusWords(moment) {
-  return moment.status === 'match' ? '✓ Match' : moment.status === 'differs' ? '● Differs' : '— Not checked';
+  return moment.status === 'match' ? '✓ Match' : moment.status === 'differs' ? '● Differs'
+    : moment.status === 'mine_only' ? '✓ AI missed it' : '— Not checked';
 }
 
 function decidedWords(moment) {
   if (!moment.decision) return '';
-  const whose = moment.decision === 'ai' ? 'the AI\'s call' : 'your tag';
+  const whose = moment.decision === 'ai' ? 'the AI\'s call' : 'your mark';
   return 'Decided: ' + whose + (moment.decided_on && moment.decided_on !== 'you' ? ' (on ' + moment.decided_on + ')' : '') + '.';
 }
 
-function tagsLink(moment) {
-  return withParams('tag.html', { game: fr.stem, t: watchAt(moment).toFixed(2), shot: moment.shot_id === null ? null : String(moment.shot_id), from: 'final' });
+// Game Footage at this moment (a few seconds before it), with the mark lit: where a mark is fixed by hand.
+function footageLink(moment) {
+  return withParams('footage.html', { game: fr.stem, t: Math.max(0, watchAt(moment) - BEFORE).toFixed(2),
+                                      mark: moment.shot_id === null ? null : String(moment.shot_id) });
 }
 
 // The moment being looked at: what it is, the two sides, and the three ways to settle it.
@@ -96,7 +102,8 @@ function drawMoment() {
   }
   card.hidden = false;
   const label = byId('fr-label');
-  label.textContent = 'Moment ' + moment.clock + ' · ' + (moment.status === 'match' ? 'Match' : moment.status === 'differs' ? 'Differs' : 'Not checked');
+  label.textContent = 'Moment ' + moment.clock + ' · ' + (moment.status === 'match' ? 'Match' : moment.status === 'differs' ? 'Differs'
+    : moment.status === 'mine_only' ? 'The AI missed it' : 'Not checked');
   label.classList.toggle('fr-agree', moment.status !== 'differs');
   byId('fr-title').textContent = moment.title;
   byId('fr-mine-big').textContent = moment.mine_big;
@@ -110,11 +117,13 @@ function drawMoment() {
   // The decision taken is lit; before one is taken Use AI is lit, as the design draws it.
   mine.classList.toggle('fr-on', differs && moment.decision === 'mine');
   ai.classList.toggle('fr-on', differs && (moment.decision === 'ai' || (!moment.decision && moment.can_use_ai)));
-  ai.title = moment.can_use_ai ? (moment.shot_id === null ? 'Add the AI\'s shot to your tags' : 'Change your tag to the AI\'s call')
-                               : 'The AI saw no shot here: delete your tag in Tags if it should go';
-  byId('fr-fix').href = tagsLink(moment);
+  ai.title = moment.can_use_ai ? (moment.shot_id === null ? 'Add the AI\'s shot to your marks' : 'Change your mark to the AI\'s call')
+                               : 'The AI saw no shot here: take your mark away on Game Footage if it should go';
+  byId('fr-fix').href = footageLink(moment);
   byId('fr-note').textContent = locked ? 'The final stats are locked: unlock them to change a decision.'
-    : !differs ? (moment.status === 'match' ? 'You and the AI agree' + (moment.used_ai ? ' (the AI\'s call was used).' : '.') : 'The AI has not looked at this game.')
+    : !differs ? (moment.status === 'match' ? 'You and the AI agree' + (moment.used_ai ? ' (the AI\'s call was used).' : '.')
+                  : moment.status === 'mine_only' ? 'You marked this shot and the AI did not see it: your mark counts, nothing to decide.'
+                  : 'The AI has not looked at this game.')
     : decidedWords(moment) || (moment.differences.length ? 'They differ on ' + moment.differences.join(', ') + '.' : '');
 }
 
@@ -122,7 +131,7 @@ function drawMoment() {
 function drawTable() {
   const rows = byId('fr-rows');
   if (!momentsOf().length) {
-    rows.replaceChildren(el('div', { class: 'fr-table-none' }, 'No moments yet: nothing in your tags and nothing from the AI.'));
+    rows.replaceChildren(el('div', { class: 'fr-table-none' }, 'No moments yet: nothing marked on Game Footage and nothing from the AI.'));
     return;
   }
   const locked = fr.reply.locked;
@@ -131,10 +140,10 @@ function drawTable() {
     if (moment.status === 'differs') {
       final = [
         el('button', { type: 'button', class: 'fr-chip' + (moment.decision === 'mine' ? ' fr-on' : ''), disabled: locked || null,
-                       title: 'Use your tag', onclick: function (event) { event.stopPropagation(); decide(moment, 'mine', this); } }, 'Mine'),
+                       title: 'Use your mark', onclick: function (event) { event.stopPropagation(); decide(moment, 'mine', this); } }, 'Mine'),
         el('button', { type: 'button', class: 'fr-chip' + (moment.decision === 'ai' ? ' fr-on' : ''), disabled: locked || !moment.can_use_ai || null,
                        title: moment.can_use_ai ? 'Use the AI\'s call' : 'The AI saw no shot here', onclick: function (event) { event.stopPropagation(); decide(moment, 'ai', this); } }, 'AI'),
-        el('a', { class: 'fr-chip', href: tagsLink(moment), title: 'Fix it by hand in Tags', onclick: function (event) { event.stopPropagation(); } }, 'Edit')];
+        el('a', { class: 'fr-chip', href: footageLink(moment), title: 'Fix it by hand on Game Footage', onclick: function (event) { event.stopPropagation(); } }, 'Edit')];
     } else {
       final = [el('span', { class: 'fr-agreed' }, moment.status === 'match' ? (moment.used_ai ? 'Agreed · AI' : 'Agreed') : 'Yours')];
     }
@@ -143,7 +152,8 @@ function drawTable() {
       el('span', { class: 'fr-type' }, moment.type),
       el('span', { class: 'fr-text' + (moment.shot_id === null ? ' fr-none' : ''), title: moment.mine }, moment.mine),
       el('span', { class: 'fr-text' + (moment.proposal === null ? ' fr-none' : ''), title: moment.ai }, moment.ai),
-      el('span', { class: 'fr-status' + (moment.status === 'differs' ? ' fr-differs' : moment.status === 'unchecked' ? ' fr-unchecked' : '') }, statusWords(moment)),
+      el('span', { class: 'fr-status' + (moment.status === 'differs' ? ' fr-differs' : moment.status === 'unchecked' ? ' fr-unchecked' : '') },
+         statusWords(moment)),
       el('span', { class: 'fr-final' }, final)]);
   }));
 }
@@ -181,7 +191,7 @@ async function decide(moment, use, button) {
   if (!reply) return;
   fr.reply = reply;
   fillGameTabs(fr.stem, 'final');
-  toast(use === 'ai' ? (moment.shot_id === null ? 'The AI\'s shot is in your tags now.' : 'Your tag has the AI\'s call now.') : 'Kept your tag.', 'good');
+  toast(use === 'ai' ? (moment.shot_id === null ? 'The AI\'s shot is in your marks now.' : 'Your mark has the AI\'s call now.') : 'Kept your mark.', 'good');
   const again = momentsOf().findIndex(function (m) { return m.key === moment.key; });
   fr.at = again >= 0 ? again : fr.at;
   draw();

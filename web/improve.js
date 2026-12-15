@@ -1,7 +1,8 @@
 /* Model Training: the detector's versions over time, then six steps, top to bottom, one live button at a time.
    Data: GET /api/process/improve. Step 1 opens the Upload options, step 2 the Annotate screen, step 3 the Dataset
    options, step 4 the Train options (Models screen); steps 5 and 6 post straight from here. The page refreshes itself
-   while something runs. Step 3 also carries the Training mix (GET/PUT /api/training/plan), and the bottom of the page
+   while something runs. Step 3 also carries the Training mix (GET/PUT /api/training/plan); under the steps is "Your
+   games in the next build" (improve_games.js: the games left out and the test game); and the bottom of the page
    the plain list of every version and model (GET /api/process/versions), with Score again and Use this one. */
 
 renderSidebar('improve');
@@ -61,13 +62,14 @@ function mixBlock() {
     el('span', { class: 'mt-mix-label' }, 'Training mix'), seg,
     el('span', { class: 'mt-share' + (mix === 'both' ? '' : ' off') }, [slider, words]),
     el('span', { class: 'mt-mix-test' }, 'Test set: held-out SCS games only'),
-    el('a', { class: 'mt-side-link', href: 'scs.html' }, 'Choose games')]);
+    el('a', { class: 'mt-side-link', href: '#games' }, 'Choose games')]);
 }
 
 async function saveMix(changes) {
   const reply = await tryToast(function () { return putJSON('/api/training/plan', changes); });
   if (!reply) return;
   plan = reply;
+  drawGames();
   toast(changes.mix ? 'Training mix: ' + MIX_WORDS[changes.mix] + '. The next version is built this way.' : 'Share saved.', 'good');
   await load();
 }
@@ -183,6 +185,7 @@ async function loadPlan() {
   if (fact) fact.textContent = plan.summary.games_words;
   const step3 = byId('step-3');
   if (step3 && !step3.querySelector('.mt-mix')) step3.querySelector('.mt-step-body').appendChild(mixBlock());
+  drawGames();        // improve_games.js: Your games in the next build
 }
 
 // ---- All versions and models: the plain list (the same as versions.html) ----

@@ -26,6 +26,11 @@ the same page: "no_video" true, no shots, our roster in the box score, the quart
 A game marked on Game Footage (footage.py) takes its numbers from those marks: the shots, the quarters, the
 play-by-play and every player's REB, AST, STL and TO ("from": "footage"). Otherwise they come from the tagged
 shots and the ball track ("from": "tags").
+
+A Training Film video ("film": True, its title is the video's name) has the same page with two teams, ours and the
+opponent, and no roster names: its players are not the coach's, so each box score lists only the jersey numbers
+the model read on that team (library.jersey_numbers) and the numbers that are marked. One that is only on Google
+Drive so far (not copied to this computer) answers with the empty page, never with another game's stats.
 """
 from fastapi import APIRouter, HTTPException
 
@@ -38,6 +43,8 @@ import library
 import possessions
 import shot_chart
 import shots
+import training_film
+import training_plan as plan_file
 
 router = APIRouter(prefix="/api/stats")
 
@@ -85,6 +92,7 @@ def scheduled_games(season=None):
 def games(season: str = None):
     found = []
     known = library.load_seasons()["seasons"]
+    plan = plan_file.load_plan()
     for path in dash_common.video_files():
         stem = path.stem
         info = library.game_info(stem)
@@ -98,9 +106,12 @@ def games(season: str = None):
         marked = [mark for mark in footage.load(stem)["marks"] if mark["kind"] == "shot"]
         if marked:                      # marked on Game Footage: the game's stats are those marks (stats() below), so
             count = len(marked)         # its shots count here too, and the season's shot chart and heat map draw them
+        film = training_film.light(stem, dash_common.clip_name(path), plan)
+        title = film["name"] if film else f"vs {info['opponent']}" if info.get("opponent") else stem
         found.append({"stem": stem, "opponent": info.get("opponent") or "", "date": info.get("date") or "", "shots": count,
                       "season_id": season_id, "test_clip": bool(info.get("test_clip")),
-                      "title": (f"vs {info['opponent']}" if info.get("opponent") else stem) + (f" · {info['date']}" if info.get("date") else "")})
+                      # a training video is not one of the season's games: the picker lists it only when it is open
+                      "film": bool(film), "title": title + (f" · {info['date']}" if info.get("date") else "")})
     listed = {game["stem"] for game in found}
     for game in scheduled_games(season):
         if game["stem"] not in listed:       # two games on one day against one team share a name: listed once
@@ -142,7 +153,55 @@ def season_totals(season_id: str):
             "early": {"count": len(early), "games": early}}
 
 
-def rows_of(stem, video):
+def film_of(stem, video=None):
+    """{"name", "level", "date"} when the game is a Training Film video, else None. One with no video on this
+    computer is looked up in the Drive folder's list (training_film.films)."""
+    found = training_film.light(stem, video)
+    if found or video:
+        return found
+    if training_film.cleaned(stem):
+        name, date = training_film.name_and_date(stem)
+        return {"name": name, "level": "", "date": date}
+    try:
+        row = training_film.film(stem)
+    except Exception:               # noqa: BLE001 - Drive not connected: then it is no training video we know of
+        row = None
+    return {"name": row["name"], "level": row["level"], "date": row["date"]} if row else None
+
+
+def film_numbers(stem, who):
+    """The jersey numbers the model read on each team of a training video, as box score names with no name:
+    {"us": {number: ""}, "them": {number: ""}}. Nothing before Colab has read the jerseys."""
+    read = library.jersey_numbers(stem)
+    return {side: {number: "" for number in sorted(read.get(who.get(key)) or (), key=lambda n: int(n) if n.isdigit() else 999)}
+            for side, key in (("us", "our_team"), ("them", "their_team"))}
+
+
+def film_frame(stem, film, has_video):
+    """Game stats of a training video with nothing to count yet (not on this computer, or not processed): the
+    page's framework with the numbers the model has read so far, never another game's stats."""
+    info = library.game_info(stem)
+    info = dict(info, date=info.get("date") or film.get("date") or "", date_is_guess=False)
+    numbers = film_numbers(stem, library.sides(stem))
+    box = {"us": shot_chart.box_score([], numbers["us"]), "them": shot_chart.box_score([], numbers["them"])}
+    for side in box.values():
+        side["totals"].update({"ast": 0, "to": 0, "stl": 0})
+    watch = {"url": None, "kind": None}
+    if has_video:
+        try:
+            watch = api_tag.watch_reply(stem, library.video_of(stem))
+        except Exception:           # noqa: BLE001 - the working copy is gone (cleaned up): no clips to play
+            pass
+    return {"stem": stem, "film": True, "no_video": not has_video, "fixture": None, "early": None, "info": info, "title": film["name"],
+            "court": {"length_ft": config.COURT_LENGTH_FT, "width_ft": config.COURT_WIDTH_FT},
+            "watch": watch, "our_team": None, "their_team": None, "shots": [], "from": "footage",
+            "quarters": shot_chart.quarters([]), "typed_quarters": info.get("quarters"),
+            "zones": {"us": shot_chart.zones([]), "them": shot_chart.zones([])}, "box": box,
+            "tracking": {"events": 0, "confirmed": 0, "words": ""}, "play_by_play": [],
+            "score": {"us": 0, "them": 0, "typed_us": info.get("score_us"), "typed_them": info.get("score_them")}}
+
+
+def rows_of(stem, video, named=True):
     data, court = shots.load_shots(video), shots.court_size(video)
     try:
         moments = shots.load_moments(video)
@@ -150,7 +209,7 @@ def rows_of(stem, video):
         moments = None
     watch = api_tag.watch_reply(stem, video)
     who = library.sides(stem)
-    names = api_tag.names_of(stem, who)
+    names = api_tag.names_of(stem, who) if named else {}      # a training video's players are numbers only
     rows = []
     for shot in data["shots"]:
         view = shots.judge(shot, court)
@@ -183,9 +242,9 @@ def tracked_parts(stem, who):
     if not review_kinds:
         words = ""
     elif confirmed >= len(review_kinds):
-        words = "AST, TO and STL confirmed on Shot Review"
+        words = "AST, TO and STL confirmed on AI Review"
     else:
-        words = "AST, TO and STL from tracking until you confirm them on Shot Review"
+        words = "AST, TO and STL from tracking until you confirm them on AI Review"
     return {"events": events, "counts": counts, "confirmed": confirmed, "words": words}
 
 
@@ -242,7 +301,7 @@ def without_video(stem):
     box = {"us": shot_chart.box_score([], {str(k): v for k, v in roster.items()}), "them": shot_chart.box_score([], their_names)}
     for side in box.values():
         side["totals"].update({"ast": 0, "to": 0, "stl": 0})
-    return {"stem": stem, "no_video": True, "fixture": {"season_id": season_id, "id": fixture["id"]}, "early": None, "info": info,
+    return {"stem": stem, "film": False, "no_video": True, "fixture": {"season_id": season_id, "id": fixture["id"]}, "early": None, "info": info,
             "title": f"vs {info['opponent']}" if info["opponent"] else "Scheduled game",
             "court": {"length_ft": config.COURT_LENGTH_FT, "width_ft": config.COURT_WIDTH_FT},
             "watch": {"url": None, "kind": None}, "our_team": None, "their_team": None, "shots": [],
@@ -254,9 +313,12 @@ def without_video(stem):
 
 @router.get("/{stem}")
 def game(stem: str):
-    if not library.video_of(stem):
-        return without_video(stem)
-    video = api_tag.need_video(stem)
+    video = library.video_of(stem)
+    film = film_of(stem, video)
+    if not video:
+        return film_frame(stem, film, False) if film else without_video(stem)
+    if film:
+        return film_game(stem, video, film)
     if footage.has_marks(stem):         # marked on Game Footage: no need for the tagged shots, nor for Colab to have run
         info = library.game_info(stem)
         roster = library.roster_for(info.get("season_id") or library.current_season_id())
@@ -267,18 +329,39 @@ def game(stem: str):
         raise HTTPException(409, str(problem))
     info = library.game_info(stem)
     roster = library.roster_for(info.get("season_id") or library.current_season_id())
+    team = library.load_teams()["teams"].get(info.get("opponent_id") or "")
+    their_names = {number: name for number, name in (team["roster"] if team else {}).items() if name}
+    return from_tags(stem, info, rows, who, watch, {str(k): v for k, v in roster.items()}, their_names)
+
+
+def film_game(stem, video, film):
+    """Game stats of a training video on this computer: its own marks or tagged shots, two teams, numbers only."""
+    info = library.game_info(stem)
+    info = dict(info, date=info.get("date") or film.get("date") or "")
+    numbers = film_numbers(stem, library.sides(stem))
+    try:
+        if footage.has_marks(stem):
+            reply = from_footage(stem, video, info, {}, api_tag.watch_reply(stem, video), numbers)
+        else:
+            rows, who, watch = rows_of(stem, video, named=False)
+            reply = from_tags(stem, info, rows, who, watch, numbers["us"], numbers["them"])
+    except (shots.Problem, HTTPException, SystemExit, OSError):
+        return film_frame(stem, film, True)         # not processed yet (or cleaned up): the empty page, its own
+    return dict(reply, film=True, title=film["name"])
+
+
+def from_tags(stem, info, rows, who, watch, our_names, their_names):
+    """Game stats from the shots tagged one by one (shots.json) and the ball track: a game from before Game Footage."""
     ours = [row for row in rows if row["us"]]
     theirs = [row for row in rows if not row["us"]]
     pbp = shot_chart.play_by_play(rows, who["our_team"])
     tracked = tracked_parts(stem, who)
-    team = library.load_teams()["teams"].get(info.get("opponent_id") or "")
-    their_names = {number: name for number, name in (team["roster"] if team else {}).items() if name}
-    box = {"us": shot_chart.box_score(ours, {str(k): v for k, v in roster.items()}),
+    box = {"us": shot_chart.box_score(ours, our_names),
            "them": shot_chart.box_score(theirs, their_names)}
     add_tracked(box["us"], tracked["counts"], who["our_team"])
     add_tracked(box["them"], tracked["counts"], who["their_team"])
     import pipeline
-    return {"stem": stem, "early": pipeline.early_of(stem), "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
+    return {"stem": stem, "film": False, "early": pipeline.early_of(stem), "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
             "court": library.court_of(stem), "watch": watch, "our_team": who["our_team"], "their_team": who["their_team"],
             "shots": rows, "quarters": shot_chart.quarters(rows), "typed_quarters": info.get("quarters"), "no_video": False, "from": "tags",
             "fixture": fixture_ref(stem), "zones": {"us": shot_chart.zones(ours), "them": shot_chart.zones(theirs)},
@@ -288,19 +371,24 @@ def game(stem: str):
                                            "typed_us": info.get("score_us"), "typed_them": info.get("score_them")}}
 
 
-def from_footage(stem, video, info, roster, watch):
-    """Game stats from the Game Footage marks (footage.py): the coach's own full markup of the game."""
+def from_footage(stem, video, info, roster, watch, numbers=None):
+    """Game stats from the Game Footage marks (footage.py): the coach's own full markup of the game.
+    numbers: for a training video, the numbers the model read on each team (film_numbers()): no names."""
     import pipeline
     marks = footage.load(stem)["marks"]
-    team = library.load_teams()["teams"].get(info.get("opponent_id") or "")
-    their_names = {number: name for number, name in (team["roster"] if team else {}).items() if name}
-    names = {("us", str(number)): name for number, name in roster.items()}
+    if numbers is not None:
+        our_names, their_names = numbers["us"], numbers["them"]
+    else:
+        team = library.load_teams()["teams"].get(info.get("opponent_id") or "")
+        our_names = {str(number): name for number, name in roster.items()}
+        their_names = {number: name for number, name in (team["roster"] if team else {}).items() if name}
+    names = {("us", str(number)): name for number, name in our_names.items()}
     names.update({("them", str(number)): name for number, name in their_names.items()})
     court = shots.court_size(video)
     rows = footage.rows(stem, court, names)
     ours = [row for row in rows if row["us"]]
     theirs = [row for row in rows if not row["us"]]
-    box = {"us": shot_chart.box_score(ours, {str(k): v for k, v in roster.items()}), "them": shot_chart.box_score(theirs, their_names)}
+    box = {"us": shot_chart.box_score(ours, our_names), "them": shot_chart.box_score(theirs, their_names)}
     counts = footage.counts(marks)
     for side, label in (("us", "us"), ("them", "them")):
         add_counts(box[side], counts, label, names)
@@ -313,7 +401,7 @@ def from_footage(stem, video, info, roster, watch):
             us, them = row["score_us"], row["score_them"]
         else:
             row["score_us"], row["score_them"] = us, them
-    return {"stem": stem, "early": pipeline.early_of(stem), "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
+    return {"stem": stem, "film": False, "early": pipeline.early_of(stem), "info": info, "title": (f"vs {info['opponent']}" if info.get("opponent") else stem),
             "court": library.court_of(stem), "watch": watch, "our_team": "us", "their_team": "them",
             "shots": rows, "quarters": shot_chart.quarters(rows), "typed_quarters": info.get("quarters"), "no_video": False,
             "from": "footage", "fixture": fixture_ref(stem),

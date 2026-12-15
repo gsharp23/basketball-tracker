@@ -6,7 +6,10 @@
                          until then the detail says where it is (sent, Run all, working 57%, failed), from
                          api_process.steps_of and drive_link.status
     4 Check detections   data/<stem>/detections_checked.json exists (the detector editor writes it in phase 2)
-    5 Reviewed           data/<stem>/review_done.json exists, or shots.json says {"reviewed": true}
+    5 Reviewed           the final stats are locked on Final Review (data/<stem>/final_review.json), the last of the
+                         three review tabs: Game Footage (watch and mark the game), AI Review (settle where the
+                         marks and the AI disagree), Final Review (lock). A game from before those tabs counts as
+                         reviewed by its data/<stem>/review_done.json, or by shots.json saying {"reviewed": true}
     6 Stats              stats.json has players (library.stats_of)
 
 "Early stats": Colab writes stats.json long before steps 4 and 5 are done. While stats.json has players but the
@@ -45,10 +48,10 @@ TODO_WORDS = {"downloads": "The game video comes to the laptop by itself.",
               "court": "Click 10 to 14 court landmarks so this game can be sent to Colab.",
               "colab": "Colab finds the ball, the players, the referees and the hoop.",
               "detections": "Confirm or fix the boxes on about 40 frames. Fixes train the next model.",
-              "reviewed": "Made or miss, shot spot and jersey, on the Shot Review tab.",
+              "reviewed": "Watch the game on Game Footage and mark the shots and plays.",
               "stats": "Final box score and play-by-play."}
 BUTTONS = {"downloads": "Open Games", "court": "Mark the court", "colab": "Send to Colab", "detections": "Check detections",
-           "reviewed": "Review shots", "stats": "Open stats"}
+           "reviewed": "Mark the footage", "stats": "Open stats"}
 SENT_STATES = ("copying", "waiting", "running", "done", "needs_court", "failed", "unknown")
 
 
@@ -70,13 +73,35 @@ def is_future(text):
 
 def step_url(key, stem):
     return {"downloads": "games.html", "court": f"game.html?game={stem}#court", "colab": f"game.html?game={stem}",
-            "detections": f"game.html?game={stem}#detections", "reviewed": f"camera.html?game={stem}", "stats": f"stats.html?game={stem}"}[key]
+            "detections": f"game.html?game={stem}#detections", "reviewed": review_step(stem)["url"], "stats": f"stats.html?game={stem}"}[key]
+
+
+def review_step(stem):
+    """Where step 5 is, of its three tabs in order: {"url", "button", "detail"}.
+
+    Game Footage until the game has a mark; then AI Review while it has differences to settle (or was never
+    opened); then Final Review, where the final stats are locked (which is what makes step 5 done)."""
+    folder = config.DATA_DIR / stem
+    marks = dash_common.read_json(folder / "footage_marks.json", {})
+    shots = dash_common.read_json(folder / "shots.json", {})
+    marked = bool(isinstance(marks, dict) and marks.get("marks")) or bool(isinstance(shots, dict) and shots.get("shots"))
+    if not marked:
+        return {"url": f"footage.html?game={stem}", "button": BUTTONS["reviewed"], "detail": TODO_WORDS["reviewed"]}
+    checked = dash_common.read_json(folder / "ai_review.json", {})
+    left = checked.get("open") if isinstance(checked, dict) else None
+    if left is None or left > 0:
+        words = (f"{left} difference{'s' if left != 1 else ''} between your marks and the AI to settle, on AI Review." if left
+                 else "Your marks are in. Next: settle where they and the AI disagree, on AI Review.")
+        return {"url": f"review.html?game={stem}", "button": "AI review", "detail": words}
+    return {"url": f"final.html?game={stem}", "button": "Final review", "detail": "Every difference is settled. Lock the final stats on Final Review."}
 
 
 def flags(stem):
     folder = config.DATA_DIR / stem
     shots = dash_common.read_json(folder / "shots.json", {})
-    reviewed = (folder / REVIEW_FLAG).is_file() or bool(isinstance(shots, dict) and shots.get("reviewed"))
+    final = dash_common.read_json(folder / "final_review.json", {})
+    reviewed = ((folder / REVIEW_FLAG).is_file() or bool(isinstance(shots, dict) and shots.get("reviewed"))
+                or bool(isinstance(final, dict) and final.get("locked")))
     return {"detections": (folder / DETECTIONS_FLAG).is_file(), "reviewed": reviewed,
             "stats": library.has_stats(stem)}
 
@@ -170,7 +195,10 @@ def steps_of(row, video, drive):
             map50 = checked.get("map50") if isinstance(checked, dict) else None
             detail = "Boxes confirmed" + (f" · mAP50 {map50:.2f}" if isinstance(map50, (int, float)) else "")
         elif key == "reviewed" and state == "done":
-            detail = "Shots reviewed"
+            detail = "Reviewed · final stats locked" if (dash_common.read_json(config.DATA_DIR / stem / "final_review.json", {}) or {}).get("locked") else "Shots reviewed"
+        elif key == "reviewed" and stem:
+            where = review_step(stem)
+            detail, button = where["detail"], where["button"]
         elif key == "stats" and state == "done":
             detail = "Box score ready"
         url = step_url(key, stem) if stem else "settings.html#add-game"
@@ -363,7 +391,7 @@ def next_up(game):
     if step is None:
         return {"title": f"{who}: stats are ready", "words": when, "button": "Open stats", "url": game["next"]["url"], "stem": game["stem"]}
     titles = {"downloads": f"Waiting for the video of {who}", "court": f"Mark the court for {who}", "colab": f"Get {who} through Colab",
-              "detections": f"Check the detections for {who}", "reviewed": f"Review the shots of {who}", "stats": f"Build the stats for {who}"}
+              "detections": f"Check the detections for {who}", "reviewed": f"Mark and review {who}", "stats": f"Build the stats for {who}"}
     title = titles[step["key"]]
     if step["key"] == "downloads" and game["video"]["state"] == "downloading":
         title = f"Downloading the video of {who} · {int(game['video']['percent'] or 0)}%"
